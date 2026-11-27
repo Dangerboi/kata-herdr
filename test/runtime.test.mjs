@@ -598,7 +598,7 @@ test('layout context preserves an explicit location', () => {
   assert.deepEqual(pane.context,{folder:'/explicit',machine:null,kata_home:undefined});
 });
 
-test('pending move keeps a newer selection and publishes after navigation', async () => {
+test('pending move publishes after navigation without changing the new state', async () => {
   let release; const gate = new Promise(r => { release = r; }); const shared = [];
   let labels = ['waiting'];
   globalThis.herdrFixture = {exec: async (_cmd,args) => {

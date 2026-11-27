@@ -25,6 +25,7 @@ test('Done uses calendar cutoff, newest first, stable and capped', () => {
   const issue = (id, date, status = 'closed') => ({id, status, closed_at: date});
   const items = [issue('old', '2026-01-01T12:00:00'), issue('edge', '2026-01-06T12:00:00'), issue('new', '2026-01-20T12:00:00'), issue('same', '2026-01-20T12:00:00'), issue('open', '2026-01-20T12:00:00', 'open'), issue('bad', 'bad')];
   assert.deepEqual(done(items, '2026-01-20', 14, 10).map(x => x.id), ['new', 'same', 'edge']);
+  assert.deepEqual(done(items, '2026-01-20', 14, 2).map(x => x.id), ['new', 'same']);
 });
 
 test('move commands add first, remove only present lanes and validate the source', () => {
