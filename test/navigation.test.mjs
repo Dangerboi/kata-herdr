@@ -4,7 +4,7 @@ import {register} from 'node:module';
 register('./host-loader.mjs', import.meta.url);
 const {default: Kata} = await import('../mods/kata-herdr/main.js');
 const {message, renderConnectionWarning} = await import('../mods/kata-herdr/view/chrome.js');
-const {renderList} = await import('../mods/kata-herdr/view/list.js');
+const {renderList, titleRoom} = await import('../mods/kata-herdr/view/list.js');
 const issues = [{uid:'p',qualified_id:'p#p'}, {uid:'c',qualified_id:'p#c',parent:{qualified_id:'p#p'}}];
 const cx = {notify(){}};
 test('folding over selection and explicit navigation preserve visible selection', () => {
@@ -156,4 +156,12 @@ test('refresh during a read fetches newer data after it finishes', async () => {
   pending.find(p => p.args[0] === 'show').resolve({code:0,stdout:'{"kata_api_version":1}'});
   await Promise.all(tasks);
   delete globalThis.__kataExec;
+});
+
+test('title room converts window pixels to zoomed style pixels', () => {
+  const cols = {priority:true, children:true, owner:false};
+  const room = width => titleRoom({wide:true, size:{width}}, cols);
+  const unzoomed = room(937 / 1.2);
+  globalThis.__settings = {zoom:1.2};
+  try { assert.equal(room(937), unzoomed); } finally { delete globalThis.__settings; }
 });

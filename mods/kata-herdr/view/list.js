@@ -1,6 +1,7 @@
 // The nested Issue list: column header, one virtual row per visible tree row.
 import { div } from 'gpui-kit';
 import { v_flex, h_flex, v_virtual_list, Scrollbar } from 'gpui-base';
+import { settings } from 'herdr';
 import { age, priorityTone, dateBadge } from '../lib/format.js';
 
 const ROW_H = 28, COLUMNS_H = 26, INDENT = 16, GAP = 6, EDGE = 28, ROWS_TOP = 4;
@@ -13,7 +14,8 @@ const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov
 
 const hasPriority = issue => issue.priority !== null && issue.priority !== undefined;
 const badgeTone = (badge, t) => badge?.kind === 'overdue' ? t.ansi1 : badge?.kind === 'today' ? t.ansi3 : t.dim;
-const listWidth = state => state.wide ? state.size.width * SPLIT : state.size.width;
+// on_size_change reports window pixels; widths here are style pixels, which zoom scales.
+const listWidth = state => (state.wide ? state.size.width * SPLIT : state.size.width) / (Number(settings().zoom) || 1);
 
 function compactDate(badge, now = new Date()) {
   if (!badge) return '';
@@ -34,7 +36,7 @@ function columns(state) {
 }
 
 /** Pixels left for the Title column at the top level, or Infinity before the pane has been measured. */
-function titleRoom(state, cols) {
+export function titleRoom(state, cols) {
   if (!state.size.width) return Infinity;
   const fixed = [W.fold, W.id, cols.priority && W.priority, cols.children && W.children, cols.owner && W.owner, W.updated].filter(Boolean);
   return listWidth(state) - EDGE - fixed.reduce((a, b) => a + b, 0) - fixed.length * GAP;

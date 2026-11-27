@@ -17,13 +17,3 @@ export function recoveredFolder(props, focus, allPanes, allSpaces) {
   const sibling = allPanes.find(p => p.tab === focus.tab && p.terminal && p.cwd);
   return sibling ? resolveFolder(props, {...focus, cwd: null}, [sibling], allSpaces) : null;
 }
-
-export function parentFolder(path) {
-  const trimmed = path.replace(/[\\/]+$/, '');
-  if (/^[A-Za-z]:$/.test(trimmed)) return path;
-  const index = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
-  if (index < 0) return path;
-  if (index === 0) return path === trimmed[0] ? path : trimmed[0];
-  if (index === 2 && /^[A-Za-z]:/.test(trimmed)) return trimmed.slice(0, 3);
-  return trimmed.slice(0, index);
-}
