@@ -251,7 +251,7 @@ export default class Kata extends View {
     const location = recoveredFolder(this.props, focus, panes(), spaces());
     if (!location || location.folder === this.context.folder && location.machine === this.context.machine) return;
     const collection = this.state.collection, filters = this.state.filters, text = this.state.text;
-    this.resetContext({...location, kata_home: this.context.kata_home});
+    this.resetContext({...this.context, ...location});
     if (!this.unboundContext) Object.assign(this.state, {collection, filters, text});
     if (this.operatorPage) this.operator?.refresh();
     if (this.unboundContext) { this.state.collection = {view: 'folder'}; this.unboundContext = false; }

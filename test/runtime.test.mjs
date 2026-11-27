@@ -1005,3 +1005,12 @@ test('enter on current daemon preserves collection and filters without running a
   const tasks=[]; const cx={notify(){},spawn(fn){tasks.push(fn(cx));}}; pane.operator=createOperatorSession(deps,pane.context); await pane.operator.open('daemons'); const prior=runs;
   pane.pageAction('switch',pane.operator.input().rows[0],cx); await Promise.all(tasks); assert.equal(pane.state.text,'needle'); assert.equal(pane.state.filters.owner,'worker'); assert.equal(pane.state.selected,'i'); assert.equal(runs,prior); assert.equal(pane.context.daemon,'alpha');
 });
+
+test('folder discovery keeps the pinned daemon and Kata home in routed project and issue reads', async () => {
+  const pane=new Kata(), calls=[]; pane.props={}; pane.context={folder:'',machine:null,kata_home:'/fixture/kata',daemon:'beta'}; pane.recoverable=true; pane.ownPane='pane'; pane.handle={is_focused:()=>false}; pane.generation=0; pane.detailVersion=0; pane.layoutBoard=false; pane.board={enabled:false,empty:null};
+  pane.state={collection:{view:'folder'},filters:{status:'',owner:'',labels:[]},text:'',issues:[],groups:[],rows:[],selected:null,folded:new Set(),lastOk:null,listScroll:{scroll_to_item(){}}}; pane.select=()=>{}; pane.reloadDetail=()=>{};
+  globalThis.herdrFixture={focused:()=>({pane:'pane',tab:'tab'}),panes:()=>[{pane:'terminal',tab:'tab',terminal:'t',cwd:'/fixture/repo'}],exec:async (cmd,args,options)=>{calls.push({cmd,args,options}); const data=args.includes('projects') ? {projects:[{uid:'p',id:1,name:'p'}]} : {issues:[{uid:'i',project_uid:'p',project_id:1,project_name:'p',status:'open'}],complete:true}; return {code:0,stdout:JSON.stringify({kata_api_version:1,...data})};}};
+  let task; const cx={notify(){},spawn(fn){task=fn(cx);}}; pane.recoverContext(cx); await task;
+  assert.deepEqual(pane.context,{folder:'/fixture/repo',machine:null,kata_home:'/fixture/kata',daemon:'beta'}); assert.equal(calls.length,2);
+  for(const call of calls) {assert.equal(call.cmd,'env'); assert(call.args.includes('KATA_HOME=/fixture/kata')); assert(call.args.includes('--daemon=beta')); assert.equal(call.options.cwd,'/fixture/repo');}
+});
