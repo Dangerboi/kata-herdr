@@ -9,7 +9,7 @@ import { renderDetail } from './view/detail.js';
 import { renderHeader, renderFooter, renderEmpty, renderConnectionWarning } from './view/chrome.js';
 import { readCollection, activeProject, localDay, statusValues } from './lib/collections.js';
 import { readViews, saveView, deleteView, VIEWS_KEY } from './lib/filters.js';
-import { createMenu, releaseMenu, openMenu, menuKey, renderMenu, renderMenuOverlay, renderContextBar } from './view/collections.js';
+import { createMenu, releaseMenu, openMenu, menuKey, renderMenu, renderMenuOverlay, renderContextBar, contextChips } from './view/collections.js';
 import { OpenIssueCard } from './cards/open-issue.js';
 import { renderBoard, boardColumns, DRAG_SLOP } from './view/board.js';
 import { lanesFor, laneOf, moveLane, NO_LANE, DONE } from './lib/lanes.js';
@@ -661,7 +661,7 @@ export default class Kata extends View {
     if (this.boardVisible() && (s.focus === 'list' || s.wide)) {
       const columns = this.boardColumns();
       if (!columns.some(c => c.key === this.board.lane)) this.board.lane = NO_LANE;
-      body = body.child(renderBoard({...this.board, notice: this.board.configNotice || this.board.notice || ((s.text || s.filters.status || s.filters.owner || s.filters.labels.length) ? 'Board is filtered' : null), width: s.size.width, columns, selected: s.selected}, t, this.boardIntents()));
+      body = body.child(renderBoard({...this.board, notice: this.board.configNotice || this.board.notice, filtered: contextChips(s).length > 0, width: s.size.width, columns, selected: s.selected}, t, this.boardIntents()));
       if (s.wide && s.focus === 'detail') body = body.child(renderDetail(s, t, h));
     } else if ((!s.lastOk && (s.loading || s.error) || s.lastOk && !s.issues.length) && !s.foreign) body = body.child(renderEmpty(s, t, h));
     else {

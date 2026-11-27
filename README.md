@@ -132,23 +132,65 @@ while the pane is still on the startup space folder, the first Refresh after
 the terminal loads switches to the terminal's folder. Opening any Collection or
 saved view from the Menu, All Open included, stops the checking.
 
+## Board and worker block
+
+`B` (or `5`) in the pane switches between the list and the Board. The Board
+shows the Project's open Issues as cards in Lanes: No lane, then one Lane per
+label, then Done. The Lane labels are `needs-triage`, `needs-info`,
+`ready-for-agent`, `ready-for-human` and `waiting` unless the Project's
+`tern.lanes` metadata names others. By default, Done holds up to 20 Issues
+closed in the last 14 days; metadata can change both limits. Moving a card to
+another Lane adds the new Lane label in Kata, then removes the old Lane labels.
+Other labels are kept. Moving a card to Done opens the Close card. If
+`tern.lanes` is invalid, the Board shows the defaults and refuses moves. If
+metadata can't be read, it keeps the previous Lanes and refuses moves. In both
+cases it says so above the Lanes. The Board uses the Issues the list shows,
+subject to the Done limits. If the context line names a status,
+owner, label or search filter, empty Lanes say "No matching cards". If the pane
+is under 900 px wide, the Board shows one Lane, with chips above it for picking
+the others.
+
+The `kata-herdr` layout is Herdr's `main` layout with a column on the right. It
+holds a Board and, under it, the `kata-herdr-worker` block. The Board resolves
+its folder from the focused terminal, falling back to the active space, as
+**Open Kata** does. The block follows the active space's folder and machine. It
+shows two things:
+
+- Whether a terminal labeled `kata.worker=herdr-kata-…` on that machine is live
+  or finished. This is what `hc` reports. It doesn't show whether the worker
+  holds its lock, which Project it serves, or whether it is healthy.
+- How many of Kata's cron runs (`kata cron run list --json`, newest 100) are
+  running, succeeded, failed, cancelled or unknown. Kata has no "held" run
+  status, so the block doesn't show one.
+
+Click the block for a popup with run counts and a list of the terminals and
+the runs that are running or unknown.
+
 ## Install
 
 You need [kata](https://github.com/kenn-io/kata) on `PATH` and a repo where
-`kata init` has been run. Copy the mod into your Herdr home:
+`kata init` has been run. Copy both mods and the layout into your Herdr home
+(`~/.config/herdr-app`, or `HERDR_APP_HOME` if you set it):
 
 ```sh
-cp -R mods/kata-herdr ~/.config/herdr-app/mods/kata-herdr
+HERDR_HOME="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
+mkdir -p "$HERDR_HOME/mods" "$HERDR_HOME/layouts"
+cp -R mods/kata-herdr mods/kata-herdr-worker "$HERDR_HOME/mods/"
+cp layouts/kata-herdr.json layouts/kata-herdr.svg "$HERDR_HOME/layouts/"
 ```
 
-Set `HERDR_APP_HOME` to use a different home. Then open the command palette in
-a terminal inside the repo and run **Open Kata**.
-
-To check that the mod loads without opening it:
+To check that the mods load without opening them:
 
 ```sh
-herdr-app check ~/.config/herdr-app/mods/kata-herdr
+herdr-app check "$HERDR_HOME/mods/kata-herdr"
+herdr-app check "$HERDR_HOME/mods/kata-herdr-worker"
 ```
+
+For the pane alone, open the command palette in a terminal inside the repo and
+run **Open Kata**. For the Board layout, run
+`herdr-app do layout.switch '{"name":"kata-herdr"}'`, or press Ctrl+Shift+L
+until it comes up. Switch
+back with `herdr-app do layout.switch '{"name":"main"}'`.
 
 ## Keys
 
@@ -177,6 +219,14 @@ herdr-app check ~/.config/herdr-app/mods/kata-herdr
 | List or detail | X / R | Close (Done, Won't fix or Duplicate) / reopen |
 | List or detail | C | Comment |
 | Detail, Comments tab | ↑ ↓, then Shift+R | Pick a comment, then reply to it |
+| Anywhere | B or 5 | Switch between the list and the Board |
+| Board | ← → | Previous / next Lane (selects its first card) |
+| Board | ↑ ↓ | Previous / next card in the Lane |
+| Board | < / > | Move the selected card one Lane left / right |
+| Board | Drag a card onto a Lane | Move it there (onto Done: open the Close card) |
+| Board | Click a Lane header or chip | Show that Lane and select its first card |
+| Board | Enter, or double-click a card | Open the detail |
+| Board | Esc | Cancel a drag |
 | Card | Tab / Shift+Tab | Next / previous field, option or button |
 | Card | Ctrl+S (⌘S), or Enter in a one-line field | Save |
 | Card | Esc | Cancel |

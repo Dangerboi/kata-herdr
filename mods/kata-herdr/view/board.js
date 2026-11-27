@@ -17,6 +17,8 @@
 //               over   = key of the Lane under the pointer (from hover intents), or null
 //     pending:  uids whose move is in flight (Set or array); drawn dimmed, not draggable
 //     notice:   one line shown above the Lanes (e.g. a failed move), or null
+//     filtered: true when the context line shows a status, owner, label or search filter
+//               (contextChips(state).length > 0); empty Lanes then say no card matches
 //     zoom:     settings().zoom, default 1; the floating copy divides `at` by it
 //     scroll:   gpui-base ScrollHandle made in init(), for the horizontal Lane row (optional)
 //   }
@@ -135,12 +137,19 @@ function laneHeader(column, board, t, intents) {
         .child(column.key === DONE && column.total > column.issues.length ? `${column.issues.length} of ${column.total}` : String(column.total))));
 }
 
+// Lanes hold only what the list holds, so under a filter an empty Lane means "none match",
+// not "none exist". The filter itself is named on the context line above the Board.
+function emptyText(column, board) {
+  if (board.filtered) return 'No matching cards';
+  return column.key === DONE ? 'Nothing closed lately' : 'No cards';
+}
+
 function lane(column, board, t, intents, lanes, {width = LANE_W, header = true} = {}) {
   const drag = board.drag;
   const target = drag?.active && drag.over === column.key && column.key !== drag.from;
   const body = column.issues.length
     ? v_flex().gap(8).children(column.issues.map(issue => card(issue, column, board, t, intents, lanes)))
-    : div().pt(10).text_size(11).text_color(t.dim).text_center().child(column.key === DONE ? 'Nothing closed lately' : 'No cards');
+    : div().pt(10).text_size(11).text_color(t.dim).text_center().child(emptyText(column, board));
   return v_flex().id(`lane-${domId(column.key)}`).h_full().min_h(0).flex_none().w(width).p(6).rounded(10)
     .when(target, el => el.bg(t.selected).border_1().border_color(t[column.tone] || t.accent))
     .when(!target, el => el.border_1().border_color(t.background))
