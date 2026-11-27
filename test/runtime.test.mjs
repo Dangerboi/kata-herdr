@@ -1014,3 +1014,14 @@ test('folder discovery keeps the pinned daemon and Kata home in routed project a
   assert.deepEqual(pane.context,{folder:'/fixture/repo',machine:null,kata_home:'/fixture/kata',daemon:'beta'}); assert.equal(calls.length,2);
   for(const call of calls) {assert.equal(call.cmd,'env'); assert(call.args.includes('KATA_HOME=/fixture/kata')); assert(call.args.includes('--daemon=beta')); assert.equal(call.options.cwd,'/fixture/repo');}
 });
+
+test('Board preserves unknown total when narrowed scoped rows come from a switch seed', async () => {
+  const project={uid:'p1',name:'alpha'}, issue={uid:'a',project_uid:'p1',short_id:'a',status:'open',labels:['waiting']}, calls=[];
+  globalThis.herdrFixture={exec:async (_cmd,args)=>{calls.push(args); return {code:0,stdout:'x'.repeat(8*1024*1024)};}};
+  const pane=new Kata(); pane.layoutBoard=true; pane.board={enabled:true,empty:null}; pane.context={}; pane.generation=0; pane.detailVersion=0;
+  pane.switchSeed={generation:0,catalog:{projects:[project]},rowsByQuery:{[JSON.stringify(['list','--status','open'])]:[issue]}};
+  pane.state={collection:{view:'folder'},filters:{status:'open',owner:'',labels:[]},text:'',issues:[],groups:[],rows:[],selected:null,folded:new Set(),lastOk:null,listScroll:{scroll_to_item(){}}}; pane.reloadDetail=()=>{};
+  let task; const cx={notify(){},spawn(fn){task=fn(cx);}}; pane.reloadList(cx); await task;
+  assert.equal(pane.state.error,null); assert.equal(pane.state.counts.total,null); assert.equal(pane.state.counts.shown,1); assert.equal(pane.boardVisible(),true);
+  assert.equal(calls.some(args=>args[0]==='list' && args.includes('open')),false);
+});
