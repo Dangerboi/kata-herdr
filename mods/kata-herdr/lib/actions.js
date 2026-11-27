@@ -12,7 +12,8 @@ export function actionArgs(action, data) {
   const d = data || {}, args = [action];
   switch (action) {
     case 'create':
-      add(args, 'project', d.project || (d.parent?.includes('#') ? d.parent.split('#')[0] : undefined));
+      required(d.title, 'Title');
+      add(args, 'project', d.project);
       if (d.forceNew) args.push('--force-new');
       add(args, 'body', d.body); add(args, 'owner', d.owner);
       add(args, 'priority', d.priority); add(args, 'parent', d.parent || undefined);

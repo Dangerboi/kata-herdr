@@ -23,4 +23,6 @@ test('claim and close retain guards and duplicate evidence', () => {
 
 test('changed fields preserve null/empty equality and priority zero', () => {
   assert.deepEqual(changedFields({owner:null, priority:0}, {owner:'', priority:null}, ['owner','priority']), ['priority']);
+  assert.ok(!actionArgs('create', {title:'child', parent:'foreign#id', forceNew:true, idempotencyKey:'k'}).some(arg => arg.startsWith('--project')));
+  assert.ok(actionArgs('create', {title:'child', forceNew:true, idempotencyKey:'k'}).includes('--force-new'));
 });

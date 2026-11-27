@@ -304,3 +304,16 @@ test('tweaking a saved view clears its active name', () => {
   pane.state = {activeView:'Mine', views:[{name:'Mine', filters:{status:'', owner:'', labels:[]}, text:''}], filters:{status:'open', owner:'', labels:[]}, text:''};
   pane.invalidate({}); assert.equal(pane.state.activeView, null);
 });
+
+test('folder create follows the workspace binding even with a foreign parent', async () => {
+  const calls = [];
+  globalThis.herdrFixture = {exec: async (_cmd, args) => { calls.push(args); return ok({}); }, setShared(){}, notify(){}, closeOverlay(){}};
+  const pane = new Kata(); pane.context = {folder:'/empty'};
+  pane.card = {kind:'create', invalid:()=>null, values:()=>({title:'Child',parent:'other#parent'})};
+  pane.cardProps = {overlay:'card'}; pane.cardStatus = {};
+  let task; const cx = {notify(){},spawn(fn){task=fn(cx);}};
+  pane.saveCard(cx); await task;
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], 'create');
+  assert.ok(!calls[0].some(arg => arg.startsWith('--project')));
+});

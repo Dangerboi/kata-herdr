@@ -21,14 +21,14 @@ export function flatten(roots, folded) {
   visit(roots, 0); return rows;
 }
 
-export function visibleRows(issues, folded, selected) {
-  const rows = flatten(nest(issues), folded), visible = new Set(rows.map(r => r.issue.uid));
+export function visibleRows(issues, rows, selected) {
+  const visible = new Set(rows.filter(r => r.issue).map(r => r.issue.uid));
   const byUid = new Map(issues.map(i => [i.uid, i])), byRef = new Map(issues.map(i => [i.qualified_id, i]));
   let issue = byUid.get(selected), seen = new Set();
   while (issue && !visible.has(issue.uid) && !seen.has(issue.uid)) {
     seen.add(issue.uid); issue = byRef.get(issue.parent?.qualified_id);
   }
-  return {rows, selected: issue && visible.has(issue.uid) ? issue.uid : rows[0]?.issue.uid ?? null};
+  return {rows, selected: issue && visible.has(issue.uid) ? issue.uid : rows.find(r => r.issue)?.issue.uid ?? null};
 }
 
 export function reveal(issues, issue, folded) {

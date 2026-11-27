@@ -3,7 +3,7 @@ import { FIXED } from './collections.js';
 export const VIEWS_KEY = 'kata-herdr.views';
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const exact = (value, keys) => object(value) && Object.keys(value).every(k => keys.includes(k));
-const cleanString = value => typeof value === 'string' && !/[\u0000-\u001f\u007f-\u009f]/u.test(value);
+export const cleanString = value => typeof value === 'string' && !/[\u0000-\u001f\u007f-\u009f]/u.test(value);
 
 export function validateFilters(filters) {
   if (!exact(filters, ['status', 'owner', 'labels']) ||
@@ -14,8 +14,7 @@ export function validateFilters(filters) {
 }
 
 export function apply(issues, filters, text = '', actor = '') {
-  const f = validateFilters(filters);
-  if (!cleanString(text)) throw new Error('Invalid search text');
+  const f = filters;
   if (f.owner === '@me' && !actor) throw new Error('Actor required for @me');
   const owner = f.owner === '@me' ? actor : f.owner;
   const query = text.toLowerCase();

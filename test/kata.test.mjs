@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {run, parse, classify, listAll, showArgs} from '../mods/kata-herdr/lib/kata.js';
-import {visibleRows, reveal} from '../mods/kata-herdr/lib/tree.js';
+import {visibleRows, reveal, nest, flatten} from '../mods/kata-herdr/lib/tree.js';
 import {resolveFolder, canRecover, recoveredFolder} from '../mods/kata-herdr/lib/folder.js';
 import {age, when, dateBadge} from '../mods/kata-herdr/lib/format.js';
 
@@ -30,6 +30,7 @@ test('only cap-sized undecodable pages retry and retain reduced size', async () 
   const page = {limit:0};
   assert.equal((await listAll(exec, {}, ['list','--all'], page)).length, 2);
   assert.deepEqual(calls, [0,64,32,16,16]);
+  assert.equal(page.limit, 16);
   await assert.rejects(listAll(async () => ({code:0,stdout:'broken'}), {}), {message:'Invalid kata JSON output'});
   const attempts = [], oversized = async (_, args) => { attempts.push(Number(args[args.indexOf('--limit') + 1])); return {code:0,stdout:'x'.repeat(8388608)}; };
   const single = {limit:0};
@@ -69,10 +70,12 @@ test('native missing-program launch error is classified without masking other fa
 test('folded selection picks visible ancestor without changing folds; reveal is explicit', () => {
   const issues = [{uid:'p',qualified_id:'p'}, {uid:'c',qualified_id:'c',parent:{qualified_id:'p'}}, {uid:'g',qualified_id:'g',parent:{qualified_id:'c'}}, {uid:'o',qualified_id:'o',parent:{qualified_id:'missing'}}];
   const folded = new Set(['p','c']);
-  assert.deepEqual(visibleRows(issues,folded,'g').rows.map(r => [r.issue.uid,r.depth]), [['p',0],['o',0]]);
-  assert.equal(visibleRows(issues,folded,'g').selected, 'p'); assert.deepEqual([...folded], ['p','c']);
+  let rows = flatten(nest(issues), folded);
+  assert.deepEqual(visibleRows(issues,rows,'g').rows.map(r => [r.issue.uid,r.depth]), [['p',0],['o',0]]);
+  assert.equal(visibleRows(issues,rows,'g').selected, 'p'); assert.deepEqual([...folded], ['p','c']);
   reveal(issues,issues[2],folded); assert.equal(folded.size,0);
-  assert.equal(visibleRows(issues,folded,'deleted').selected,'p');
+  rows = flatten(nest(issues), folded);
+  assert.equal(visibleRows(issues,rows,'deleted').selected,'p');
 });
 test('folder and machine are paired and explicit null stays local', () => {
   const f={space:'s',tab:'t',pane:'mod'}, panes=[{pane:'remote/p1',tab:'t',terminal:'remote/t1',cwd:'/terminal'}], spaces=[{id:'s',folder:'/space',machine:'space'}];

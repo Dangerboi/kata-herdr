@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FIXED, inboxProjectIds, localDay, members, groupIssues } from '../mods/kata-herdr/lib/collections.js';
 import { apply, readViews, saveView, deleteView } from '../mods/kata-herdr/lib/filters.js';
-import { activeProject, readCollection } from '../mods/kata-herdr/lib/collection-query.js';
+import { activeProject, readCollection } from '../mods/kata-herdr/lib/collections.js';
 
 const day = '2030-12-01';
 const ids = inboxProjectIds([{ id: 1, metadata: { role: 'inbox' }, active: true }, { id: 2, metadata: { role: 'inbox' }, active: false }, { id: 3, metadata: {} }]);
@@ -57,7 +57,7 @@ test('queries use project catalog, fixed status and injectable pagination', asyn
   const calls = [];
   const readAll = async args => { calls.push(args); return rows; };
   const opts = { readAll, projects, filters: { status: '', owner: '@me', labels: ['bug'] }, actor: 'alice', today: day, timeZone: 'UTC' };
-  const inbox = await readCollection({ ...opts, collection: 'inbox' });
+  const inbox = await readCollection({ ...opts, collection: {view:'inbox'} });
   assert.deepEqual(calls[0], ['list', '--all', '--status', 'open']);
   assert.deepEqual(inbox.issues.map(i => i.uid), ['u1']);
   const project = await readCollection({ ...opts, collection: { view: 'project', projectUid: 'p2' } });
@@ -68,7 +68,7 @@ test('queries use project catalog, fixed status and injectable pagination', asyn
   assert.equal(activeProject(projects, 'p3'), null);
   assert.equal((await readCollection({ ...opts, collection: { view: 'project', projectUid: 'p3' } })).issues.length, 0);
   assert.equal(calls.length, 2);
-  await readCollection({ ...opts, collection: 'logbook' });
+  await readCollection({ ...opts, collection: {view:'logbook'} });
   assert.deepEqual(calls[2], ['list', '--all', '--status', 'closed']);
 });
 
@@ -95,4 +95,12 @@ test('counts include members excluded by interactive filters and preserve valid 
   assert.throws(() => readViews({version:2, views:[view]}), /Unsupported/);
   const invalid = {name:'bad'};
   assert.deepEqual(saveView({version:1, views:[invalid, view]}, {...view, name:'New'}, 'My work').views, [invalid, {...view, name:'New'}]);
+});
+
+test('empty bound folder stays empty when other projects contain issues', async () => {
+  const calls = [];
+  const result = await readCollection({readAll: async query => { calls.push(query); return []; }, projects:[{uid:'other',name:'other'}], collection:{view:'folder'}, filters:{status:'',owner:'',labels:[]}, today:'2026-11-27'});
+  assert.deepEqual(calls, [['list','--status','all']]);
+  assert.deepEqual(result.issues, []);
+  assert.equal(result.folderProject, null);
 });

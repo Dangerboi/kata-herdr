@@ -1,14 +1,13 @@
 import { View, div } from 'gpui-kit';
 import { h_flex, v_flex, VirtualListScrollHandle, Input, InputState } from 'gpui-base';
-import { checking, closeOverlay, exec, focused, nextCommand, notify, openOverlay, panes, props as herdrProps, readTextFile, setShared, shared, spaces, theme, window } from 'herdr';
-import { resolveFolder, canRecover, recoveredFolder, parentFolder } from './lib/folder.js';
+import { checking, closeOverlay, exec, focused, nextCommand, notify, openOverlay, panes, props as herdrProps, setShared, shared, spaces, theme, window } from 'herdr';
+import { resolveFolder, canRecover, recoveredFolder } from './lib/folder.js';
 import { run, listAll, showArgs } from './lib/kata.js';
 import { visibleRows, nest, flatten } from './lib/tree.js';
 import { renderList } from './view/list.js';
 import { renderDetail } from './view/detail.js';
 import { renderHeader, renderFooter, renderEmpty, renderConnectionWarning } from './view/chrome.js';
-import { readCollection, activeProject } from './lib/collection-query.js';
-import { localDay } from './lib/collections.js';
+import { readCollection, activeProject, localDay, statusValues } from './lib/collections.js';
 import { readViews, saveView, deleteView, VIEWS_KEY } from './lib/filters.js';
 import { createMenu, releaseMenu, openMenu, menuKey, renderMenu, renderMenuOverlay, renderContextBar } from './view/collections.js';
 import { FilterCard, ViewCard } from './cards/collection.js';
@@ -17,7 +16,7 @@ import { CARD_WIDTH, cardProps, openCard, successTitle, failureTitle } from './c
 import { conflictNotice, duplicateNotice, remedyLabel } from './cards/copy.js';
 
 const uncertain = error => error.code === 'daemon_unavailable' || error.exitCode == null && error.kind !== 'missing';
-const normalizeStatus = (filters, key) => key?.view !== 'project' && filters.status && filters.status !== (key?.view === 'logbook' ? 'closed' : 'open') ? {...filters, status: ''} : filters;
+const compatibleFilters = (filters, key) => statusValues(key).includes(filters.status) ? filters : {...filters, status: ''};
 
 export default class Kata extends View {
   init(initial, cx) {
@@ -33,7 +32,7 @@ export default class Kata extends View {
     this.minute = Math.floor(Date.now() / 60000);
     this.state = {size: {width: 0, height: 0}, wide: false, project: '', issues: [], rows: [], selected: null,
       folded: new Set(), detail: null, foreign: null, detailError: null, tab: 'comments', focus: 'list',
-      loading: false, error: null, lastOk: null, commentIndex: 0, collection: null, projects: [], boundProject: null, views: [], viewsError: null, filters: {status: '', owner: '', labels: []}, text: '', counts: {shown: 0, total: 0}, activeView: null};
+      loading: false, error: null, lastOk: null, commentIndex: 0, collection: {view: 'folder'}, projects: [], folderProject: null, views: [], viewsError: null, filters: {status: '', owner: '', labels: []}, text: '', counts: {shown: 0, total: 0}, activeView: null};
     this.instance = `${Date.now()}-${Math.random()}`;
     this.state.menu = createMenu(cx);
     this.search = InputState.new({placeholder: 'Search'});
@@ -68,13 +67,12 @@ export default class Kata extends View {
   recoverContext(cx, addressed = false) {
     const focus = focused();
     if (addressed && focus?.pane) this.ownPane = focus.pane;
-    if (!this.recoverable || !(this.state.error?.kind === 'unbound' || this.unboundContext)) return;
+    if (!this.recoverable) return;
     if (!focus?.pane || !(addressed || this.handle.is_focused() || this.ownPane === focus.pane)) return;
     const location = recoveredFolder(this.props, focus, panes(), spaces());
     if (!location || location.folder === this.context.folder && location.machine === this.context.machine) return;
     this.context = {...this.context, ...location};
-    this.page = {limit: 0};
-    if (this.autoCollection) { this.state.collection = null; this.autoCollection = false; }
+    if (this.unboundContext) { this.state.collection = {view: 'folder'}; this.unboundContext = false; }
     this.recoverable = false;
     Object.assign(this.state, {project: '', issues: [], rows: [], selected: null, folded: new Set(), detail: null, detailError: null, error: null, lastOk: null});
     cx.notify();
@@ -85,11 +83,7 @@ export default class Kata extends View {
   tick(cx) {
     const minute = Math.floor(Date.now() / 60000);
     if (minute !== this.minute) { this.minute = minute; cx.notify(); }
-    this.reloadList(cx);
-  }
-  rebuild() {
-    const result = visibleRows(this.state.issues, this.state.folded, this.state.selected);
-    this.state.rows = result.rows; return result.selected;
+    if (['folder', 'project'].includes(this.state.collection?.view) || Date.now() - (this.lastAggregateRead || 0) >= 30000) this.reloadList(cx);
   }
   initCard(props, cx) {
     this.card = props.card === 'filter' ? new FilterCard(props, cx) : props.card === 'view' ? new ViewCard(props, cx) : openCard(props, cx);
@@ -171,6 +165,12 @@ export default class Kata extends View {
           if (card.kind === 'close') data.revision = latest.revision;
         }
         if (!request) {
+          if (card.kind === 'create' && this.cardProps.projectUid) {
+            const catalog = await run(exec, ['projects', 'list'], this.context);
+            const project = activeProject(catalog.projects || [], this.cardProps.projectUid);
+            if (!project) throw new Error('Project is no longer active');
+            data.project = project.name;
+          }
           const key = `herdr-${Date.now()}-${Math.random().toString(36).slice(2)}`;
           const args = actionArgs(card.kind, {...data, idempotencyKey: key, forceNew: duplicate});
           request = {signature, args, context: {...this.context}, issue: this.cardProps.issue, reply: Boolean(data.reply)};
@@ -209,7 +209,7 @@ export default class Kata extends View {
   openCard(kind, target = {}) {
     const props = cardProps(kind, target);
     openOverlay({mod: 'kata-herdr', kind: 'dialog', modal: true, width: CARD_WIDTH, height: 0.8,
-      props: {...props, ...this.context, ...(kind === 'create' && (target.parent?.project_uid || (this.state.collection?.view === 'project' && this.state.collection.projectUid)) ? {projectUid: target.parent?.project_uid || this.state.collection.projectUid} : {})}});
+      props: {...props, ...this.context, ...(kind === 'create' && this.state.collection?.view === 'project' ? {projectUid: this.state.collection.projectUid} : {})}});
   }
   quickWrite(action, issue, cx) {
     if (!issue) return;
@@ -238,7 +238,7 @@ export default class Kata extends View {
   rebuild() {
     const s = this.state;
     s.rows = (s.groups || []).flatMap(group => {
-      const single = s.groups.length === 1 && (group.id === 'inbox' || group.id === 'project');
+      const single = s.groups.length === 1 && (group.id === 'inbox' || group.id === 'project' || group.id === 'folder');
       return [...(single ? [] : [{kind: 'group', id: `group:${group.id}`, title: group.title, count: group.issues.length}]), ...flatten(nest(group.issues, true), s.folded)];
     });
   }
@@ -249,9 +249,9 @@ export default class Kata extends View {
   }
   openCollection(key, cx, activeView = null) {
     this.detailVersion++;
-    this.autoCollection = false;
+    this.unboundContext = false;
     const s = this.state; s.collection = {...key};
-    s.filters = normalizeStatus(s.filters, key);
+    s.filters = compatibleFilters(s.filters, key);
     s.activeView = activeView; s.selected = null; s.foreign = null; s.detail = null; s.detailError = null; s.issues = []; s.rows = []; s.groups = []; s.counts = {shown: 0, total: 0};
     this.invalidate(cx); cx.notify();
   }
@@ -262,7 +262,7 @@ export default class Kata extends View {
   openCollectionCard(kind, cx, previous = null) {
     this.readSharedViews();
     openOverlay({mod: 'kata-herdr', kind: 'dialog', modal: true, width: CARD_WIDTH, height: 0.8,
-      props: {card: kind, target: this.instance, base: this.state.collection, filters: this.state.filters, text: this.state.text, previous, names: this.state.views.map(v => v.name), projects: this.state.projects, ...this.context}});
+      props: {card: kind, target: this.instance, base: this.state.collection?.view === 'folder' && this.state.folderProject ? {view: 'project', projectUid: this.state.folderProject.uid} : this.state.collection?.view === 'folder' ? {view: 'all-open'} : this.state.collection, folderProject: this.state.folderProject, filters: this.state.filters, text: this.state.text, previous, names: this.state.views.map(v => v.name), projects: this.state.projects, ...this.context}});
   }
   select(issue, cx) {
     if (!issue || (this.state.selected === issue.uid && !this.state.foreign)) return;
@@ -279,7 +279,7 @@ export default class Kata extends View {
     if (folded.has(issue.uid)) folded.delete(issue.uid); else folded.add(issue.uid);
     this.rebuild();
     const visible = this.state.rows.filter(row => row.issue).map(row => row.issue.uid);
-    if (!visible.includes(this.state.selected)) { const next = visibleRows(this.state.issues, folded, this.state.selected).selected; this.select(this.state.issues.find(i => i.uid === next), cx); }
+    if (!visible.includes(this.state.selected)) { const next = visibleRows(this.state.issues, this.state.rows, this.state.selected).selected; this.select(this.state.issues.find(i => i.uid === next), cx); }
     cx.notify();
   }
   reveal(issue) {
@@ -321,25 +321,31 @@ export default class Kata extends View {
     const current = () => generation === this.generation && JSON.stringify(context) === JSON.stringify(this.context);
     cx.spawn(async cx => {
       try {
-        const [catalog, boundRows] = await Promise.all([run(exec, ['projects', 'list'], context), run(exec, ['list', '--status', 'all', '--limit', '1'], context).catch(error => { if (error.kind === 'unbound') return {issues: [], unbound: true}; throw error; })]);
+        const catalog = await run(exec, ['projects', 'list'], context);
         if (!current()) return;
-        this.unboundContext = Boolean(boundRows.unbound);
         const projects = (catalog.projects || []).filter(p => p.active !== false);
-        const bound = projects.find(p => p.uid === boundRows.issues?.[0]?.project_uid) || null;
-        if (!this.state.collection) this.autoCollection = true;
-        const collection = this.state.collection || (bound ? {view: 'project', projectUid: bound.uid} : {view: 'all-open'});
+        let collection = this.state.collection || {view: 'folder'};
         const filters = this.state.filters, text = this.state.text;
         let actor = '';
         if (filters.owner === '@me') { const identity = await run(exec, ['whoami'], context); actor = identity.actor; }
-        const result = await readCollection({readAll: query => listAll(exec, context, query), projects, collection, filters, text, actor, today: localDay(new Date())});
+        this.pages ||= {};
+        const read = key => readCollection({readAll: query => listAll(exec, context, query, this.pages[JSON.stringify(query)] ||= {limit: 0}), projects, collection: key, filters, text, actor, today: localDay(new Date())});
+        let result;
+        try { result = await read(collection); }
+        catch (error) {
+          if (collection.view !== 'folder' || error.kind !== 'unbound') throw error;
+          this.unboundContext = true; collection = {view: 'all-open'}; result = await read(collection);
+        }
         if (!current()) return;
-        const s = this.state; s.projects = projects; s.boundProject = bound; s.collection = collection;
+        const s = this.state; s.projects = projects; s.collection = collection;
+        if (collection.view === 'folder') { s.folderProject = result.folderProject; this.unboundContext = false; }
+        if (!['folder', 'project'].includes(collection.view)) this.lastAggregateRead = Date.now();
         s.issues = result.issues; s.groups = result.groups; s.counts = {shown: result.issues.length, total: result.total}; this.rebuild();
         if (!s.issues.some(i => i.uid === s.selected)) {
           s.selected = null; s.detail = null;
           if (s.issues.length) this.select(s.rows.find(row => row.issue)?.issue, cx);
         } else { this.reveal(s.issues.find(i => i.uid === s.selected)); this.reloadDetail(cx); }
-        s.project = result.project?.name || ''; s.lastOk = Date.now(); s.error = null;
+        s.project = result.project?.name || (collection.view === 'folder' ? s.folderProject?.name : '') || ''; s.lastOk = Date.now(); s.error = null;
       } catch (error) { if (current()) this.state.error = error?.kind ? error : {kind: 'other', message: error.message || String(error)}; }
       finally {
         this.listBusy = false; this.state.loading = false; cx.notify();
@@ -380,7 +386,7 @@ export default class Kata extends View {
     }
     if (s.menu.open) { menuKey(event, s, this.handlers, cx); return; }
     if (key === '/' ) { this.searching = true; this.search.set_value(s.text); this.search.focus(); cx.notify(); return; }
-    if (key === 'shift-s') { const values = s.collection?.view === 'project' ? ['', 'open', 'closed'] : ['', s.collection?.view === 'logbook' ? 'closed' : 'open']; s.filters = {...s.filters, status: values[(values.indexOf(s.filters.status) + 1) % values.length]}; this.invalidate(cx); return; }
+    if (key === 'shift-s') { const values = statusValues(s.collection); s.filters = {...s.filters, status: values[(values.indexOf(s.filters.status) + 1) % values.length]}; this.invalidate(cx); return; }
     if (key === 'shift-f') { this.openCollectionCard('filter', cx); return; }
     if (key === 'shift-c') { this.handlers.clearFilters(cx); return; }
     if (key === 'shift-p') { openMenu(s, cx, 'projects'); return; }
@@ -433,7 +439,7 @@ export default class Kata extends View {
     const result = shared('kata-herdr.collection-result');
     if (result?.target === this.instance && result.nonce !== this.resultNonce) {
       this.resultNonce = result.nonce;
-      if (result.kind === 'filter') { this.state.filters = normalizeStatus(result.data.filters, this.state.collection); this.state.text = result.data.text; this.invalidate(cx); }
+      if (result.kind === 'filter') { this.state.filters = compatibleFilters(result.data.filters, this.state.collection); this.state.text = result.data.text; this.invalidate(cx); }
       else if (result.kind === 'view') { const view = result.data.view; this.state.filters = view.filters; this.state.text = view.text; this.openCollection(view.base, cx, view.name); }
     }
     const s = this.state, t = theme(), h = this.handlers;

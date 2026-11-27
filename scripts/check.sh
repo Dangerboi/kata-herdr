@@ -13,6 +13,15 @@ root=$(cd "$(dirname "$0")/.." && pwd)
   cp -R "$1/mods/kata-herdr" "$HERDR_APP_HOME/mods/kata-herdr"
   herdr-app check "$HERDR_APP_HOME/mods/kata-herdr"
   mv "$HERDR_APP_HOME/mods/kata-herdr/main.js" "$HERDR_APP_HOME/mods/kata-herdr/production.js"
+  for collection in inbox today upcoming deadlines all-open logbook folder; do
+    cat > "$HERDR_APP_HOME/mods/kata-herdr/main.js" <<EOF
+import Production from "./production.js";
+export default class Harness extends Production {
+  init(props, cx) { super.init(props, cx); this.state.collection = {view: "$collection"}; }
+}
+EOF
+    herdr-app check "$HERDR_APP_HOME/mods/kata-herdr"
+  done
   for card in create edit close comment; do
     cat > "$HERDR_APP_HOME/mods/kata-herdr/main.js" <<EOF
 import Production from "./production.js";

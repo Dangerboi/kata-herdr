@@ -5,4 +5,4 @@ export const setShared = (...args) => globalThis.herdrFixture?.setShared(...args
 export const settings = () => globalThis.__settings || {zoom: 1};
 export const checking = () => globalThis.__checking ?? !globalThis.herdrFixture;
 export const focused = () => globalThis.herdrFixture?.focused?.() ?? globalThis.__focus ?? null, nextCommand = () => globalThis.__nextCommand?.(), openOverlay = () => {}, panes = () => globalThis.herdrFixture?.panes?.() ?? globalThis.__panes ?? [], props = () => ({}), shared = key => globalThis.herdrFixture?.shared?.(key) ?? globalThis.__shared ?? null, spaces = () => globalThis.__spaces || [], theme = () => ({});
-export const readTextFile = () => null, window = () => null;
+export const readTextFile = (...args) => globalThis.__readTextFile?.(...args), window = () => null;

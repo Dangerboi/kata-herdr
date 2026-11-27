@@ -39,8 +39,11 @@ done
   exit 1
 }
 kata projects create example-project --json > /dev/null
-kata init --project example-project --json > /dev/null
 kata projects create other-project --json > /dev/null
+kata projects create empty-project --json > /dev/null
+mkdir -p empty
+(cd empty && git init -q && kata init --project empty-project --json > /dev/null)
+kata init --project example-project --json > /dev/null
 kata create 'Other project issue' --project other-project --json > /dev/null
 # A comment must never be mistaken for the binding.
 { printf '# name = "other-project"\n'; cat .kata.toml; } > .kata.fixture.toml
@@ -51,8 +54,11 @@ kata create 'Second child' --parent "$parent" --related "$child" --json > /dev/n
 closed=$(kata create 'Completed child' --parent "$parent" --json | jq -r '.issue.short_id')
 kata close "$closed" --wontfix -m "Synthetic fixture issue intentionally closed to exercise the completed issue display." --json > /dev/null
 kata edit "$parent" --related "$child" --json > /dev/null
-kata deadline "$child" 2030-12-01 --json > /dev/null
+kata schedule "$parent" 2000-01-01 --json > /dev/null
+kata schedule "$child" 2099-12-01 --json > /dev/null
+kata deadline "$child" 2099-12-01 --json > /dev/null
 kata comment "$parent" --body 'A synthetic comment.' --json > /dev/null
 kata comment "$parent" --body 'A second synthetic comment.' --json > /dev/null
+export FIXTURE_EMPTY="$PWD/empty"
 export FIXTURE_ISSUE="$parent" FIXTURE_REPO="$PWD"
 "$@"

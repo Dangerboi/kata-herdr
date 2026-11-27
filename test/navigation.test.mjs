@@ -66,7 +66,7 @@ test('recovery resets only the automatically chosen collection', () => {
   pane.handle = {is_focused:()=>false}; pane.reloadList = () => {};
   globalThis.herdrFixture = {focused:()=>({pane:'mine',tab:'tab'}), panes:()=>[{pane:'terminal',tab:'tab',terminal:'t',cwd:'/repo'}]};
   pane.recoverContext(cx);
-  assert.equal(pane.context.folder, '/repo'); assert.equal(pane.state.collection, null);
+  assert.equal(pane.context.folder, '/repo'); assert.deepEqual(pane.state.collection, {view:'folder'});
   delete globalThis.herdrFixture;
 });
 
@@ -180,6 +180,22 @@ test('manual refresh queues a new read and drops old context results', async () 
   assert.equal(pane.state.issues[0].title, 'new');
   pending[2].resolve({code:0,stdout:'{"kata_api_version":1}'}); await tasks[2];
   delete globalThis.__kataExec;
+});
+
+test('manual refresh queues a read and discards the old folder response', async () => {
+  const pane = new Kata(), pending = [], tasks = [];
+  pane.context = {folder:'/old'}; pane.generation = 0; pane.detailVersion = 0; pane.recoverable = false;
+  pane.state = {collection:{view:'folder'}, filters:{status:'',owner:'',labels:[]}, text:'', issues:[], rows:[], groups:[], selected:null, folded:new Set(), detail:null, listScroll:{scroll_to_item(){}}};
+  globalThis.__kataExec = (_cmd,args,opts) => args[0] === 'projects' ? Promise.resolve({code:0,stdout:'{"kata_api_version":1,"projects":[]}'}) : args[0] === 'list' ? new Promise(resolve => pending.push({resolve,opts})) : Promise.resolve({code:0,stdout:'{"kata_api_version":1}'});
+  const cx = {notify(){},spawn(fn){tasks.push(fn(this));}};
+  pane.reloadList(cx); await Promise.resolve(); await Promise.resolve();
+  pane.context = {folder:'/new'}; pane.reloadList(cx,true);
+  const reply = title => ({code:0,stdout:JSON.stringify({kata_api_version:1,issues:[{uid:title,qualified_id:`p#${title}`,title}],complete:true})});
+  pending[0].resolve(reply('old')); await tasks[0]; await Promise.resolve(); await Promise.resolve();
+  assert.equal(pending[1].opts.cwd,'/new'); assert.deepEqual(pane.state.issues,[]);
+  pending[1].resolve(reply('new')); await tasks[1];
+  assert.equal(pane.state.issues[0].title,'new');
+  await Promise.all(tasks); delete globalThis.__kataExec;
 });
 
 test('empty project uses generic empty copy', async () => {

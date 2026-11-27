@@ -33,6 +33,7 @@ const parent = `example-project#${process.env.FIXTURE_ISSUE}`;
 await run(exec, ['projects','create','foreign-project'], ctx);
 const foreign = await run(exec, ['create','--project=foreign-project','--','Foreign fixture parent'], ctx);
 const foreignRef = `foreign-project#${foreign.issue.short_id}`;
+assert.equal((await show(foreignRef)).issue.qualified_id, undefined);
 const foreignChild = await invoke('create', {parent:foreignRef, title:'Foreign fixture child', idempotencyKey:'foreign-child'});
 const foreignChildRef = `foreign-project#${foreignChild.issue.short_id}`;
 await invoke('comment', {ref:foreignRef, body:'Foreign comment', idempotencyKey:'foreign-comment'});

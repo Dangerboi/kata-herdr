@@ -53,7 +53,7 @@ export function classify(error, launch = false) {
 }
 export async function listAll(exec, ctx, query = defaultQuery, page = {limit: 0}) {
   const issues = [];
-  let cursor, limit = page.limit;
+  let cursor, limit = page.limit ?? 0;
   for (;;) {
     let result;
     try { result = await run(exec, listArgs(cursor, limit, query), ctx); }
