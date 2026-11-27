@@ -30,9 +30,11 @@ class FilterFields extends Form {
     const f = {...EMPTY, ...(this.props.filters || {})};
     this.status = f.status || '';
     this.clampStatus(this.props.base);
-    this.text('owner', {placeholder: 'Anyone (type a name or @me)', value: f.owner || '', submits}, cx);
-    this.text('labels', {placeholder: 'Any label', value: (f.labels || []).join(', '), submits}, cx);
-    this.text('search', {placeholder: 'No search', value: this.props.text || '', submits}, cx);
+    const tab = props?.card === 'view' ? PROJECT_TAB + PROJECT_TABS : 1;
+    this.choice('status', 'status', STATUSES, tab, cx);
+    this.text('owner', {placeholder: 'Anyone (type a name or @me)', value: f.owner || '', submits, tab: tab + 3}, cx);
+    this.text('labels', {placeholder: 'Any label', value: (f.labels || []).join(', '), submits, tab: tab + 4}, cx);
+    this.text('search', {placeholder: 'No search', value: this.props.text || '', submits, tab: tab + 5}, cx);
   }
   /** No Base yet (an unbound folder's new view) narrows nothing until one is picked. */
   statuses(base) { return base ? statusValues(base) : statusValues({view: 'project'}); }
@@ -45,8 +47,10 @@ class FilterFields extends Form {
   }
   filterFields(t, id, tab, base) {
     const values = this.statuses(base), fixed = FIXED.find(f => f.view === base?.view);
+    const options = STATUSES.filter(s => values.includes(s.value));
+    const handles = this.choices.get('status').handles;
     return [
-      field(t, 'Status', segmented(`${id}-status`, STATUSES.filter(s => values.includes(s.value)), this.status, t, tab, v => { this.status = v; }),
+      field(t, 'Status', segmented(`${id}-status`, options, this.status, t, tab, v => { this.status = v; }, options.map((_, i) => this.stop(tab + i, handles[i]))),
         fixed ? (base.view === 'logbook' ? 'Logbook shows closed Issues only.' : `${fixed.title} shows open Issues only.`) : ''),
       field(t, 'Owner', this.input('owner', t, tab + 3), '@me means you.'),
       field(t, 'Labels', this.input('labels', t, tab + 4), 'Comma-separated; every one must match.'),
@@ -79,7 +83,9 @@ export class ViewCard extends FilterFields {
     this.projectUid = this.base?.view === 'project' ? this.base.projectUid : folder?.uid || null;
     this.clampStatus(this.base);
     this.confirming = false;
-    this.text('name', {placeholder: 'Name', value: previous?.name || '', submits: true}, cx);
+    this.choice('base', 'base', [{}, ...FIXED], 2, cx);
+    this.choice('projects', 'projects', [...(this.props.projects || []), {}], PROJECT_TAB, cx);
+    this.text('name', {placeholder: 'Name', value: previous?.name || '', submits: true, tab: 1}, cx);
     this.focusFirst(cx, 'name');
   }
   name() { return this.value('name').trim(); }
@@ -139,7 +145,8 @@ export class ViewCard extends FilterFields {
     const list = RadioGroup.new('kata-view-project').axis('vertical').accessibility_label('kata-view-project')
       .flex().flex_col().gap(1).children(projects.map((p, i) => {
         const on = p.uid === uid;
-        return Radio.new(`kata-view-project-${i}`).checked(on).tab_index(PROJECT_TAB + Math.min(i, PROJECT_TABS - 1))
+        const handle = this.stop(PROJECT_TAB + (i / (projects.length + 1)) * (PROJECT_TABS - 1), this.choices.get('projects').handles[i]);
+        return Radio.new(`kata-view-project-${i}`).checked(on).track_focus(handle).focus(s => s.text_color(t.accent)).tab_index(PROJECT_TAB + Math.min(i, PROJECT_TABS - 1))
           .set_position(i + 1, projects.length).h(PROJECT_ROW_H).flex_none().px(10).flex().items_center().rounded(5).text_size(12.5)
           .when(on, el => el.bg(t.selected).text_color(t.foreground).font_medium())
           .when(!on, el => el.text_color(p.gone ? t.dim : t.muted).cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground)))
@@ -158,7 +165,7 @@ export class ViewCard extends FilterFields {
       notice: this.confirming ? `Press Ctrl+D again to delete "${this.previous.name}".` : '',
       fields: [
         field(t, 'Name', this.input('name', t, 1), 'Shown under Views in the Menu.', n ? {text: `${n}/${NAME_MAX}`, ok: n <= NAME_MAX} : null),
-        field(t, 'Base', segmented('kata-view-base', this.baseOptions(), this.base?.view ?? null, t, 2, v => this.pickBase(v), {wrap: true}),
+        field(t, 'Base', segmented('kata-view-base', this.baseOptions(), this.base?.view ?? null, t, 2, v => this.pickBase(v), {wrap: true, handles: this.baseOptions().map((_, i) => this.stop(2 + i, this.choices.get('base').handles[i]))}),
           this.base ? '' : 'This folder has no Kata Project. Pick what the view shows.'),
         ...(this.base?.view === 'project' ? [this.projectField(t)] : []),
         ...this.filterFields(t, 'kata-view', PROJECT_TAB + PROJECT_TABS, this.base),

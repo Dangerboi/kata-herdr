@@ -52,7 +52,7 @@ test('recovery is tied to this pane even when the space was initialized', () => 
   pane.recoverContext(cx); assert.equal(pane.context.folder,'/space');
   focus = {pane:'mine',tab:'mine-tab'};
   pane.recoverContext(cx); assert.equal(pane.context.folder,'/right'); assert.equal(reloads,1);
-  assert.deepEqual(pane.page, {limit:0});
+  assert.deepEqual(pane.pages, {});
   assert.deepEqual(pane.state.issues, []); assert.equal(pane.state.detail, null); assert.equal(pane.state.lastOk, null);
   focus = {pane:'other',tab:'other-tab'}; pane.recoverContext(cx, true);
   assert.equal(pane.context.folder,'/right');
@@ -72,6 +72,7 @@ test('recovery resets only the automatically chosen collection', () => {
 
 test('tick redraws on minute changes and always refreshes', () => {
   const pane = new Kata(); let notices = 0, reads = 0;
+  pane.state = {collection:{view:'folder'}};
   pane.minute = Math.floor(Date.now() / 60000) - 2;
   pane.reloadList = () => reads++;
   const context = {notify(){ notices++; }};
@@ -80,7 +81,7 @@ test('tick redraws on minute changes and always refreshes', () => {
 });
 
 test('keyboard folding uses the local toggle', () => {
-  const pane = new Kata(); pane.state = {issues, rows:[], selected:'p', folded:new Set(), focus:'list', listScroll:{scroll_to_item(){}}};
+  const pane = new Kata(); pane.state = {issues, groups:[{id:'folder',issues}], rows:[], selected:'p', folded:new Set(), focus:'list', menu:{open:false}, listScroll:{scroll_to_item(){}}};
   pane.rebuild(); pane.key({keystroke:'left'}, cx);
   assert.deepEqual([...pane.state.folded], ['p']);
   pane.key({keystroke:'right'}, cx); assert.equal(pane.state.folded.size, 0);
@@ -89,7 +90,7 @@ test('keyboard folding uses the local toggle', () => {
 test('selecting another list row from detail routes keys to the list and selected click opens detail', () => {
   const pane = new Kata();
   pane.init({}, {focus_handle:()=>({focus(){}}), notify(){}});
-  Object.assign(pane.state, {issues, selected:'p', focus:'detail', wide:true});
+  Object.assign(pane.state, {issues, groups:[{id:'folder',issues}], selected:'p', focus:'detail', wide:true});
   pane.reloadDetail = () => {}; pane.rebuild();
   let click;
   globalThis.__element = () => new Proxy({}, {get: (_, key) => (...args) => {
@@ -134,9 +135,9 @@ test('list failures continue refreshing the selected readable detail', async () 
 
 test('unchanged list retains its tree while detail is polled; changed rows rebuild', async () => {
   const pane = new Kata(); pane.context = {}; pane.page = {limit:0};
-  pane.state = {issues:[], rows:[], selected:null, folded:new Set(), detail:null, detailError:null, lastOk:null, error:null, project:'', listScroll:{scroll_to_item(){}}};
+  pane.state = {collection:{view:'folder'},filters:{status:'',owner:'',labels:[]},text:'',issues:[], groups:[], rows:[], selected:null, folded:new Set(), detail:null, detailError:null, lastOk:null, error:null, project:'', listScroll:{scroll_to_item(){}}};
   let current = issues, details = 0, builds = 0;
-  globalThis.__kataExec = async () => ({code:0, stdout:JSON.stringify({kata_api_version:1, issues:current, complete:true})});
+  globalThis.__kataExec = async (_cmd,args) => ({code:0, stdout:JSON.stringify(args[0] === 'projects' ? {kata_api_version:1,projects:[{uid:'p',name:'p'}]} : args[0] === 'daemon' ? {kata_api_version:1,project_uid:'p'} : {kata_api_version:1, issues:current, complete:true})});
   pane.reloadDetail = () => details++;
   const rebuild = pane.rebuild.bind(pane); pane.rebuild = () => { builds++; return rebuild(); };
   let task; const context = {notify(){}, spawn(fn){ task = fn(this); }};
@@ -163,25 +164,6 @@ test('oversized list gets specific messages', () => {
   assert.match(children[0], /^Cannot read the full Issue list\. Showing Issues as of /);
 });
 
-test('manual refresh queues a new read and drops old context results', async () => {
-  const pane = new Kata(); pane.context = {folder:'/space'}; pane.recoverable = false;
-  pane.state = {issues:[], rows:[], selected:null, folded:new Set(), detail:null, detailError:null, lastOk:null, error:null, listScroll:{scroll_to_item(){}}};
-  const pending = [], tasks = [];
-  globalThis.__kataExec = (_cmd, args, opts) => new Promise(resolve => pending.push({resolve, args, opts}));
-  const context = {notify(){}, spawn(fn){ tasks.push(fn(this)); }};
-  pane.reloadList(context); pane.refresh(context); pane.refresh(context);
-  assert.equal(pending.length, 1);
-  pane.context = {folder:'/terminal'};
-  const reply = title => ({code:0, stdout:JSON.stringify({kata_api_version:1,issues:[{uid:'a',qualified_id:'p#a',title}],complete:true})});
-  pending[0].resolve(reply('old')); await tasks[0];
-  assert.equal(pending.filter(p => p.args[0] === 'list').length, 2);
-  assert.equal(pending[1].opts.cwd, '/terminal'); assert.deepEqual(pane.state.issues, []);
-  pending[1].resolve(reply('new')); await tasks[1];
-  assert.equal(pane.state.issues[0].title, 'new');
-  pending[2].resolve({code:0,stdout:'{"kata_api_version":1}'}); await tasks[2];
-  delete globalThis.__kataExec;
-});
-
 test('manual refresh queues a read and discards the old folder response', async () => {
   const pane = new Kata(), pending = [], tasks = [];
   pane.context = {folder:'/old'}; pane.generation = 0; pane.detailVersion = 0; pane.recoverable = false;
@@ -189,7 +171,7 @@ test('manual refresh queues a read and discards the old folder response', async 
   globalThis.__kataExec = (_cmd,args,opts) => args[0] === 'projects' ? Promise.resolve({code:0,stdout:'{"kata_api_version":1,"projects":[{"uid":"p","name":"p"}]}'}) : args[0] === 'list' ? new Promise(resolve => pending.push({resolve,opts})) : Promise.resolve({code:0,stdout:'{"kata_api_version":1,"project_uid":"p"}'});
   const cx = {notify(){},spawn(fn){tasks.push(fn(this));}};
   pane.reloadList(cx); await Promise.resolve(); await Promise.resolve();
-  pane.context = {folder:'/new'}; pane.reloadList(cx,true);
+  pane.context = {folder:'/new'}; pane.reloadList(cx,true); pane.reloadList(cx,true);
   const reply = title => ({code:0,stdout:JSON.stringify({kata_api_version:1,issues:[{uid:title,qualified_id:`p#${title}`,title}],complete:true})});
   pending[0].resolve(reply('old')); await tasks[0]; await Promise.resolve(); await Promise.resolve();
   assert.equal(pending[1].opts.cwd,'/new'); assert.deepEqual(pane.state.issues,[]);
@@ -198,15 +180,15 @@ test('manual refresh queues a read and discards the old folder response', async 
   await Promise.all(tasks); delete globalThis.__kataExec;
 });
 
-test('empty project uses generic empty copy', async () => {
+test('empty folder identifies its project in the empty copy', async () => {
   const pane = new Kata(); pane.context = {folder:'/repo', machine:'box'}; pane.page = {limit:0};
-  pane.state = {issues:[], rows:[], selected:null, folded:new Set(), detail:null, detailError:null, lastOk:null, error:null, project:'', listScroll:{scroll_to_item(){}}};
-  globalThis.__kataExec = async () => ({code:0, stdout:JSON.stringify({kata_api_version:1, issues:[], complete:true})});
+  pane.state = {collection:{view:'folder'},filters:{status:'',owner:'',labels:[]},text:'',issues:[],groups:[],rows:[],selected:null,folded:new Set(),detail:null,detailError:null,lastOk:null,error:null,project:'',listScroll:{scroll_to_item(){}}};
+  globalThis.__kataExec = async (_cmd,args) => ({code:0, stdout:JSON.stringify(args[0] === 'projects' ? {kata_api_version:1,projects:[{uid:'p',name:'p'}]} : args[0] === 'daemon' ? {kata_api_version:1,project_uid:'p'} : {kata_api_version:1,issues:[],complete:true})});
   let task; const context = {notify(){}, spawn(fn){ task = fn(this); }};
   try {
     pane.reloadList(context); await task;
-    assert.equal(pane.state.project, '');
-    assert.deepEqual(message(pane.state), {title:'No Issues', detail:'N creates one.', create:true});
+    assert.equal(pane.state.project, 'p');
+    assert.deepEqual(message(pane.state), {title:'No Issues in p', detail:'N creates one.', create:true});
   } finally { delete globalThis.__kataExec; }
 });
 

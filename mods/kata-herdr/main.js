@@ -72,6 +72,7 @@ export default class Kata extends View {
     const location = recoveredFolder(this.props, focus, panes(), spaces());
     if (!location || location.folder === this.context.folder && location.machine === this.context.machine) return;
     this.context = {...this.context, ...location};
+    this.pages = {};
     if (this.unboundContext) { this.state.collection = {view: 'folder'}; this.unboundContext = false; }
     this.recoverable = false;
     Object.assign(this.state, {project: '', folderProject: null, issues: [], rows: [], selected: null, folded: new Set(), detail: null, detailError: null, error: null, lastOk: null});
@@ -345,11 +346,13 @@ export default class Kata extends View {
         const s = this.state; s.projects = projects; s.collection = collection;
         if (collection.view === 'folder') { s.folderProject = folderProject; this.unboundContext = false; }
         if (!['folder', 'project'].includes(collection.view)) this.lastAggregateRead = Date.now();
-        s.issues = result.issues; s.groups = result.groups; s.counts = {shown: result.issues.length, total: result.total}; this.rebuild();
+        const changed = JSON.stringify(s.groups) !== JSON.stringify(result.groups);
+        s.issues = result.issues; s.groups = result.groups; s.counts = {shown: result.issues.length, total: result.total};
+        if (changed) this.rebuild();
         if (!s.issues.some(i => i.uid === s.selected)) {
           s.selected = null; s.detail = null;
           if (s.issues.length) this.select(s.rows.find(row => row.issue)?.issue, cx);
-        } else { this.reveal(s.issues.find(i => i.uid === s.selected)); this.reloadDetail(cx); }
+        } else { if (changed && !s.rows.some(row => row.issue?.uid === s.selected)) this.reveal(s.issues.find(i => i.uid === s.selected)); this.reloadDetail(cx); }
         s.project = result.project?.name || (collection.view === 'folder' ? s.folderProject?.name : '') || ''; s.lastOk = Date.now(); s.error = null;
       } catch (error) { if (current()) this.state.error = error?.kind ? error : {kind: 'other', message: error.message || String(error)}; }
       finally {

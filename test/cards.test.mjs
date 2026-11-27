@@ -7,6 +7,7 @@ const stub = new URL('./stubs/gpui.mjs', import.meta.url).href;
 registerHooks({resolve: (specifier, context, next) =>
   specifier === 'gpui-kit' || specifier === 'gpui-base' ? {url: stub, shortCircuit: true} : next(specifier, context)});
 const {openCard, cardProps} = await import('../mods/kata-herdr/cards/index.js');
+const {ViewCard} = await import('../mods/kata-herdr/cards/collection.js');
 const cx = {focus_handle: () => ({focus() {}, release() {}}), timer: {after() {}}};
 const type = (card, name, text) => card.texts.get(name).state.set_value(text);
 
@@ -157,4 +158,17 @@ test('a completed card keeps its text editable but can no longer save', () => {
   assert.deepEqual(cancels, [1], 'Esc and Done close it');
   card.render(null, t, h); press('ctrl-s');
   assert.deepEqual(saves, [1], 'an ordinary card still saves');
+});
+
+test('saved-view card includes base, project and status choices in tab order', () => {
+  const focus = {focus(){}, is_focused(){return false;}, release(){}};
+  const cx = {focus_handle: () => ({...focus}), timer:{after(){}}};
+  const card = new ViewCard({card:'view', base:{view:'folder'}, folderProject:{uid:'p'}, projects:[{uid:'p',name:'P'},{uid:'q',name:'Q'}]}, cx);
+  card.render(null, new Proxy({}, {get: () => '#000'}), {save(){},cancel(){}});
+  const stops = card.stops;
+  assert.equal(stops.length, 1 + 7 + 2 + 3 + 3 + 2);
+  assert.deepEqual(stops.map(s => s.tab), [...stops.map(s => s.tab)].sort((a,b) => a-b));
+  card.pickBase('today'); card.render(null, new Proxy({}, {get: () => '#000'}), {save(){},cancel(){}});
+  assert.equal(card.stops.length, 1 + 7 + 2 + 3 + 2);
+  card.release();
 });
