@@ -503,28 +503,32 @@ export default class Kata extends View {
         let actor = '';
         if (filters.owner === '@me') { const identity = await run(exec, ['whoami'], context); actor = identity.actor; }
         this.pages ||= {};
-        const read = key => readCollection({readAll: query => listAll(exec, context, query, this.pages[JSON.stringify(query)] ||= {limit: 0}), projects, collection: key, filters, text, actor, today: localDay(new Date())});
+        let folderRows;
+        const read = (key, cached) => readCollection({readAll: async query => {
+          const rows = cached ?? await listAll(exec, context, query, this.pages[JSON.stringify(query)] ||= {limit: 0});
+          if (key.view === 'folder') folderRows = rows;
+          return rows;
+        }, projects, collection: key, filters, text, actor, today: localDay(new Date())});
         let result;
         let folderProject = null;
         try {
-          if (collection.view === 'folder' && this.layoutBoard && this.board.enabled) {
-            const diagnosis = await run(exec, ['daemon', 'diagnose'], context);
-            folderProject = activeProject(projects, diagnosis.project_uid);
-            if (!folderProject) throw new Error('Cannot resolve folder project');
-            collection = {view:'project', projectUid:folderProject.uid};
-          }
           result = await read(collection);
-          if (!current()) return;
-          if (collection.view === 'folder') {
-            const diagnosis = await run(exec, ['daemon', 'diagnose'], context);
-            folderProject = activeProject(projects, diagnosis.project_uid);
-            if (!folderProject) throw new Error('Cannot resolve folder project');
-          }
         }
         catch (error) {
           if (!current()) return;
           if (collection.view !== 'folder' || error.kind !== 'unbound') throw error;
           this.unboundContext = true; collection = {view: 'all-open'}; result = await read(collection);
+        }
+        if (!current()) return;
+        if (collection.view === 'folder') {
+          const uid = folderRows.length
+            ? (folderRows.every(row => row.project_uid && row.project_uid === folderRows[0].project_uid) ? folderRows[0].project_uid : null)
+            : (await run(exec, ['daemon', 'diagnose'], context)).project_uid;
+          folderProject = activeProject(projects, uid);
+          if (folderProject && this.layoutBoard && this.board.enabled) {
+            collection = {view:'project', projectUid:folderProject.uid};
+            result = await read(collection, folderRows);
+          }
         }
         if (!current()) return;
         const previousLane = this.boardVisible() ? this.boardCursor().lane : null;

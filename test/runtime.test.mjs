@@ -665,6 +665,46 @@ test('layout Board binds its project to the same committed catalog as its issue 
   assert.equal(calls.filter(args => args[0] === 'list').length,1);
 });
 
+test('layout Board resolves a remote folder from unfiltered list rows without diagnosing', async () => {
+  const project = {uid:'p1',name:'alpha'}, issue = {uid:'a',project_uid:'p1',short_id:'a',status:'open',labels:['waiting']}, calls = [];
+  globalThis.herdrFixture = {exec:async (_cmd,args,options) => { calls.push({args,options}); return {code:0,stdout:JSON.stringify(args[0] === 'projects' ? {kata_api_version:1,projects:[project]} : args[0] === 'daemon' ? {kata_api_version:1} : {kata_api_version:1,issues:[issue],complete:true})}; }};
+  const pane = new Kata(); pane.layoutBoard=true; pane.board={enabled:true,empty:null}; pane.context={folder:'/remote',machine:'remote'}; pane.generation=0; pane.detailVersion=0;
+  pane.state={collection:{view:'folder'},filters:{status:'closed',owner:'',labels:[]},text:'',issues:[],groups:[],rows:[],selected:null,folded:new Set(),lastOk:null,listScroll:{scroll_to_item(){}}}; pane.reloadDetail=()=>{};
+  let task; const cx={notify(){},spawn(fn){task=fn(cx);}}; pane.reloadList(cx); await task;
+  assert.equal(pane.state.error,null); assert.equal(pane.state.projectRow?.uid,'p1'); assert.equal(pane.boardVisible(),true); assert.deepEqual(pane.state.issues,[]);
+  assert.equal(calls.filter(c => c.args[0] === 'list').length,1); assert.equal(calls.filter(c => c.args[0] === 'daemon').length,0);
+  assert.equal(calls.find(c => c.args[0] === 'list').options.on,'remote');
+});
+
+test('layout Board falls back to All Open when folder list is unbound', async () => {
+  const calls=[];
+  globalThis.herdrFixture={exec:async (_cmd,args) => {calls.push(args); if(args[0] === 'list' && !args.includes('--all')) return {code:1,stderr:JSON.stringify({error:{code:'project_not_initialized',message:'unbound'}})}; return {code:0,stdout:JSON.stringify(args[0] === 'projects' ? {kata_api_version:1,projects:[]} : args[0] === 'daemon' ? {kata_api_version:1} : {kata_api_version:1,issues:[],complete:true})};}};
+  const pane=new Kata(); pane.layoutBoard=true; pane.board={enabled:true,empty:null}; pane.context={}; pane.generation=0; pane.detailVersion=0;
+  pane.state={collection:{view:'folder'},filters:{status:'',owner:'',labels:[]},text:'',issues:[],groups:[],rows:[],selected:null,folded:new Set(),lastOk:null,listScroll:{scroll_to_item(){}}}; pane.reloadDetail=()=>{};
+  let task; const cx={notify(){},spawn(fn){task=fn(cx);}}; pane.reloadList(cx); await task;
+  assert.equal(pane.state.error,null); assert.equal(pane.state.collection.view,'all-open'); assert.equal(pane.unboundContext,true); assert.equal(calls.filter(args => args[0] === 'daemon').length,0);
+});
+
+test('empty remote folder without a diagnosed UID stays empty and unbound to any project', async () => {
+  const calls=[];
+  globalThis.herdrFixture={exec:async (_cmd,args) => {calls.push(args); return {code:0,stdout:JSON.stringify(args[0] === 'projects' ? {kata_api_version:1,projects:[{uid:'other',name:'other'}]} : args[0] === 'daemon' ? {kata_api_version:1} : {kata_api_version:1,issues:[],complete:true})};}};
+  const pane=new Kata(); pane.layoutBoard=true; pane.board={enabled:true,empty:null}; pane.context={machine:'remote'}; pane.generation=0; pane.detailVersion=0;
+  pane.state={collection:{view:'folder'},filters:{status:'',owner:'',labels:[]},text:'',issues:[],groups:[],rows:[],selected:null,folded:new Set(),lastOk:null,listScroll:{scroll_to_item(){}}}; pane.reloadDetail=()=>{};
+  let task; const cx={notify(){},spawn(fn){task=fn(cx);}}; pane.reloadList(cx); await task;
+  assert.equal(pane.state.error,null); assert.equal(pane.state.collection.view,'folder'); assert.equal(pane.state.projectRow,null); assert.equal(pane.state.folderProject,null); assert.deepEqual(pane.state.issues,[]);
+  assert.equal(calls.filter(args => args[0] === 'list').length,1); assert.equal(calls.filter(args => args[0] === 'daemon').length,1);
+});
+
+test('empty folder with a diagnosed UID binds Board without a second list', async () => {
+  const calls=[]; const project={uid:'p1',name:'alpha'};
+  globalThis.herdrFixture={exec:async (_cmd,args) => {calls.push(args); return {code:0,stdout:JSON.stringify(args[0] === 'projects' ? {kata_api_version:1,projects:[project]} : args[0] === 'daemon' ? {kata_api_version:1,project_uid:'p1'} : {kata_api_version:1,issues:[],complete:true})};}};
+  const pane=new Kata(); pane.layoutBoard=true; pane.board={enabled:true,empty:null}; pane.context={}; pane.generation=0; pane.detailVersion=0;
+  pane.state={collection:{view:'folder'},filters:{status:'',owner:'',labels:[]},text:'',issues:[],groups:[],rows:[],selected:null,folded:new Set(),lastOk:null,listScroll:{scroll_to_item(){}}}; pane.reloadDetail=()=>{};
+  let task; const cx={notify(){},spawn(fn){task=fn(cx);}}; pane.reloadList(cx); await task;
+  assert.equal(pane.state.error,null); assert.equal(pane.state.projectRow?.uid,'p1'); assert.equal(pane.boardVisible(),true); assert.deepEqual(pane.state.issues,[]);
+  assert.equal(calls.filter(args => args[0] === 'list').length,1); assert.equal(calls.filter(args => args[0] === 'daemon').length,1);
+});
+
 test('Board never acts on a selected issue excluded from Done', () => {
   const old = {uid:'old',qualified_id:'p#old',status:'closed',closed_at:'2000-01-01T12:00:00Z',labels:[]};
   const pane = new Kata(), writes = [], cards = [], overlays = [];
