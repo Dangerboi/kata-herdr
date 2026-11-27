@@ -44,7 +44,7 @@ export function parse(result) {
   return value;
 }
 export function classify(error, launch = false) {
-  if (launch) return /cannot start .+: program not found/i.test(String(error)) ? 'missing' : 'other';
+  if (launch) return /cannot start .+: program not found|`herdr\.exec`: cannot run .+: No such file or directory \(os error 2\)/i.test(String(error)) ? 'missing' : 'other';
   if (error?.code === 'project_not_initialized') return 'unbound';
   if (error?.code === 'daemon_unavailable') return 'unreachable';
   return 'other';

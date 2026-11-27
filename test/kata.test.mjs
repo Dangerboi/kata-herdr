@@ -55,6 +55,12 @@ test('structured and launch errors preserve causes', () => {
   assert.equal(classify(new Error('cannot start kata: invalid cwd'), true), 'other');
   assert.throws(() => parse({code:0,stdout:'{"kata_api_version":2}'}), {kind:'other'});
 });
+test('native missing-program launch error is classified without masking other failures', async () => {
+  const native = new Error('`herdr.exec`: cannot run kata-fixture-deliberately-missing-program: No such file or directory (os error 2)');
+  await assert.rejects(run(async () => { throw native; }, ['list'], {}), {kind:'missing', message:String(native)});
+  assert.equal(classify(new Error('`herdr.exec`: cannot run kata: Permission denied (os error 13)'), true), 'other');
+  assert.equal(classify(new Error('`herdr.exec`: invalid cwd: No such file or directory (os error 2)'), true), 'other');
+});
 test('unsupported daemon error from a sorted list retains the CLI explanation', async () => {
   const message = 'paginated list requires daemon API 0.27.0 or newer; this daemon reports 0.26.0; upgrade the daemon';
   await assert.rejects(listAll(async () => ({code:2, stderr:JSON.stringify({error:{code:'daemon_api_too_old', message}})}), {}),
