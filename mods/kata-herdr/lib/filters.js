@@ -29,8 +29,9 @@ export function toArgs(filters, actor = '') {
   if (f.owner === '@me' && !actor) throw new Error('Actor required for @me');
   const args = [];
   if (f.status) args.push('--status', f.status);
-  if (f.owner) args.push('--owner', f.owner === '@me' ? actor : f.owner);
-  for (const label of f.labels) args.push('--label', label);
+  if (f.owner) args.push(`--owner=${f.owner === '@me' ? actor : f.owner}`);
+  // Cobra's string-slice flag splits commas. Keep such labels client-side.
+  for (const label of f.labels) if (!label.includes(',')) args.push(`--label=${label}`);
   return args;
 }
 

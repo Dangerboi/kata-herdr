@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FIXED, inboxProjectIds, localDay, localPlanningDates, members, groupIssues } from '../mods/kata-herdr/lib/collections.js';
+import { FIXED, inboxProjectIds, localDay, members, groupIssues } from '../mods/kata-herdr/lib/collections.js';
 import { apply, toArgs, readViews, saveView, deleteView } from '../mods/kata-herdr/lib/filters.js';
+import { activeProject, readCollection } from '../mods/kata-herdr/lib/collection-query.js';
 
 const day = '2030-12-01';
 const ids = inboxProjectIds([{ id: 1, metadata: { role: 'inbox' }, active: true }, { id: 2, metadata: { role: 'inbox' }, active: false }, { id: 3, metadata: {} }]);
@@ -23,12 +24,9 @@ test('membership covers all fixed collections and project identity', () => {
   assert.equal(members({ view: 'project', projectUid: 'p2' }, issue(), ids, day), false);
 });
 
-test('local planning instants and closed dates cross midnight and DST correctly', () => {
-  const raw = issue({ metadata: { scheduled_on: '2030-12-01T01:00:00Z', deadline_on: '2030-12-01' }, scheduled_on_date: day, deadline_on_date: day });
-  const local = localPlanningDates(raw, { scheduled_on: { instant: '2030-12-01T01:00:00Z' }, deadline_on: { instant: '2030-12-01T08:00:00Z' } }, 'America/Los_Angeles');
-  assert.equal(local.scheduled_on_date, '2030-11-30');
-  assert.equal(local.deadline_on_date, day);
-  assert.throws(() => localPlanningDates(raw, {}, 'UTC'), /Missing/);
+test('projected planning dates stay calendar days while closed instants use local time', () => {
+  const raw = issue({ metadata: { scheduled_on: '2030-12-01T01:00:00Z' }, scheduled_on_date: day });
+  assert.equal(members('upcoming', raw, ids, '2030-11-30'), true);
   assert.equal(localDay('2026-03-08T09:30:00Z', 'America/Los_Angeles'), '2026-03-08');
   assert.equal(localDay('2026-11-01T08:30:00Z', 'America/Los_Angeles'), '2026-11-01');
   assert.equal(groupIssues('logbook', [issue({ status: 'closed', closed_at: '2030-12-01T01:00:00Z' })], ids, day, 'America/Los_Angeles')[0].title, '2030-11-30');
@@ -48,8 +46,33 @@ test('filters use AND labels, actor and qualified ref; args are separate argv', 
   const f = { status: 'open', owner: '@me', labels: ['bug', 'urgent'] };
   const rows = [issue({ owner: 'alice', labels: ['bug', 'urgent'], title: 'Fix it' }), issue({ uid: 'u2', owner: 'alice', labels: ['bug'], title: 'Fix it' })];
   assert.deepEqual(apply(rows, f, 'APP#SAME', 'alice').map(i => i.uid), ['u1']);
-  assert.deepEqual(toArgs(f, 'alice'), ['--status', 'open', '--owner', 'alice', '--label', 'bug', '--label', 'urgent']);
+  assert.deepEqual(toArgs(f, 'alice'), ['--status', 'open', '--owner=alice', '--label=bug', '--label=urgent']);
+  assert.deepEqual(toArgs({ ...f, labels: ['a,b', '--urgent'] }, 'alice'), ['--status', 'open', '--owner=alice', '--label=--urgent']);
   assert.throws(() => toArgs(f), /Actor/);
+});
+
+test('queries use project catalog, fixed status and injectable pagination', async () => {
+  // Project API fixture shape from Kata TestListProjectsRetainsInboxDesignation.
+  const projects = [{ id: 1, uid: 'p1', name: 'inbox', metadata: { role: 'inbox' }, active: true },
+    { id: 2, uid: 'p2', name: 'other', metadata: {}, active: true },
+    { id: 3, uid: 'p3', name: 'archived', metadata: {}, active: false }];
+  const rows = [issue({ labels: ['bug'], owner: 'alice', scheduled_on_date: day }), issue({ uid: 'u2', project_id: 2, project_uid: 'p2', project_name: 'other', labels: ['bug'], owner: 'alice' })];
+  const calls = [];
+  const readAll = async args => { calls.push(args); return rows; };
+  const opts = { readAll, projects, filters: { status: '', owner: '@me', labels: ['bug'] }, actor: 'alice', today: day, timeZone: 'UTC' };
+  const inbox = await readCollection({ ...opts, collection: 'inbox' });
+  assert.deepEqual(calls[0], ['list', '--all', '--status', 'open', '--owner=alice', '--label=bug']);
+  assert.deepEqual(inbox.issues.map(i => i.uid), ['u1']);
+  const project = await readCollection({ ...opts, collection: { view: 'project', projectUid: 'p2' } });
+  assert.deepEqual(calls[1], ['list', '--project=other', '--status', 'all', '--owner=alice', '--label=bug']);
+  assert.deepEqual(project.issues.map(i => i.uid), ['u2']);
+  assert.equal(project.groups[0].issues[0].project_name, 'other');
+  assert.equal(activeProject(projects, 'p2').name, 'other');
+  assert.equal(activeProject(projects, 'p3'), null);
+  assert.equal((await readCollection({ ...opts, collection: { view: 'project', projectUid: 'p3' } })).issues.length, 0);
+  assert.equal(calls.length, 2);
+  await readCollection({ ...opts, collection: 'logbook' });
+  assert.deepEqual(calls[2], ['list', '--all', '--status', 'closed', '--owner=alice', '--label=bug']);
 });
 
 test('saved views validate before every write and reject unknown schema', () => {

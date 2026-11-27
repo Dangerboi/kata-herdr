@@ -1,5 +1,4 @@
-// Pure collection rules. Inputs are Kata list rows; dated rows must first be
-// enriched with localPlanningDates using `show <qualified_id> --planning-dates`.
+// Pure collection rules. Planning dates are calendar strings from Kata list.
 export const FIXED = Object.freeze([
   { view: 'inbox', title: 'Inbox' }, { view: 'today', title: 'Today' },
   { view: 'upcoming', title: 'Upcoming' }, { view: 'deadlines', title: 'Deadlines' },
@@ -12,20 +11,6 @@ export function localDay(value, timeZone) {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
   const part = name => parts.find(p => p.type === name).value;
   return `${part('year')}-${part('month')}-${part('day')}`;
-}
-
-// Kata's list projections use the issue's timezone, not the pane's timezone.
-// Preserve a missing date, and reject an incomplete planning response rather
-// than quietly classifying with the wrong calendar.
-export function localPlanningDates(issue, planning, timeZone) {
-  const result = { ...issue };
-  for (const field of ['scheduled_on', 'deadline_on']) {
-    const present = issue.metadata?.[field] != null;
-    const entry = planning?.[field];
-    if (present && (!entry || typeof entry.instant !== 'string')) throw new Error(`Missing ${field} instant`);
-    result[`${field}_date`] = present ? localDay(entry.instant, timeZone) : null;
-  }
-  return result;
 }
 
 export function inboxProjectIds(projects) {
