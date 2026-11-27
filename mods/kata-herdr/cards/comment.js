@@ -17,7 +17,6 @@ export class CommentCard extends Form {
     if (this.reply?.uid) out.reply = this.reply.uid;
     return out;
   }
-  invalid() { return this.value('body').trim() ? null : this.reply ? 'Write a reply first.' : 'Write a comment first.'; }
   render(status, t, h) {
     const ref = this.issue.short_id ? `#${this.issue.short_id}` : '', reply = this.reply;
     const fields = [];

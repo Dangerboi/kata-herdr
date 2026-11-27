@@ -24,7 +24,6 @@ export class CreateCard extends Form {
     if (parent) out.parent = parent;
     return out;
   }
-  invalid() { return this.value('title').trim() ? null : 'Give the Issue a title.'; }
   render(status, t, h) {
     const parent = this.props.parent;
     return this.frame({t, h, status, title: parent ? 'New child Issue' : 'New Issue', ref: parent?.short_id ? `under #${parent.short_id}` : '',

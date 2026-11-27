@@ -11,7 +11,9 @@
 //            accept(sent, saved): after a successful write that leaves the card open (its draft
 //            changed while the save was out), with the values() sent and Kata's saved Issue or null.
 //   render:  this.card.render(status, theme(), {save(cx), cancel(cx)})
-//            status = {busy, error, notice, remedy}: busy disables the buttons, never the fields;
+//            status = {busy, error, notice, remedy, completed}: busy disables the buttons, never the fields;
+//            completed (a close done while its draft changed) keeps the fields, disables Save for good,
+//            makes Ctrl+S and Enter save nothing, and turns Cancel into Done;
 //            error is Kata's raw message (the card words it with sentence()) or invalid()'s text;
 //            notice is shown as given; remedy, when set, is the whole primary-button label.
 //   words:   conflictNotice(kind, changed, issue), duplicateNotice(refs), remedyLabel(kind, issue),

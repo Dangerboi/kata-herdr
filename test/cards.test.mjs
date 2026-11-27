@@ -31,7 +31,7 @@ test('refusals and toasts read as sentences', () => {
 
 test('create card keeps literal text and prefills the parent', () => {
   const card = openCard(cardProps('create', {parent: {qualified_id: 'p#ab12', short_id: 'ab12', title: 'Parent'}}), cx);
-  assert.equal(card.invalid(), 'Give the Issue a title.');
+  assert.equal(card.invalid(), null, 'Kata refuses an empty title itself');
   type(card, 'title', ' -雪 title '); type(card, 'body', '-first\nsecond'); type(card, 'labels', 'a, b');
   card.priority = 0;
   assert.equal(card.invalid(), null);
@@ -104,7 +104,7 @@ test('close card keeps revision in guard, not the draft', () => {
 
 test('comment card replies to the chosen comment', () => {
   const card = openCard(cardProps('comment', {issue: {qualified_id: 'p#ab12', short_id: 'ab12'}, reply: {uid: 'c1', author: 'ana', body: 'hi'}}), cx);
-  assert.equal(card.invalid(), 'Write a reply first.');
+  assert.equal(card.invalid(), null, 'Kata refuses an empty comment itself');
   type(card, 'body', '-reply\n雪');
   assert.deepEqual(card.values(), {ref: 'p#ab12', body: '-reply\n雪', reply: 'c1'});
 });
@@ -135,4 +135,26 @@ test('Tab walks every drawn stop in tab order, both ways, and skips what is hidd
   assert.deepEqual(walk(['tab', 'tab']), ['reason0', 'reason1'], 'Cancel and Save are disabled while saving');
   holder = null; card.render(null, t, h);
   assert.deepEqual(walk(['shift-tab']), ['save'], 'nothing holds the keyboard: Shift+Tab starts at the last stop');
+});
+
+test('a completed card keeps its text editable but can no longer save', () => {
+  let holder = null;
+  const cx = {focus_handle: () => { const h = {focus: () => { holder = h; }, is_focused: () => holder === h, release() {}}; return h; }, timer: {after() {}}};
+  const card = openCard(cardProps('close', {issue: {qualified_id: 'p#ab12', short_id: 'ab12'}}), cx);
+  const t = new Proxy({}, {get: () => '#000'}), saves = [], cancels = [];
+  const h = {save: () => saves.push(1), cancel: () => cancels.push(1)};
+  const press = keystroke => card.key({keystroke}, {stop_propagation() {}});
+  card.render({completed: true, notice: 'Closed #ab12.'}, t, h);
+  type(card, 'message', 'Typed after the close');
+  press('ctrl-s'); press('cmd-s');
+  card.texts.get('evidence').state.handlers.submit?.({}, {});
+  card.texts.get('duplicate').state.handlers.submit({}, {});
+  assert.deepEqual(saves, [], 'neither Ctrl/Cmd+S nor Enter saves');
+  assert.equal(card.value('message'), 'Typed after the close');
+  assert.equal(card.stops.length, 3 + 2 + 1, 'three reasons, message and evidence, then Done; Save is no stop');
+  assert.equal(card.stops.at(-1).handle, card.buttons.cancel);
+  press('escape');
+  assert.deepEqual(cancels, [1], 'Esc and Done close it');
+  card.render(null, t, h); press('ctrl-s');
+  assert.deepEqual(saves, [1], 'an ordinary card still saves');
 });

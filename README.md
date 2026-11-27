@@ -36,6 +36,11 @@ open with your later text. The card treats what was saved as its new starting
 point, so the next Save sends only what is still unsaved and does not report
 your own save as someone else's change.
 
+A close that lands while you changed its card leaves the card open, marked
+done, with your later text still there to copy. Its button stays disabled and
+Ctrl+S does nothing; Done or Esc closes it. A create that lands while you changed
+its card asks before your changed text makes a second Issue.
+
 If kata finds open Issues with the same title as a new one, the create card
 lists them and its button becomes Create anyway. Changing the text drops that
 offer. Each save carries an idempotency key: when a save fails without a reply
@@ -112,7 +117,7 @@ least one line of evidence (`commit:<sha>`, `pr:<url>` or `test:<command>`).
 Won't fix needs 60 characters, and Duplicate needs 20 plus the other Issue's ID.
 Kata checks the message and the evidence itself; if either falls short, the
 card shows kata's reason and keeps what you typed. Kata also refuses an empty
-title on an edit, the same way.
+title or comment the same way.
 
 Replying to a comment (Shift+R) needs Kata daemon API 0.28.0 or later; browsing
 needs 0.27.0.

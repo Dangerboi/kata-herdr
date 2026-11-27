@@ -45,6 +45,8 @@ export class Form {
     if (this.focused == null) this.refocus = cx.timer.after(120, () => { this.refocus = null; if (this.focused == null) state.focus(); });
   }
   settle() { this.refocus?.cancel(); this.refocus = null; }
+  /** This card's own reason to refuse a Save, or null. Kata checks the rest and the card shows its reason. */
+  invalid() { return null; }
   /** The keys a fresh Save compares between `shown` and the Issue as it is now; none by default. */
   guard() { return []; }
   /** After a successful write the card stays open; only edit has a snapshot to move. */
@@ -91,16 +93,19 @@ export class Form {
 
   /**
    * The whole dialog: head, fields, notice and error, footer. `status` is the runtime's
-   * {busy, error, notice, remedy}: error is Kata's message or this card's own check, notice
-   * is shown as given, and remedy, when set, is the whole label of the primary button.
+   * {busy, error, notice, remedy, completed}: error is Kata's message or this card's own check,
+   * notice is shown as given, and remedy, when set, is the whole label of the primary button.
+   * `completed` means the write is done and the card stays open only so the text typed while it
+   * was out can be copied: the fields stay editable, nothing saves (button, Ctrl+S or Enter),
+   * and Cancel becomes Done.
    */
   frame({title, ref, fields, primary, status, h, t, hint = 'Ctrl+S saves · Esc cancels'}) {
-    this.h = h;
-    const busy = Boolean(status?.busy), notice = status?.notice || '';
-    // Disabled while a save is out, so Tab passes over them.
-    const cancel = button('kata-card-cancel', 'Cancel', {t, disabled: busy, tab: 90, focus: busy ? null : this.stop(90, this.buttons.cancel)}, cx => h.cancel(cx));
+    const busy = Boolean(status?.busy), done = Boolean(status?.completed), notice = status?.notice || '';
+    this.h = done ? {...h, save() {}} : h;
+    // Disabled while a save is out, or for good once done, so Tab passes over them.
+    const cancel = button('kata-card-cancel', done ? 'Done' : 'Cancel', {t, disabled: busy, tab: 90, focus: busy ? null : this.stop(90, this.buttons.cancel)}, cx => h.cancel(cx));
     const save = button('kata-card-save', busy ? 'Saving…' : status?.remedy || primary,
-      {t, primary: true, disabled: busy, tab: 91, focus: busy ? null : this.stop(91, this.buttons.save)}, cx => h.save(cx));
+      {t, primary: true, disabled: busy || done, tab: 91, focus: busy || done ? null : this.stop(91, this.buttons.save)}, cx => this.h.save(cx));
     this.stops = this.drawn.sort((a, b) => a.tab - b.tab); this.drawn = [];
     // The card's own check reads as written; anything else is Kata refusing the write.
     const error = !status?.error ? '' : status.error === this.invalid?.() ? status.error : sentence(status.error);
@@ -118,7 +123,7 @@ export class Form {
         .when(Boolean(notice), el => el.child(div().text_size(12).text_color(t.ansi3).child(notice)))
         .when(Boolean(error), el => el.child(div().text_size(12).text_color(t.blocked).child(error)))))
       .child(h_flex().h(FOOTER_H).flex_none().px(16).gap(8).items_center().border_t(1).border_color(t.border)
-        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(busy ? 'Saving…' : hint))
+        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(busy ? 'Saving…' : done ? 'Esc closes' : hint))
         .child(cancel).child(save));
   }
 
