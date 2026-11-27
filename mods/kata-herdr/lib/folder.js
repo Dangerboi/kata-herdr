@@ -6,7 +6,7 @@ export function resolveFolder(props, focused, panes, spaces) {
   const terminal = panes.find(p => p.pane === focused?.pane && p.terminal) || panes.find(p => p.tab === focused?.tab && p.terminal && p.cwd);
   const source = focused?.cwd ? focused : terminal;
   return {folder: props.folder || source?.cwd || space?.folder || '',
-    machine: Object.hasOwn(props, 'machine') ? props.machine : prefix(source?.terminal || source?.pane) ?? space?.machine ?? null};
+    machine: Object.hasOwn(props, 'machine') ? props.machine : prefix(source?.terminal || source?.pane) ?? source?.machine ?? space?.machine ?? null};
 }
 
 export function canRecover(props, focused, panes) {

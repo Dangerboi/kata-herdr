@@ -72,8 +72,8 @@ export default class Kata extends View {
     };
     if (checking()) return;
     this.changed = shared('kata-herdr.changed');
-    this.reloadList(cx);
-    cx.timer.every(5000, cx => this.tick(cx));
+    if (!this.layoutBoard || this.context.folder) this.reloadList(cx);
+    cx.timer.every(this.layoutBoard ? 15000 : 5000, cx => this.tick(cx));
     cx.spawn(async cx => { for (;;) this.paletteCommand(await nextCommand(), cx); });
   }
   paletteCommand(command, cx) {
@@ -194,6 +194,7 @@ export default class Kata extends View {
   }
   refresh(cx) { if (!this.recoverContext(cx)) this.reloadList(cx, true); }
   tick(cx) {
+    if (this.layoutBoard) { this.syncBoardContext(cx); this.reloadList(cx, true); return; }
     const minute = Math.floor(Date.now() / 60000);
     if (minute !== this.minute) { this.minute = minute; cx.notify(); }
     if (this.unboundContext || ['folder', 'project'].includes(this.state.collection?.view) || Date.now() - (this.lastAggregateRead || 0) >= 30000) this.reloadList(cx);
@@ -458,7 +459,8 @@ export default class Kata extends View {
     const next = {...resolveFolder({}, focused(), panes(), spaces()), kata_home:this.context.kata_home};
     if (JSON.stringify(next) === JSON.stringify(this.context)) return false;
     this.context = next; this.generation++; this.detailVersion++;
-    Object.assign(this.state, {collection: null, issues: [], rows: [], selected: null, detail: null, foreign: null, lastOk: null, error: null, project: ''});
+    this.pages = {};
+    Object.assign(this.state, {collection: null, folderProject: null, projectRow: null, issues: [], rows: [], groups: [], selected: null, detail: null, foreign: null, lastOk: null, error: null, project: ''});
     Object.assign(this.board, {empty: null, drag: null, notice: null});
     return true;
   }
@@ -507,6 +509,7 @@ export default class Kata extends View {
             const diagnosis = await run(exec, ['daemon', 'diagnose'], context);
             folderProject = activeProject(projects, diagnosis.project_uid);
             if (!folderProject) throw new Error('Cannot resolve folder project');
+            if (this.layoutBoard && this.board.enabled) { collection = {view:'project', projectUid:folderProject.uid}; result = await read(collection); }
           }
         }
         catch (error) {
@@ -515,7 +518,10 @@ export default class Kata extends View {
           this.unboundContext = true; collection = {view: 'all-open'}; result = await read(collection);
         }
         if (!current()) return;
+        const previousLane = this.boardVisible() ? this.boardCursor().lane : null;
         const s = this.state; s.projects = projects; s.collection = collection;
+        if (folderProject) s.folderProject = folderProject;
+        s.projectRow = collection.view === 'project' ? projects.find(p => p.uid === collection.projectUid) : null;
         if (collection.view === 'folder') { s.folderProject = folderProject; this.unboundContext = false; }
         if (!['folder', 'project'].includes(collection.view)) this.lastAggregateRead = Date.now();
         const changed = JSON.stringify(s.groups) !== JSON.stringify(result.groups);
@@ -534,7 +540,9 @@ export default class Kata extends View {
         else if (s.foreign) { if (!s.issues.some(i => i.uid === s.selected)) s.selected = null; this.reloadDetail(cx); }
         else if (!s.issues.some(i => i.uid === s.selected)) {
           s.selected = null; s.detail = null;
-          if (s.issues.length) this.select(s.rows.find(row => row.issue)?.issue, cx);
+          const column = this.boardVisible() && previousLane != null ? this.boardColumns().find(c => c.key === previousLane) : null;
+          if (column) { if (column.issues.length) this.select(column.issues[0], cx); else this.board.empty = column.key; }
+          else if (s.issues.length && this.board?.empty == null) this.select(s.rows.find(row => row.issue)?.issue, cx);
         } else { if (changed && !s.rows.some(row => row.issue?.uid === s.selected)) this.reveal(s.issues.find(i => i.uid === s.selected)); this.reloadDetail(cx); }
         s.project = result.project?.name || (collection.view === 'folder' ? s.folderProject?.name : '') || ''; s.lastOk = Date.now(); s.error = null;
       } catch (error) {
@@ -631,8 +639,8 @@ export default class Kata extends View {
       return;
     }
     if (s.menu?.open) { menuKey(event, s, this.handlers, cx); return; }
-    if ((key === 'b' || key === '5') && !event.is_held) { this.board.enabled = !this.board.enabled; s.focus = 'list'; this.reloadList(cx); cx.notify(); return; }
-    if (this.board.enabled && s.focus === 'list' && this.boardKey(key, event, cx)) return;
+    if ((key === 'b' || key === '5') && !event.is_held) { this.board.enabled = !this.board.enabled; if (this.board.enabled && s.collection?.view !== 'project' && s.folderProject) this.openCollection({view:'project', projectUid:s.folderProject.uid}, cx); else this.reloadList(cx, true); s.focus = 'list'; cx.notify(); return; }
+    if (this.boardVisible() && s.focus === 'list' && this.boardKey(key, event, cx)) return;
     if ((key === 'w' || key === 'shift-w') && !event.is_held) { this.openAgentPicker(cx); return; }
     if (key === '/' ) { this.searching = true; this.search.set_value(s.text); this.search.focus(); cx.notify(); return; }
     if (key === 'shift-s') { const values = statusValues(s.collection); s.filters = {...s.filters, status: values[(values.indexOf(s.filters.status) + 1) % values.length]}; this.invalidate(cx); return; }

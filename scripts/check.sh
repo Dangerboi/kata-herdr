@@ -3,7 +3,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 "$root/scripts/fixture.sh" bash -c '
   set -euo pipefail
-  node --test "$1"/test/*.test.mjs
+  env -u FIXTURE_ISSUE node --test "$1"/test/*.test.mjs
   kata projects list --json | jq -e ".projects | type == \"array\"" >/dev/null
   kata list --project example-project --status all --limit 0 --json | jq -e ".issues | length == 4" >/dev/null
   kata show "example-project#$FIXTURE_ISSUE" --json | jq -e "has(\"issue\") and has(\"links\") and has(\"labels\") and has(\"comments\")" >/dev/null

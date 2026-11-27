@@ -595,7 +595,7 @@ test('board intent performs a real fixture move', {skip: !process.env.FIXTURE_IS
 test('empty board lane clears every action target and fallback keys follow the list', () => {
   const pane = new Kata(), calls = [];
   const a = {uid:'a', qualified_id:'p#a', status:'open', labels:['waiting']};
-  pane.state = {issues:[a], rows:[{issue:a}], selected:'a', project:'p', projectRow:{uid:'p1'}, collection:{view:'project',projectUid:'p1'}, lastOk:1, focus:'list', filters:{status:'',owner:'',labels:[]}};
+  pane.state = {issues:[a], rows:[{issue:a}], selected:'a', project:'p', projectRow:{uid:'p1'}, collection:{view:'project',projectUid:'p1'}, lastOk:1, focus:'list', menu:{open:false}, filters:{status:'',owner:'',labels:[]}};
   pane.board = {enabled:true, lane:'waiting', config:{labels:['waiting']}, pending:new Set()};
   pane.handle = {focus(){}}; pane.detailVersion = 0; pane.openCard = (...x) => calls.push(x); pane.quickWrite = (...x) => calls.push(x);
   const cx = {notify(){}};
@@ -688,4 +688,18 @@ test('partial move with unreadable refresh reports unknown labels until recovery
   assert.deepEqual(labels,['waiting','needs-info']);
   fail = false; pane.boardMove(issue,'needs-info','waiting',cx); await task;
   assert.equal(pane.board.notice,null); assert.deepEqual(labels,['waiting']);
+});
+
+test('layout Board binds its project to the same committed catalog as its issue read', async () => {
+  const project = {uid:'p1',name:'alpha',metadata:{'tern.lanes':{labels:['waiting']}}};
+  const issue = {uid:'a',project_uid:'p1',short_id:'a',status:'open',labels:['waiting']};
+  globalThis.herdrFixture = {exec: async (_cmd,args) => ({code:0,stdout:JSON.stringify(args[0] === 'projects' ? {kata_api_version:1,projects:[project]} : args[0] === 'daemon' ? {kata_api_version:1,project_uid:'p1'} : {kata_api_version:1,issues:[issue],complete:true})})};
+  const pane = new Kata(); pane.layoutBoard = true; pane.board = {enabled:true,empty:null}; pane.context = {}; pane.generation = 0; pane.detailVersion = 0;
+  pane.state = {collection:{view:'folder'},filters:{status:'',owner:'',labels:[]},text:'',issues:[],groups:[],rows:[],selected:null,folded:new Set(),lastOk:null,listScroll:{scroll_to_item(){}}};
+  pane.reloadDetail = () => {};
+  let task; const cx = {notify(){},spawn(fn){task=fn(cx);}};
+  pane.reloadList(cx); await task;
+  assert.deepEqual(pane.state.collection,{view:'project',projectUid:'p1'});
+  assert.deepEqual(pane.state.projectRow,project); assert.equal(pane.boardVisible(),true);
+  assert.equal(pane.boardCursor().lane,'waiting');
 });
