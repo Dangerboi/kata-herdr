@@ -569,10 +569,9 @@ export default class Kata extends View {
       let resolvedLinkVersion = null;
       try {
         const link = this.link;
-        const catalogRequest = seed ? Promise.resolve({value: seed.catalog}) : run(exec, ['projects', 'list'], context).then(value => ({value}), error => ({error}));
         const [catalogRead, linked] = link
-          ? await Promise.all([catalogRequest, run(exec, showArgs(link), context).then(value => ({value}), error => ({error}))])
-          : [await catalogRequest, null];
+          ? await Promise.all([seed ? Promise.resolve({value: seed.catalog}) : run(exec, ['projects', 'list'], context).then(value => ({value}), error => ({error})), run(exec, showArgs(link), context).then(value => ({value}), error => ({error}))])
+          : [{value: seed?.catalog ?? await run(exec, ['projects', 'list'], context)}, null];
         if (!current()) return;
         let linkedSelected = false;
         if (link && this.link === link && linked?.value?.issue?.short_id && linked.value.issue.project_uid) {
