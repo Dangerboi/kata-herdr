@@ -124,7 +124,10 @@ export function createOperatorSession(deps, initialContext = {}) {
         if (!current()) return {ok: false, stale: true};
         const selected = status.selected;
         const matches = selected?.profile ? selected.profile === name : selected?.source === 'daemon_flag';
-        if (selected?.state !== 'ready' || !matches) { state = {...state, notice: {tone: 'error', text: 'The selected daemon is not ready.'}}; emit(); return {ok: false}; }
+        // An explicit read can start an existing stopped local profile. Other
+        // non-ready targets, including remote endpoints, must remain untouched.
+        const startable = selected?.state === 'stopped_local_profile' && selected.kind === 'local_profile' && selected.source === 'daemon_flag' && selected.profile === name && state.rows.some(row => row.name === name && row.local);
+        if (!matches || selected?.state !== 'ready' && !startable) { state = {...state, notice: {tone: 'error', text: 'The selected daemon is not ready.'}}; emit(); return {ok: false}; }
         await readInitial(next);
         if (!current()) return {ok: false, stale: true};
         return {ok: true, context: next};

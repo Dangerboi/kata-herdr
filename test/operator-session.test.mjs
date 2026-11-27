@@ -108,3 +108,16 @@ test('switch staging rejects failed initial reads and discards superseded staged
   const second=await session.stageSwitch('alpha',async()=>{}); assert.equal(second.ok,true);
   pending.resolve(); assert.deepEqual(await first,{ok:false,stale:true});
 });
+
+test('explicit stopped local profile stages a read, but unavailable remote is refused', async () => {
+  let target={state:'stopped_local_profile',source:'daemon_flag',kind:'local_profile',profile:'beta'}, reads=0;
+  const {session}=setup({run:async (_e,args,ctx)=>ctx.daemon==='beta' ? target : {state:'ready',profile:'alpha'}});
+  await session.open('daemons');
+  let result=await session.stageSwitch('beta',async ctx=>{reads++; assert.equal(ctx.daemon,'beta');});
+  assert.equal(result.ok,true); assert.equal(reads,1);
+  result=await session.stageSwitch('beta',async()=>{throw Error('failed startup');}); assert.equal(result.ok,false);
+  target={state:'unknown_loopback_endpoint',source:'daemon_flag',kind:'remote',profile:'beta'};
+  result=await session.stageSwitch('beta',async()=>{reads++;}); assert.equal(result.ok,false); assert.equal(reads,1);
+  target={state:'stopped_local_profile',source:'daemon_flag',kind:'local_profile',profile:'other'};
+  assert.equal((await session.stageSwitch('beta',async()=>{reads++;})).ok,false); assert.equal(reads,1);
+});
