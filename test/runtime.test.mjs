@@ -10,6 +10,7 @@ const {openCard, cardProps} = await import('../mods/kata-herdr/cards/index.js');
 const {agentTask} = await import('../mods/kata-herdr/view/agent-picker.js');
 const {renderConnectionWarning} = await import('../mods/kata-herdr/view/chrome.js');
 const {renderDetail} = await import('../mods/kata-herdr/view/detail.js');
+const {OpenIssueCard} = await import('../mods/kata-herdr/cards/open-issue.js');
 const ok = issue => ({code:0, stdout:JSON.stringify({kata_api_version:1,issue})});
 const refusal = (code, message, candidates) => ({code:1,stderr:JSON.stringify({error:{code,message,data:{candidates}}})});
 function setup(card, exec) {
@@ -482,4 +483,41 @@ test('linked selection scrolls its virtual row into view and Back does not rerea
   assert.ok(index>0); assert.deepEqual(scrolled,[index]);
   p.back(cx); assert.equal(p.state.focus,'list'); assert.equal(p.state.selected,target.uid);
   assert.equal(calls.filter(a=>a[0]==='show').length,1);
+});
+
+
+test('explicit collection choice cancels a pending startup link', async () => {
+  let release; const calls=[];
+  globalThis.herdrFixture={notify(){},exec:async (_cmd,args)=>{
+    calls.push(args);
+    if (args[0]==='show') { if (calls.filter(a=>a[0]==='show').length === 1) await new Promise(r=>release=r); return ok({uid:'linked',short_id:'abc4',project_uid:'u'}); }
+    const value=args[0]==='projects'?{projects:[{uid:'u',name:'other'}]}:{issues:[],complete:true};
+    return {code:0,stdout:JSON.stringify({kata_api_version:1,...value})};
+  }};
+  const p=new Kata(); p.context={folder:'/fixture'}; p.link='other#abc4'; p.generation=0; p.detailVersion=0;
+  p.state={issues:[],groups:[],rows:[],selected:null,foreign:null,detail:null,detailError:null,folded:new Set(),filters:{status:'',owner:'',labels:[]},text:'',collection:{view:'folder'},views:[],lastOk:null,listScroll:{scroll_to_item(){}},commentIndex:0};
+  const tasks=[]; const cx={notify(){},spawn(fn){tasks.push(fn(cx));}};
+  p.reloadList(cx); p.openCollection({view:'all-open'},cx); release();
+  for(let i=0;i<tasks.length;i++) await tasks[i];
+  assert.deepEqual(p.state.collection,{view:'all-open'}); assert.equal(p.link,null);
+  assert.equal(calls.filter(a=>a[0]==='show').length,1);
+});
+
+test('open issue retains edits made during validation', async () => {
+  const card=new OpenIssueCard({},cardCx), type=text=>card.texts.get('ref').state.set_value(text);
+  let finish, calls=0; const t=setup(card,()=>++calls === 1 ? new Promise(r=>finish=r) : Promise.resolve(ok({uid:'second'})));
+  const commands=[]; globalThis.herdrFixture.run=(...args)=>commands.push(args);
+  t.pane.cardProps={pane:'source',space:'space',overlay:'o'};
+  type('first#abc4'); const pending=t.save(); type('second#def4'); finish(ok({uid:'first'})); await pending;
+  assert.equal(commands[0][1].props.issue,'first#abc4'); assert.deepEqual(t.closed,[]);
+  assert.equal(card.values().ref,'second#def4'); assert.match(t.pane.cardStatus.notice,/open/i);
+  await t.save(); assert.equal(commands[1][1].props.issue,'second#def4'); assert.deepEqual(t.closed,['o']);
+});
+
+test('open issue preserves a changed reference after a refused validation', async () => {
+  const card=new OpenIssueCard({},cardCx), type=text=>card.texts.get('ref').state.set_value(text);
+  let finish; const t=setup(card,()=>new Promise(r=>finish=r));
+  type('first#abc4'); const pending=t.save(); type('second#def4'); finish(refusal('not_found','No such Issue')); await pending;
+  assert.deepEqual(t.closed,[]); assert.equal(card.values().ref,'second#def4');
+  assert.match(t.pane.cardStatus.notice,/first#abc4.*No such Issue/); assert.equal(t.pane.cardStatus.error,null);
 });

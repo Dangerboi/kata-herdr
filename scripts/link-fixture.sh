@@ -15,6 +15,23 @@ printf '{"place":"none"}\n' > "$mods/proof/mod.json"
 first=$(kata create 'First linked fixture title' --json | jq -er .issue.short_id)
 kata projects create 'encoded project' --json >/dev/null
 second=$(kata create 'Second linked fixture title' --project 'encoded project' --json | jq -er .issue.short_id)
+mv "$mods/kata-herdr/main.js" "$mods/kata-herdr/production.js"
+proof_path=$(jq -Rn --arg path "$FIXTURE_ROOT/rendered-" '$path')
+cat > "$mods/kata-herdr/main.js" <<JS
+import Production from './production.js';
+import { writeTextFile } from 'herdr';
+export default class Observed extends Production {
+  render(cx) {
+    const view = super.render(cx), state = this.state, issue = state?.detail?.issue;
+    const index = issue?.title === 'First linked fixture title' ? 1 : issue?.title === 'Second linked fixture title' ? 2 : 0;
+    if (index && !this.recorded && state.focus === 'detail' && (state.foreign || state.selected === issue.uid)) {
+      this.recorded = true;
+      writeTextFile($proof_path + index, JSON.stringify({uid:issue.uid, short_id:issue.short_id, title:issue.title}), null);
+    }
+    return view;
+  }
+}
+JS
 cat > "$mods/proof/main.js" <<'JS'
 import { View, div } from 'gpui-kit';
 import { checking, panes, focused, props, writeTextFile } from 'herdr';
@@ -56,6 +73,9 @@ herdr-app shot "$capture_dir/first.png"
 for ((i=0;i<100;i++)); do [[ -s "$FIXTURE_ROOT/proof13" ]] && break; sleep .2; done
 herdr-app shot "$capture_dir/second.png"
 jq -e '.result == "handled"' "$FIXTURE_ROOT/proof2" "$FIXTURE_ROOT/proof8" >/dev/null
+for ((i=0;i<50;i++)); do [[ -s "$FIXTURE_ROOT/rendered-1" && -s "$FIXTURE_ROOT/rendered-2" ]] && break; sleep .2; done
+jq -e --arg id "$first" '.short_id == $id and .title == "First linked fixture title" and (.uid | type == "string" and length > 0)' "$FIXTURE_ROOT/rendered-1" >/dev/null
+jq -e --arg id "$second" '.short_id == $id and .title == "Second linked fixture title" and (.uid | type == "string" and length > 0)' "$FIXTURE_ROOT/rendered-2" >/dev/null
 jq -s -e '.[0].panes as $first | .[2].panes as $last | ([$first[] | select(.mod == "kata-herdr")] | length) == 1 and ([$last[] | select(.mod == "kata-herdr")] | length) == 2 and ([$first[] | select(.mod == "kata-herdr") | .pane] - [$last[].pane] | length) == 0' "$FIXTURE_ROOT/proof2" "$FIXTURE_ROOT/proof8" "$FIXTURE_ROOT/proof13" >/dev/null
 jq . "$FIXTURE_ROOT/proof2" "$FIXTURE_ROOT/proof8" "$FIXTURE_ROOT/proof13"
 herdr-app status | jq -e '{overlay:.overlays,errors} | select((.errors | length) == 0)'

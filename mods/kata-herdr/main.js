@@ -190,13 +190,19 @@ export default class Kata extends View {
       return;
     }
     if (card.kind === 'open-issue') {
-      status.busy = true; cx.notify();
+      const typed = card.value?.('ref') ?? data.ref;
+      const changed = () => (card.value?.('ref') ?? card.values().ref) !== typed;
+      status.notice = null; status.busy = true; cx.notify();
       cx.spawn(async cx => {
         try {
           await run(exec, showArgs(data.ref), this.context);
           runCommand('pane.split', {pane: this.cardProps.pane, direction: 'right', mod: 'kata-herdr', props: {...(this.context.folder ? {folder: this.context.folder} : {}), machine: this.context.machine, space: this.cardProps.space, issue: data.ref}});
-          closeOverlay(this.cardProps.overlay);
-        } catch (error) { status.error = error.message || String(error); }
+          if (changed()) status.notice = 'Issue opened. Your changed reference is ready to open.';
+          else closeOverlay(this.cardProps.overlay);
+        } catch (error) {
+          if (changed()) status.notice = `Could not open ${data.ref}: ${error.message || String(error)}. Your changed reference is still here.`;
+          else status.error = error.message || String(error);
+        }
         finally { status.busy = false; cx.notify(); }
       });
       return;
@@ -336,6 +342,7 @@ export default class Kata extends View {
     this.generation++; this.reloadList(cx, true);
   }
   openCollection(key, cx, activeView = null) {
+    this.link = null;
     this.detailVersion++;
     this.unboundContext = false;
     const s = this.state; s.collection = {...key};
