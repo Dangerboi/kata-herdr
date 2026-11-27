@@ -252,7 +252,7 @@ test('saved view writes re-read shared state and reject malformed data', () => {
   let current = {version: 1, views: []};
   const closed = [];
   globalThis.herdrFixture = {shared: () => current, setShared: (key, value) => { if (key === 'kata-herdr.views') current = value; }, closeOverlay: id => closed.push(id)};
-  const pane = new Kata();
+  const pane = new Kata(); pane.context = {folder:'/fixture', daemon:'beta'};
   const view = {name: 'Mine', base: {view: 'all-open'}, filters: {status: '', owner: '', labels: []}, text: ''};
   pane.card = {kind: 'view', invalid: () => null, values: () => ({view, previousName: null})};
   pane.cardProps = {target: 'pane', overlay: 'card'};
@@ -789,6 +789,37 @@ test('operator page navigation preserves pane state and daemon switches apply on
   pane.operator.stageSwitch = async () => ({ok:true,context:{folder:'/fixture',daemon:'new'}});
   pane.pageAction('switch',{name:'new'},cx); await tasks.pop();
   assert.equal(pane.context.daemon,'new'); assert.equal(pane.state.selected,null); assert.deepEqual(pane.state.issues,[]);
-  assert.notEqual(pane.viewsKey({folder:'/fixture',daemon:'old'}),pane.viewsKey());
+  assert.equal(pane.viewsKey({folder:'/fixture',daemon:'old'}),pane.viewsKey());
   pane.closePage(cx); assert.equal(pane.page,null);
+});
+
+
+test('credential revoke signals other panes and stale replies cannot repopulate them', async () => {
+  let sharedValue=null, finish;
+  const pending=new Promise(resolve => {finish=resolve;});
+  globalThis.herdrFixture={shared:()=>sharedValue,setShared:(_key,value)=>{sharedValue=value;}};
+  const first=new Kata(); first.context={folder:'/fixture'};
+  const {createOperatorSession}=await import('../mods/kata-herdr/lib/operator-session.js');
+  let tokens=[{id:1,actor:'fixture'}];
+  const deps={exec:async()=>({code:0,stdout:''}),run:async (_e,args)=>args[1]==='revoke' ? (tokens=[], {token:{id:1}}) : {tokens},readTextFile:async()=>null,readViews:async()=>null,onMutation:()=>globalThis.herdrFixture.setShared('kata-herdr.changed','changed')};
+  first.operator=createOperatorSession(deps,first.context); await first.operator.open('credentials'); first.pageConfirm={id:1};
+  let task; const cx={notify(){},spawn(fn){task=fn(cx);}}; first.pageIntent({type:'confirm'},cx); await task;
+  assert.equal(sharedValue,'changed');
+  const second=createOperatorSession({...deps,run:async()=>pending},first.context); const old=second.open('credentials'); second.setContext({folder:'/other'}); finish({tokens:[{id:1}]}); await old; assert.deepEqual(second.input().rows,[]);
+  tokens=[{id:1,actor:'fixture'}]; const other=new Kata(); other.operator=createOperatorSession(deps,first.context); await other.operator.open('credentials');
+  tokens=[]; other.changed=null; other.page='credentials'; other.pageConfirm=null; other.pageNotice=null; other.state={wide:false}; other.handle={};
+  other.consumeOpenMessage=()=>{}; other.readSharedViews=()=>{}; other.reloadList=()=>{};
+  const tasks=[]; const renderCx={notify(){},spawn(fn){tasks.push(fn(renderCx));}};
+  other.render(renderCx); await Promise.all(tasks); assert.deepEqual(other.operator.input().rows,[]);
+});
+
+
+test('legacy shared views stay visible across daemon contexts and malformed state clears old results', () => {
+  const base={base:{view:'all-open'},filters:{status:'',owner:'',labels:[]},text:''};
+  let stored={version:1,views:[{...base,name:'First'},{...base,name:'Second'}]};
+  globalThis.herdrFixture={shared:key=>key==='kata-herdr.views'?stored:null};
+  const pane=new Kata(); pane.state={}; pane.context={folder:'/one',daemon:'alpha'}; pane.readSharedViews();
+  assert.deepEqual(pane.state.views.map(v=>v.name),['First','Second']);
+  pane.context={folder:'/two',daemon:'beta'}; pane.readSharedViews(); assert.equal(pane.state.views.length,2);
+  stored={version:2,views:[]}; pane.readSharedViews(); assert.deepEqual(pane.state.views,[]); assert.match(pane.state.viewsError,/Unsupported/);
 });

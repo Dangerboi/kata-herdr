@@ -1,5 +1,0 @@
-# Operator controller verification
-
-2026-11-27: In a fresh `/tmp` fixture with a clean child environment and isolated HOME, HERDR_APP_HOME, KATA_HOME, XDG directories and HC_SESSION, the foreground Kata daemon became healthy. Created a synthetic Project and Issue; project list, issue list and issue detail returned their expected JSON fields. Ran the exact `/tmp/kata-herdr-token-proof.sh`: its synthetic bootstrap auth created, listed and revoked a scoped worker token. The token file was checked for existence and size only, never displayed or read by the controller, and was removed with the fixture. The fixture daemon and core were stopped and the temporary directory was deleted.
-
-`bun test test/operator.test.mjs test/operator-session.test.mjs`: 11 passed. Tests cover safe projections, TOML catalog, environment path precedence, staged switches, stale response invalidation, retained reads on error, config summaries and token-file refusal. The Page integration and Herdr runtime check belong to the integrating work; this worktree has no main mod entry point yet.

@@ -142,21 +142,11 @@ export default class Kata extends View {
     if (this.workerProps.detail) return renderWorkerDetail(state, theme(), {close:() => closeOverlay(this.workerProps.overlay)});
     return renderWorkerRow(state, theme(), {open:() => openOverlay({mod:'kata-herdr', kind:'popup', ...WORKER_POPUP, props:{view:'worker', detail:true, ...this.workerContext}})});
   }
-  viewsKey(context = this.context) {
-    if (!context) return VIEWS_KEY;
-    return `${VIEWS_KEY}.${encodeURIComponent(JSON.stringify([context.machine || '', context.folder || '', context.kata_home || '', context.daemon || '']))}`;
-  }
+  viewsKey() { return VIEWS_KEY; }
   makeOperator(cx) {
     return createOperatorSession({exec, run, readTextFile,
-      readViews: async context => { const value = shared(this.viewsKey(context)); return value == null ? null : readViews(value).views; },
-      fileExists: async (path, context) => {
-        for (const flag of ['-e', '-L']) {
-          const result = await exec('test', [flag, path], {cwd: context.folder, on: context.machine});
-          if (result.code === 0) return true;
-          if (result.code !== 1) throw new Error('Cannot check token path');
-        }
-        return false;
-      }, onChange: () => cx.notify()}, this.context);
+      readViews: async () => { const value = shared(VIEWS_KEY); return value == null ? null : readViews(value).views; },
+      onChange: () => cx.notify(), onMutation: () => setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`)}, this.context);
   }
   openPage(name, cx) {
     this.operatorPage = name; this.pageConfirm = null; this.pageNotice = null;
@@ -217,7 +207,7 @@ export default class Kata extends View {
     this.state.paletteNotice = null;
     const issue = this.selectedIssue();
     openOverlay({mod: 'kata-herdr', kind: 'popup', width: AGENT_PICKER_WIDTH, height: 360,
-      props: {agentPicker: true, issue, folder: this.context.folder, machine: this.context.machine, kata_home: this.context.kata_home, space: this.space}});
+      props: {agentPicker: true, issue, folder: this.context.folder, machine: this.context.machine, kata_home: this.context.kata_home, daemon: this.context.daemon, space: this.space}});
   }
   startAgent(key, cx) {
     const s = this.picker, issue = s.issue;
@@ -226,10 +216,10 @@ export default class Kata extends View {
     s.busy = true; s.error = null; cx.notify();
     cx.spawn(async cx => {
       try {
-        const latest = (await run(exec, showArgs(issue.qualified_id), {folder: this.pickerProps.folder, machine: this.pickerProps.machine, kata_home: this.pickerProps.kata_home})).issue;
+        const latest = (await run(exec, showArgs(issue.qualified_id), {folder: this.pickerProps.folder, machine: this.pickerProps.machine, kata_home: this.pickerProps.kata_home, daemon: this.pickerProps.daemon})).issue;
         if (!latest || latest.uid !== issue.uid || latest.status !== 'open') { if (latest?.uid === issue.uid) s.issue = {...latest, qualified_id: issue.qualified_id}; throw new Error(latest?.status === 'closed' && latest.uid === issue.uid ? 'This Issue is closed.' : 'Issue is no longer available.'); }
         const resolved = {...latest, qualified_id: issue.qualified_id};
-        runCommand('tab.new', {name: agentTabName(resolved), ...(this.pickerProps.space ? {space: this.pickerProps.space} : {}), ...(this.pickerProps.folder ? {folder: this.pickerProps.folder} : {}), argv: agent.run, task: agentTask(resolved)});
+        runCommand('tab.new', {name: agentTabName(resolved), ...(this.pickerProps.space ? {space: this.pickerProps.space} : {}), ...(this.pickerProps.folder ? {folder: this.pickerProps.folder} : {}), argv: agent.run, task: agentTask(resolved, this.pickerProps.daemon)});
         closeOverlay(this.pickerProps.overlay);
       } catch (error) { s.error = error.message || String(error); }
       finally { s.busy = false; cx.notify(); }
@@ -314,7 +304,7 @@ export default class Kata extends View {
       cx.spawn(async cx => {
         const session = this.makeOperator(cx); await session.open('credentials');
         const result = await session.create(data); session.leave();
-        if (result.ok) { setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`); closeOverlay(this.cardProps.overlay); }
+        if (result.ok) { closeOverlay(this.cardProps.overlay); }
         else { status.error = result.error?.message || 'The operation could not be completed.'; status.busy = false; cx.notify(); }
       }); return;
     }

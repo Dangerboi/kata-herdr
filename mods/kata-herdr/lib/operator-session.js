@@ -6,13 +6,22 @@ import {listTokens, createToken, revokeToken, readFederation, readDaemonStatus, 
 const actions = {credentials: ['create', 'revoke'], daemons: ['switch'], federation: [], config: []};
 const fresh = page => ({status: 'loading', rows: [], cursor: 0, asOf: null, refreshing: false,
   error: null, actions: actions[page], confirm: null, notice: null});
-const safeError = error => {
-  if (error?.exists) return {kind: 'refused', message: 'The token file already exists.'};
-  const text = String(error?.message ?? error ?? '').toLowerCase();
-  const kind = /permission denied|forbidden|unauthorized/.test(text) ? 'denied'
+// Project known refusals onto fixed messages. Never surface CLI text or fields.
+const safeError = (error, operation) => {
+  const text = String(error?.message ?? '').toLowerCase();
+  if (operation === 'create') {
+    if (/outcome is ambiguous|creation outcome is ambiguous|could not be revoked/.test(text)) return {kind:'ambiguous', message:'The token may have been created. Check the credentials list and revoke it if necessary before retrying.'};
+    if (text === 'an absolute token file path is required') return {kind:'refused', message:'Enter an absolute path for a new token file.'};
+    if (error?.code === 'invalid_token_expiration') return {kind:'refused', message:'Enter a positive lifetime in whole seconds, such as 1h.'};
+    if (error?.code === 'issue_subtree_tokens_unsupported') return {kind:'unsupported', message:'The selected daemon does not support issue-scoped tokens.'};
+    if (/file exists|^token file .* already exists$/.test(text)) return {kind:'refused', message:'The token file already exists. Choose a new path.'};
+    if (/not a valid issue ref|issue.*not found|project.*not found/.test(text)) return {kind:'refused', message:'Check that the Issue reference exists on the selected daemon.'};
+    if (/permission denied|read-only file system|no such file or directory/.test(text)) return {kind:'refused', message:'Check that the token file destination exists and is writable.'};
+  }
+  const kind = error?.kind === 'unreachable' || /unreachable|connection refused|connection reset/.test(text) ? 'unreachable'
+    : /permission denied|forbidden|unauthorized/.test(text) ? 'denied'
     : /unknown command|unknown flag|not supported|unsupported/.test(text) ? 'unsupported'
-    : /enoent|not found|no such file/.test(text) ? 'missing'
-    : /unreachable|connection refused|connection reset/.test(text) ? 'unreachable' : 'other';
+    : /enoent|not found|no such file/.test(text) ? 'missing' : 'other';
   return {kind, message: kind === 'unreachable' ? 'The selected daemon could not be reached.' : 'The operation could not be completed.'};
 };
 const join = (base, leaf) => `${base.replace(/\/+$/, '')}/${leaf}`;
@@ -41,16 +50,15 @@ const broken = label => ({label, status: 'broken', summary: 'cannot be read', de
 const missing = label => ({label, status: 'not created', summary: 'not created', detail: 'The file does not exist yet.'});
 
 /**
- * createOperatorSession({exec, run, readTextFile, readViews, fileExists, now, onChange}, context)
+ * createOperatorSession({exec, run, readTextFile, readViews, now, onChange}, context)
  * run(exec, args, context) is the common JSON CLI boundary. readViews(context)
- * returns the saved views array, or null when absent. fileExists(path, context)
- * must check existence without reading the token file; it must reject on errors.
+ * returns the saved views array, or null when absent.
  * open(page), leave(), setContext(context), refresh(), select(index), input(),
  * create(input), revoke(id), stageSwitch(name). All asynchronous results are
  * discarded when the page/context changes or a newer refresh starts.
  */
 export function createOperatorSession(deps, initialContext = {}) {
-  const {exec, run, readTextFile, readViews, fileExists, now = Date.now, onChange = () => {}} = deps;
+  const {exec, run, readTextFile, readViews, now = Date.now, onChange = () => {}, onMutation = () => {}} = deps;
   let context = {...initialContext}, page = null, state = null, epoch = 0, request = 0, switchRequest = 0;
   const emit = () => onChange();
   const valid = (e, r) => e === epoch && r === request && page !== null;
@@ -73,14 +81,13 @@ export function createOperatorSession(deps, initialContext = {}) {
       if (selected === 'credentials') rows = await listTokens(runner, ctx);
       else if (selected === 'federation') rows = await readFederation(runner, ctx);
       else if (selected === 'daemons') {
-        const [catalog, status] = await Promise.all([readCatalog(ctx), readDaemonStatus(runner, ctx)]);
+        const [catalog, status] = await Promise.all([readCatalog(ctx), readDaemonStatus(runner, ctx).catch(() => null)]);
         rows = catalog.rows;
-        if (ctx.daemon && status.selected?.source === 'daemon_flag' && !status.selected.profile && rows.some(row => row.name === ctx.daemon)) status.selected.profile = ctx.daemon;
+        if (ctx.daemon && status?.selected?.source === 'daemon_flag' && !status.selected.profile && rows.some(row => row.name === ctx.daemon)) status.selected.profile = ctx.daemon;
         extra.status_display = status;
       } else {
         const results = await Promise.allSettled([readCatalog(ctx), readViews(ctx)]);
         const [catalog, views] = results;
-        if (state.asOf !== null && (results.some(result => result.status === 'rejected') || (views.status === 'fulfilled' && views.value !== null && !Array.isArray(views.value)))) throw new Error('Config read failed');
         rows = [catalog.status === 'rejected' ? broken('Kata config') : catalog.value.missing ? missing('Kata config') : summary('Kata config', catalog.value.rows.length, 'daemon'),
           views.status === 'rejected' ? broken('Saved views') : views.value === null ? missing('Saved views') : Array.isArray(views.value) ? summary('Saved views', views.value.length, 'view') : broken('Saved views')];
       }
@@ -92,18 +99,19 @@ export function createOperatorSession(deps, initialContext = {}) {
     }
     return snapshot();
   }
-  async function mutate(fn, success) {
+  async function mutate(fn, success, operation) {
     if (page !== 'credentials') return {ok: false, error: {kind: 'refused', message: 'Credentials are not open.'}};
     const e = epoch, ctx = {...context};
     try {
       await fn(ctx);
+      onMutation();
       if (e !== epoch) return {ok: false, stale: true};
       state = {...state, notice: {tone: 'ok', text: success}}; emit();
       await refresh();
       return e === epoch ? {ok: true} : {ok: false, stale: true};
     } catch (error) {
       if (e !== epoch) return {ok: false, stale: true};
-      return {ok: false, error: safeError(error)};
+      return {ok: false, error: safeError(error, operation)};
     }
   }
   return {
@@ -115,11 +123,8 @@ export function createOperatorSession(deps, initialContext = {}) {
     refresh,
     create(input) { return mutate(async ctx => {
       if (!input?.tokenFile?.startsWith('/') || input.tokenFile.endsWith('/')) throw new Error('An absolute token file path is required');
-      const start = epoch;
-      if (await fileExists(input.tokenFile, ctx)) { const error = new Error('Token file already exists'); error.exists = true; throw error; }
-      if (start !== epoch) throw new Error('Page changed');
       await createToken(runner, ctx, input);
-    }, 'Token created.'); },
+    }, 'Token created.', 'create'); },
     revoke(id) { return mutate(ctx => revokeToken(runner, ctx, id), 'Token revoked.'); },
     async stageSwitch(name) {
       if (page !== 'daemons' || !state.rows.some(row => row.name === name)) return {ok: false, error: {kind: 'refused', message: 'Select a configured daemon.'}};

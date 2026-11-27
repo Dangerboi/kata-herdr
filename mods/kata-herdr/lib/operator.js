@@ -7,7 +7,7 @@ const required = (value, name) => {
 
 export const tokenListArgs = () => ['tokens', 'list'];
 export const federationStatusArgs = () => ['federation', 'status'];
-export const daemonStatusArgs = () => ['daemon', 'status'];
+export const daemonStatusArgs = () => ['daemon', 'diagnose'];
 export const revokeTokenArgs = id => {
   const value = String(id ?? '');
   if (!/^[1-9]\d*$/.test(value)) throw new Error('token id must be a positive integer');
@@ -69,5 +69,5 @@ export async function readFederation(run, context) {
   return federationDisplay(await run(federationStatusArgs(), context));
 }
 export async function readDaemonStatus(run, context) {
-  return daemonStatusDisplay(await run(daemonStatusArgs(), context));
+  return daemonStatusDisplay({selected: await run(daemonStatusArgs(), context)});
 }

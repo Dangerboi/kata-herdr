@@ -5,7 +5,7 @@ import {tokenListArgs, createTokenArgs, revokeTokenArgs, federationStatusArgs, d
 test('builds supported CLI argv without shell interpretation', () => {
   assert.deepEqual(tokenListArgs(), ['tokens', 'list']);
   assert.deepEqual(federationStatusArgs(), ['federation', 'status']);
-  assert.deepEqual(daemonStatusArgs(), ['daemon', 'status']);
+  assert.deepEqual(daemonStatusArgs(), ['daemon', 'diagnose']);
   assert.deepEqual(createTokenArgs({actor:' worker ', name:'a $(x)', issue:'p#12', expiresIn:'1h', tokenFile:'/tmp/a b'}), ['tokens','create','--actor=worker','--name=a $(x)','--issue=p#12','--expires-in=1h','--token-file=/tmp/a b']);
   for (const field of ['actor', 'issue', 'expiresIn', 'tokenFile']) {
     const input = {actor:'a', issue:'p#1', expiresIn:'1h', tokenFile:'/tmp/t', [field]:' '};
@@ -40,5 +40,5 @@ test('adapter receives context and only sanitized create result escapes', async 
   assert.deepEqual(await createToken(run, ctx, {actor:'a', issue:'p#1', expiresIn:'1h', tokenFile:'/tmp/t'}), {id:7, actor:'a'});
   assert.equal(observed.context, ctx);
   assert.deepEqual(observed.args, ['tokens','create','--actor=a','--issue=p#1','--expires-in=1h','--token-file=/tmp/t']);
-  assert.deepEqual(await readDaemonStatus(async () => ({selected:{state:'ready'}}), ctx), {selected:{state:'ready'}});
+  assert.deepEqual(await readDaemonStatus(async () => ({state:'ready'}), ctx), {selected:{state:'ready'}});
 });

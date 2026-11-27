@@ -34,3 +34,5 @@ EOF
   "$1/scripts/link-fixture.sh" "$1"
   FIXTURE_ISSUE="example-project#$FIXTURE_ISSUE" node --test "$1/test/lanes.test.mjs" "$1/test/runtime.test.mjs" "$1/test/board-runtime.test.mjs"
 ' _ "$root"
+
+"$root/scripts/fixture.sh" "$root/test/fixtures/operator.sh" "$root"
