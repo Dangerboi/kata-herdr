@@ -1,7 +1,9 @@
 // Close an Issue as done, won't fix, or duplicate. A fresh Save has the runtime read the Issue
 // once and compare `shown` (revision and content_revision, from the list row); on a difference
 // it moves `shown` and shows a notice, and the next Save closes with --if-match on the revision
-// it just read. Kata checks the message's length itself, after normalizing it.
+// it just read. That guard is Kata's `revision`, which a title or body edit does not move, so an
+// edit landing between the read and the close is not caught: Kata has no content guard on close.
+// Kata checks the message's length and the evidence itself, and the card shows its reason.
 import { Form, field } from './form.js';
 import { REASONS, reason, refValue, evidenceLines } from './copy.js';
 
@@ -26,7 +28,6 @@ export class CloseCard extends Form {
   guard() { return ['revision', 'content_revision']; }
   invalid() {
     if (this.reason === 'duplicate' && !refValue(this.value('duplicate'))) return 'Name the Issue this duplicates.';
-    if (this.reason === 'done' && !evidenceLines(this.value('evidence')).length) return 'Add at least one line of evidence.';
     return null;
   }
   render(status, t, h) {

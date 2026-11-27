@@ -5,9 +5,11 @@
 //            cardProps copies the selected list row, so a card is built at once with no read.
 //   init:    this.card = openCard(props(), cx)    // creates retained text states; never in render
 //   card:    kind; issue (the row's identity); values() → a fresh serializable object with a
-//            qualified `ref` (edit: only fields changed from its fixed `original`; close: no revision);
+//            qualified `ref` (edit: only fields changed from its `original`; close: no revision);
 //            invalid() → string | null; guard() → the keys to compare; edit and close expose a
 //            mutable `shown` the runtime moves to the latest values on the keys that conflicted.
+//            accept(sent, saved): after a successful write that leaves the card open (its draft
+//            changed while the save was out), with the values() sent and Kata's saved Issue or null.
 //   render:  this.card.render(status, theme(), {save(cx), cancel(cx)})
 //            status = {busy, error, notice, remedy}: busy disables the buttons, never the fields;
 //            error is Kata's raw message (the card words it with sentence()) or invalid()'s text;

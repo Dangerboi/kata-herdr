@@ -17,6 +17,7 @@ test('copy helpers parse refs, labels, evidence and count characters as people d
   assert.deepEqual(evidenceLines('commit:abc\n\n  test:go test ./...  \n'), ['commit:abc', 'test:go test ./...']);
   assert.equal(excerpt('a\n\nb', 10), 'a b');
   assert.equal(excerpt('x'.repeat(20), 5), 'xxxx…');
+  assert.equal(excerpt('😀'.repeat(20), 5), '😀😀😀😀…', 'an astral character is one character, never half a pair');
   assert.equal(reason('nope').value, 'done');
 });
 
@@ -41,9 +42,55 @@ test('edit patch remains relative to original after acknowledging conflict', () 
   const card = openCard(cardProps('edit', {issue: {qualified_id:'p#ab12', short_id:'ab12', title:'Old', body:'Body', owner:'', priority:2}}), cx);
   assert.equal(card.invalid(), 'Nothing changed.');
   type(card, 'body', 'New body'); card.priority = null;
-  card.shown.body = 'Theirs'; card.shown.owner = 'someone';
+  card.shown.body = 'Theirs';
   assert.deepEqual(card.values(), {ref:'p#ab12', body:'New body', priority:'-'});
   assert.deepEqual(card.guard(), ['body','priority']);
+});
+
+test('edit card leaves an empty title to Kata, and still says when nothing changed', () => {
+  const card = openCard(cardProps('edit', {issue: {qualified_id:'p#ab12', short_id:'ab12', title:'Old', body:'', owner:'', priority:null}}), cx);
+  assert.equal(card.invalid(), 'Nothing changed.');
+  type(card, 'title', '   ');
+  assert.equal(card.invalid(), null);
+  assert.deepEqual(card.values(), {ref:'p#ab12', title:''});
+});
+
+test('a kept-open edit rebases on what was saved and sends only the later draft', () => {
+  const card = openCard(cardProps('edit', {issue: {qualified_id:'p#ab12', short_id:'ab12', title:'Old', body:'Body', owner:'ana', priority:2}}), cx);
+  type(card, 'title', ' New '); card.priority = null;
+  const sent = card.values();
+  assert.deepEqual(sent, {ref:'p#ab12', title:'New', priority:'-'});
+  type(card, 'body', 'Typed while saving');                    // the draft moves on during the save
+  card.accept(sent, {title:'New', body:'Body', owner:'ana', priority:null, revision:1, content_revision:4});
+  assert.deepEqual(card.values(), {ref:'p#ab12', body:'Typed while saving'}, 'the saved title and priority are no longer changes');
+  assert.deepEqual(card.guard(), ['body']);
+  assert.equal(card.shown.title, 'New', 'its own save is not someone else\'s change');
+  assert.equal(card.shown.priority, null);
+  type(card, 'body', 'Body'); type(card, 'title', 'Old');       // back to the opening text: a real change now
+  assert.equal(card.invalid(), null);
+  assert.deepEqual(card.values(), {ref:'p#ab12', title:'Old'});
+  type(card, 'title', 'New');
+  assert.equal(card.invalid(), 'Nothing changed.');
+});
+
+test('accept without a saved Issue uses what was sent, clearing owner and priority', () => {
+  const card = openCard(cardProps('edit', {issue: {qualified_id:'p#ab12', short_id:'ab12', title:'T', body:'', owner:'ana', priority:1}}), cx);
+  type(card, 'owner', ''); card.priority = null;
+  const sent = card.values();
+  type(card, 'title', 'Later');
+  card.accept(sent, null);
+  assert.deepEqual(card.values(), {ref:'p#ab12', title:'Later'});
+  assert.deepEqual(card.shown, {title:'T', body:'', owner:'', priority:null});
+});
+
+test('close card leaves missing evidence to Kata but still needs the duplicate', () => {
+  const card = openCard(cardProps('close', {issue: {qualified_id:'p#ab12', short_id:'ab12'}}), cx);
+  assert.equal(card.invalid(), null);
+  assert.deepEqual(card.values().evidence, []);
+  card.reason = 'duplicate';
+  assert.equal(card.invalid(), 'Name the Issue this duplicates.');
+  card.accept({ref:'p#ab12'}, null);
+  assert.deepEqual(card.values(), {ref:'p#ab12', reason:'duplicate', message:'', duplicateOf:''});
 });
 
 test('close card keeps revision in guard, not the draft', () => {

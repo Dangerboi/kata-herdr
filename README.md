@@ -23,9 +23,18 @@ edit or a close, the card reads the Issue once. If someone has changed it since
 you opened the card, the card names what changed, keeps your text, and its
 button becomes Save anyway or Close #ab12 anyway; pressing it applies your
 text. An edit compares only the fields you changed. A close compares both of
-the Issue's revisions, so a rewritten title or body counts, and is sent with
-`--if-match` so kata refuses it if the Issue moves again. Kata's `edit` has no
-such guard, so an edit landing between that read and yours still wins.
+the Issue's revisions as of that read, so a title or body rewritten since the
+card opened counts. Both checks end at that read. Kata's `edit` has no guard,
+so an edit landing between the read and yours still wins. A close is sent with
+`--if-match`, but Kata matches only `revision`, which a title or body edit does
+not move: a claim or reopen after the read makes kata refuse the close, while a
+title or body rewritten in that moment does not. Closing that gap needs a
+content guard in Kata.
+
+If you keep typing while a save is out, the save still lands and the card stays
+open with your later text. The card treats what was saved as its new starting
+point, so the next Save sends only what is still unsaved and does not report
+your own save as someone else's change.
 
 If kata finds open Issues with the same title as a new one, the create card
 lists them and its button becomes Create anyway. Changing the text drops that
@@ -94,15 +103,19 @@ herdr-app check ~/.config/herdr-app/mods/kata-herdr
 | List or detail | X / R | Close (Done, Won't fix or Duplicate) / reopen |
 | List or detail | C | Comment |
 | Detail, Comments tab | ↑ ↓, then Shift+R | Pick a comment, then reply to it |
-| Card | Tab / Shift+Tab | Next / previous field |
+| Card | Tab / Shift+Tab | Next / previous field, option or button |
 | Card | Ctrl+S (⌘S), or Enter in a one-line field | Save |
 | Card | Esc | Cancel |
 
 Kata asks a close to explain itself: Done needs a 40-character message and at
 least one line of evidence (`commit:<sha>`, `pr:<url>` or `test:<command>`).
 Won't fix needs 60 characters, and Duplicate needs 20 plus the other Issue's ID.
-Kata measures the message itself; if it is short, the card shows kata's reason
-and keeps the message.
+Kata checks the message and the evidence itself; if either falls short, the
+card shows kata's reason and keeps what you typed. Kata also refuses an empty
+title on an edit, the same way.
+
+Replying to a comment (Shift+R) needs Kata daemon API 0.28.0 or later; browsing
+needs 0.27.0.
 
 ## Development
 
@@ -110,3 +123,7 @@ and keeps the message.
 a throwaway kata home and repo with `scripts/fixture.sh` and runs
 `herdr-app check` against them. The fixture never touches your own kata data
 or Herdr home. Hosted CI runs the Node tests; native Herdr checks run locally.
+The tests and fixtures call the pane's and the cards' handlers directly; they do
+not send real clicks or keys. Pointer and keyboard delivery (typing, Tab and
+Shift+Tab across fields, options and buttons, Enter, Ctrl+S, Esc) is not
+covered by any automated check and needs a manual pass in a real Herdr window.

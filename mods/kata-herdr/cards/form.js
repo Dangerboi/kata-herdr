@@ -47,6 +47,8 @@ export class Form {
   settle() { this.refocus?.cancel(); this.refocus = null; }
   /** The keys a fresh Save compares between `shown` and the Issue as it is now; none by default. */
   guard() { return []; }
+  /** After a successful write the card stays open; only edit has a snapshot to move. */
+  accept(_sent, _saved) {}
   release() {
     this.settle();
     for (const {state} of this.texts.values()) state.release();
