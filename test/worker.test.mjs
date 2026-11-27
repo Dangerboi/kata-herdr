@@ -18,3 +18,9 @@ test('running count includes only running records', () => {
   assert.equal(runningCount({runs:[{status:'running'},{status:'failed'}]}).count,1);
   assert.equal(runningCount({runs:[]}).count,0);
 });
+
+test('worker summary distinguishes machine terminals and project runs', () => {
+  const runs = runningCount({runs:[{status:'running'}, {status:'failed'}]});
+  assert.equal(workerLine({state:'live'},runs).text,'worker terminal live · 1 running in project');
+  assert.equal(workerLine({state:'none'},runs).text,'no worker terminal · 1 running in project');
+});

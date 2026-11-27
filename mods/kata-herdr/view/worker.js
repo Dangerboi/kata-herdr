@@ -45,9 +45,9 @@ export function runningCount(value) {
 export function workerLine(worker, runs) {
   if (worker?.state === 'error' || runs?.error) return {mark: '?', text: 'unknown', tone: 'unknown'};
   if (worker?.state === 'live') {
-    return {mark: '●', text: runs ? `worker terminal live · ${runs.count} running` : 'worker terminal live', tone: 'working'};
+    return {mark: '●', text: runs ? `worker terminal live · ${runs.count} running in project` : 'worker terminal live', tone: 'working'};
   }
-  return {mark: '○', text: 'no worker terminal', tone: 'dim'};
+  return {mark: '○', text: runs ? `no worker terminal · ${runs.count} running in project` : 'no worker terminal', tone: 'dim'};
 }
 
 export function renderWorkerRow({worker, runs}, t, intents = {}) {
@@ -83,10 +83,10 @@ export function renderWorkerDetail({worker, runs, machine = null}, t, intents = 
           ...(runs.running.length > RUN_ROWS ? [note(`${runs.running.length - RUN_ROWS} more running`)] : []),
         ];
   return v_flex().id('kata-worker-detail').size_full().p(12).gap(8).text_size(12).bg(t.popover || t.surface).overflow_y_scrollbar()
-    .child(head('WORKER TERMINALS (hc)'))
+    .child(head(`WORKER TERMINALS ON ${machine ?? 'THIS COMPUTER'} (hc)`))
     .children(terminalRows)
     .child(note('A live labeled terminal is what hc reports, not proof of the worker\'s lock.'))
-    .child(head(`KATA CRON RUNS (newest ${RUN_LIMIT})`))
+    .child(head(`CURRENT PROJECT CRON RUNS (newest ${RUN_LIMIT})`))
     .children(runRows)
     .child(h_flex().id('kata-worker-close').justify_end()
       .child(div().id('kata-worker-close-btn').px(8).py(2).rounded(4).cursor_pointer().text_color(t.muted)

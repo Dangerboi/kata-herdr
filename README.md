@@ -158,10 +158,11 @@ Board, and under it a one-row worker block. Both are the `kata-herdr` mod and
 resolve their folder and machine the same way **Open Kata** does. The block
 reads one of:
 
-- `worker terminal live · 2 running`: `hc` reports a live terminal labeled
+- `worker terminal live · 2 running in project`: `hc` reports a live terminal labeled
   `kata.worker=herdr-kata-…` on that machine, and 2 of the newest 100 runs in
-  `kata cron run list` are running.
-- `no worker terminal`: `hc` reports no such live terminal.
+  `kata cron run list` for the current Project are running.
+- `no worker terminal · 2 running in project`: `hc` reports no such live terminal
+  on that machine, while the current Project has two running records.
 - `unknown`: the terminal list or the Kata run list could not be read.
 
 A live labeled terminal is what `hc` reports, not proof of the worker's lock.
