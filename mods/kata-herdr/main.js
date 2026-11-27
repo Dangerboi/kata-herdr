@@ -470,7 +470,7 @@ export default class Kata extends View {
           notify({title: 'Could not open Issue', body: linked?.error?.message || 'Issue project is unavailable.', level: 'error'});
         }
         if (linkedSelected) { /* the resolving show already supplied detail */ }
-        else if (s.foreign) this.reloadDetail(cx);
+        else if (s.foreign) { if (!s.issues.some(i => i.uid === s.selected)) s.selected = null; this.reloadDetail(cx); }
         else if (!s.issues.some(i => i.uid === s.selected)) {
           s.selected = null; s.detail = null;
           if (s.issues.length) this.select(s.rows.find(row => row.issue)?.issue, cx);
