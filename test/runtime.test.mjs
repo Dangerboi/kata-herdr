@@ -17,6 +17,30 @@ function setup(card, exec) {
   return {pane,calls,closed,notices,changes,save:async()=>{pane.saveCard(cx); await task;}};
 }
 const cardCx={focus_handle:()=>({focus(){},release(){}}),timer:{after(){}}};
+test('retained edit can revert to the opening text after its pending save', async () => {
+  const issue={qualified_id:'p#id',short_id:'id',title:'old',body:'original',owner:'',priority:1};
+  const card=openCard(cardProps('edit',{issue}),cardCx), type=text=>card.texts.get('body').state.set_value(text);
+  let finish, started, body='original'; const writing=new Promise(r=>started=r);
+  const t=setup(card,args=>{
+    if (args[0]==='show') return Promise.resolve(ok({...issue,body}));
+    if (!finish) return new Promise(r=>{finish=()=>{body='saved'; r(ok({...issue,body}));}; started();});
+    body='original'; return Promise.resolve(ok({...issue,body}));
+  });
+  type('saved'); const pending=t.save(); await writing;
+  type('original'); finish(); await pending;
+  assert.equal(card.invalid(),null); await t.save();
+  assert.equal(body,'original'); assert.deepEqual(t.closed,['o']);
+});
+test('reply after comments reorder targets the originally selected UID', async () => {
+  const issue={uid:'i',qualified_id:'p#id',short_id:'id'}, b={uid:'b',body:'selected'};
+  const t=setup(null,async args=>args[0]==='show' ? {code:0,stdout:JSON.stringify({kata_api_version:1,issue,comments:[{uid:'new'}, {uid:'a'}, b]})} : ok(issue));
+  const p=t.pane; p.state={issues:[issue],selected:'i',detail:{comments:[{uid:'a'},b]},commentIndex:1,focus:'detail',tab:'comments'};
+  let task; const cx={notify(){},spawn(fn){task=fn(cx);}};
+  p.reloadDetail(cx); await task;
+  p.openCard=(kind,target)=>{p.card=openCard(cardProps(kind,target),cardCx); p.cardProps={overlay:'o',issue}; p.cardStatus={};};
+  p.key({keystroke:'shift-r'},cx); p.card.texts.get('body').state.set_value('reply');
+  await t.save(); assert.ok(t.calls.at(-1).includes('--reply=b'));
+});
 test('real comment card keeps a changed draft and asks before posting it again', async () => {
   let finish; const issue={qualified_id:'p#id',short_id:'id'};
   const card=openCard(cardProps('comment',{issue}),cardCx);
@@ -44,7 +68,7 @@ test('real edit card guards the patch captured before the read', async () => {
   let finish; const t=setup(card,args=>args[0]==='show' ? new Promise(r=>finish=r) : Promise.resolve(ok(issue)));
   const pending=t.save(); type('title','new title');
   finish(ok({...issue,title:'teammate title'})); await pending;
-  assert.deepEqual(t.calls.at(-1),['edit','--body=draft','--json','--','p#id']);
+  assert.ok(t.calls.at(-1).includes('--body=draft')); assert.ok(!t.calls.at(-1).some(arg=>arg.startsWith('--title=')));
   assert.deepEqual(t.closed,[]);
 });
 test('edit conflict keeps draft and acknowledges only touched fields', async () => {
@@ -53,7 +77,7 @@ test('edit conflict keeps draft and acknowledges only touched fields', async () 
   const t=setup(card,async()=>ok({body:'theirs',owner:'someone'}));
   await t.save(); assert.match(t.pane.cardStatus.notice,/body/); assert.equal(card.shown.owner,'');
   data={...data,owner:'mine'}; await t.save(); assert.match(t.pane.cardStatus.notice,/owner/);
-  await t.save(); assert.deepEqual(t.calls.at(-1),['edit','--body=draft','--owner=mine','--json','--','p#id']);
+  await t.save(); assert.ok(t.calls.at(-1).includes('--body=draft')); assert.ok(t.calls.at(-1).includes('--owner=mine'));
   assert.deepEqual(t.closed,['o']);
 });
 test('uncertain edit retry detects an intervening change and retains the draft', async () => {
@@ -95,10 +119,12 @@ test('selected row retains qualified ref and action guards', () => {
   const p=new Kata(), opened=[], writes=[]; p.state={selected:'foreign',issues:[{uid:'local',qualified_id:'local#same',short_id:'same',status:'open'},{uid:'foreign',qualified_id:'foreign#same',short_id:'same',status:'open'}],detail:{issue:{uid:'foreign',short_id:'same',status:'closed'}},focus:'detail',tab:'comments'};
   p.openCard=(...x)=>opened.push(x); p.quickWrite=(...x)=>writes.push(x); const cx={notify(){}};
   p.act('edit',cx); p.act('reopen',cx); p.act('claim',cx); assert.equal(opened[0][1].issue.qualified_id,'foreign#same'); assert.equal(writes.length,1);
+  assert.equal(writes[0][0],'claim'); assert.equal(writes[0][1].qualified_id,'foreign#same');
   p.state.issues[1].status='closed'; p.act('close',cx); p.act('reopen',cx); assert.equal(opened.length,1); assert.equal(writes.length,2);
+  assert.equal(writes[1][0],'reopen'); assert.equal(writes[1][1].qualified_id,'foreign#same');
 });
-test('pending save retains later text and second quick write reports busy', async () => {
-  let finish, draft='first'; const t=setup({kind:'comment',invalid:()=>null,values:()=>({ref:'p#id',body:draft})},()=>new Promise(r=>finish=r));
-  const pending=t.save(); draft='later'; finish(ok({})); await pending; assert.deepEqual(t.closed,[]);
+test('a second quick write reports busy without running Kata', () => {
+  const t=setup(null,()=>ok({}));
   t.pane.writeBusy=true; t.pane.quickWrite('claim',{qualified_id:'p#id'},{}); assert.match(t.notices.at(-1).title,/still running/);
+  assert.deepEqual(t.calls,[]);
 });

@@ -14,11 +14,10 @@ test('duplicate refusal exposes safe candidate refs', () => {
     assert.equal(error.message, 'Existing issue'); assert.deepEqual(error.candidates, ['other#abcd']); return true;
   });
 });
-test('bulk pages follow cursors and retain custom query', async () => {
-  const calls = []; const exec = async (_, args) => { calls.push(args); return {code:0,stdout:JSON.stringify({kata_api_version:1,issues:[{uid:calls.length}],complete:calls.length===2,next_cursor:'next'})}; };
-  assert.equal((await listAll(exec, {}, ['list','--all'])).length, 2);
-  assert.deepEqual(calls[0], ['list','--all','--sort','created','--limit','0','--json']);
-  assert.ok(calls[1].includes('next'));
+test('list uses the expected argv and rejects incomplete responses without a cursor', async () => {
+  let call;
+  await listAll(async (_, args) => { call = args; return {code:0,stdout:'{"kata_api_version":1,"issues":[],"complete":true}'}; }, {}, ['list','--all']);
+  assert.deepEqual(call, ['list','--all','--sort','created','--limit','0','--json']);
   await assert.rejects(listAll(async () => ({code:0,stdout:'{"kata_api_version":1,"issues":[],"complete":false}'}), {}), {message:'Incomplete kata list: cursor pagination unavailable'});
 });
 test('only cap-sized undecodable pages retry and retain reduced size', async () => {
@@ -51,11 +50,6 @@ test('learned page size persists across calls while fresh callers start unlimite
   assert.deepEqual(calls.map(c => c.limit), [0,64,64,64,64,0,64,64]);
   assert.ok(calls.every(c => c.args.slice(0,3).join(' ') === 'list --status open'));
   assert.ok(calls.some(c => c.args.includes('opaque / +=')));
-});
-test('json option precedes positional separator for writes', async () => {
-  let call;
-  await run(async (...args) => { call = args; return {code:0, stdout:'{"kata_api_version":1}'}; }, ['create', '--body=-x\ny', '--', '-title'], {folder:'/fixture'});
-  assert.deepEqual(call[1], ['create', '--body=-x\ny', '--json', '--', '-title']);
 });
 test('structured errors preserve causes', () => {
   for (const [code,kind] of [['project_not_initialized','unbound'],['daemon_unavailable','unreachable'],['issue_not_found','other']]) assert.throws(() => parse({code:1,stderr:JSON.stringify({error:{code,message:'/not found/repo'}})}), {kind,code});

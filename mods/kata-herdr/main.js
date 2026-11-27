@@ -125,9 +125,10 @@ export default class Kata extends View {
           const args = actionArgs(card.kind, {...data, idempotencyKey: key, forceNew: duplicate});
           request = {signature, args, context: {...this.context}, issue: this.cardProps.issue, reply: Boolean(data.reply)};
         }
-        await this.commit(card.kind, request.args, request.context, request.issue, request.reply);
+        const result = await this.commit(card.kind, request.args, request.context, request.issue, request.reply);
         this.pendingRequest = null; this.duplicate = null;
         if (JSON.stringify(card.values()) === signature) closeOverlay(this.cardProps.overlay);
+        else if (card.kind === 'edit') card.accept(data, result.issue);
         else if (card.kind === 'comment') {
           this.sentComment = true;
           status.notice = 'Comment sent. Your changed draft is still here.';
@@ -242,7 +243,10 @@ export default class Kata extends View {
         const detail = await run(exec, showArgs(target), context);
         if (context === this.context && this.state.selected === uid && this.state.issues.some(i => i.uid === uid && i.qualified_id === target)) {
           changed = JSON.stringify(this.state.detail) !== JSON.stringify(detail) || Boolean(this.state.detailError);
-          this.state.detail = detail; this.state.detailError = null; this.state.commentIndex = Math.max(0, Math.min(this.state.commentIndex, (detail.comments?.length || 1) - 1));
+          const selectedComment = this.state.detail?.comments?.[this.state.commentIndex]?.uid;
+          const index = selectedComment ? detail.comments?.findIndex(comment => comment.uid === selectedComment) : -1;
+          this.state.detail = detail; this.state.detailError = null;
+          this.state.commentIndex = index >= 0 ? index : Math.max(0, Math.min(this.state.commentIndex, (detail.comments?.length || 1) - 1));
         }
       } catch (error) {
         if (context === this.context && this.state.selected === uid) { const message = error.message || String(error); changed = this.state.detailError !== message; this.state.detailError = message; }

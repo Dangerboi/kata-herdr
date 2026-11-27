@@ -9,6 +9,8 @@ test('write arguments preserve literal text and protect dash-leading positional 
     ['edit','--title=-new','--body=','--owner=','--priority=-','--','-ref']);
   assert.deepEqual(actionArgs('comment', {ref:'p#123', body:'-hello\n雪', reply:'-comment', idempotencyKey:'same'}),
     ['comment','--body=-hello\n雪','--reply=-comment','--idempotency-key=same','--','p#123']);
+  const child = actionArgs('create', {title:'child', parent:'foreign#id', forceNew:true, idempotencyKey:'k'});
+  assert.ok(child.includes('--project=foreign')); assert.ok(child.includes('--force-new'));
 });
 
 test('claim and close retain guards and duplicate evidence', () => {
@@ -20,7 +22,5 @@ test('claim and close retain guards and duplicate evidence', () => {
 });
 
 test('changed fields preserve null/empty equality and priority zero', () => {
-  assert.deepEqual(changedFields({owner:null, priority:0}, {owner:'', priority:1}, ['owner','priority']), ['priority']);
-  assert.ok(actionArgs('create', {title:'child', parent:'foreign#id', forceNew:true, idempotencyKey:'k'}).includes('--project=foreign'));
-  assert.ok(actionArgs('create', {title:'child', forceNew:true, idempotencyKey:'k'}).includes('--force-new'));
+  assert.deepEqual(changedFields({owner:null, priority:0}, {owner:'', priority:null}, ['owner','priority']), ['priority']);
 });

@@ -1,6 +1,7 @@
-export const exec = (...args) => globalThis.herdrFixture.exec(...args);
-export const notify = (...args) => globalThis.herdrFixture.notify(...args);
-export const closeOverlay = (...args) => globalThis.herdrFixture.closeOverlay(...args);
-export const setShared = (...args) => globalThis.herdrFixture.setShared(...args);
-export const settings = () => ({zoom: 1});
-export const checking = () => false, focused = () => null, nextCommand = () => {}, openOverlay = () => {}, panes = () => [], props = () => ({}), readTextFile = () => null, shared = () => null, spaces = () => [], theme = () => ({}), window = () => null;
+export const exec = (...args) => (globalThis.herdrFixture?.exec || globalThis.__kataExec)(...args);
+export const notify = (...args) => globalThis.herdrFixture?.notify(...args);
+export const closeOverlay = (...args) => globalThis.herdrFixture?.closeOverlay(...args);
+export const setShared = (...args) => globalThis.herdrFixture?.setShared(...args);
+export const settings = () => globalThis.__settings || {zoom: 1};
+export const checking = () => globalThis.__checking ?? !globalThis.herdrFixture;
+export const focused = () => globalThis.__focus || null, nextCommand = () => globalThis.__nextCommand?.(), openOverlay = () => {}, panes = () => globalThis.__panes || [], props = () => ({}), shared = () => globalThis.__shared ?? null, spaces = () => globalThis.__spaces || [], theme = () => ({});
