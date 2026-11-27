@@ -105,7 +105,7 @@ test('switch staging rejects failed initial reads and discards superseded staged
   assert.equal(failed.ok,false); assert.match(session.input().notice.text,/could not be completed/i); assert(!JSON.stringify(session.input()).includes('private'));
   const pending=deferred(); const first=session.stageSwitch('beta',()=>pending.promise);
   await Promise.resolve(); await Promise.resolve();
-  const second=await session.stageSwitch('alpha',async()=>{}); assert.equal(second.ok,true);
+  const second=await session.stageSwitch('beta',async()=>{}); assert.equal(second.ok,true);
   pending.resolve(); assert.deepEqual(await first,{ok:false,stale:true});
 });
 
@@ -127,4 +127,28 @@ test('every credentials read, including post-revoke reconciliation, updates its 
   await session.open('credentials'); assert.equal(reads,1);
   await session.refresh(); assert.equal(reads,2);
   session.ask(session.input().rows[0]); await session.confirm(); assert.equal(reads,3);
+});
+
+test('duplicate exact daemon names mark config broken without exposing config contents', async () => {
+  const duplicate=`[[daemon]]\nname='alpha'\nurl='https://example.invalid'\n[[daemon]]\nname='alpha'\ntoken='private-secret'\nurl='https://other.invalid'\n`;
+  const {session}=setup({readTextFile:async()=>duplicate}); await session.open('config');
+  const row=session.input().rows.find(x=>x.label==='Kata config'); assert.equal(row.status,'broken'); assert(!JSON.stringify(row).includes('private-secret')); assert(!JSON.stringify(row).includes('alpha'));
+});
+
+test('selecting current daemon is a no-op and supersedes pending switches', async () => {
+  const wait=deferred(); let reads=0; const {session}=setup({run:async (_e,args,ctx)=>ctx.daemon==='beta' ? wait.promise : {state:'ready',profile:'alpha'}});
+  await session.open('daemons'); const pending=session.stageSwitch('beta',async()=>{reads++;});
+  const same=await session.stageSwitch('alpha',async()=>{reads++;}); assert.equal(same.ok,false); assert.equal(same.unchanged,true);
+  wait.resolve({state:'ready',profile:'beta'}); assert.deepEqual(await pending,{ok:false,stale:true}); assert.equal(reads,0);
+});
+
+test('catalog duplicate check matches exact names and does not probe offline profiles', async () => {
+  const distinct="[[daemon]]\nname='Alpha'\nurl='https://a.invalid'\n[[daemon]]\nname='alpha'\nurl='https://b.invalid'\n"; let calls=0;
+  const {session}=setup({readTextFile:async()=>distinct,run:async()=>{calls++; throw Error('offline');}});
+  await session.open('config'); assert.equal(session.input().rows[0].status,'ok'); assert.equal(calls,0);
+});
+
+test('diagnosed current profile is a no-op even without an explicit daemon flag', async () => {
+  const {session,calls}=setup(); session.setContext({folder:'/fixture'}); await session.open('daemons');
+  const before=calls.length; assert.deepEqual(await session.stageSwitch('alpha'),{ok:false,unchanged:true}); assert.equal(calls.length,before);
 });

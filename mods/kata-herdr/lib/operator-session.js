@@ -30,6 +30,7 @@ export async function kataConfigPath(exec, context = {}) {
 const summary = (label, count, noun) => ({label, status: 'ok', summary: `${count} ${count === 1 ? noun : noun + 's'}`, detail: ''});
 const broken = (label, detail) => ({label, status: 'broken', summary: 'cannot be read', detail});
 const configFailure = error => {
+  if (error?.kind === 'duplicate_daemon') return 'Check Kata config for duplicate daemon names.';
   if (error?.kind === 'invalid_config') return 'Check that Kata config is valid TOML and daemon entries are an array.';
   if (/permission denied|eacces|eperm/i.test(String(error?.message ?? error))) return 'Permission denied. Check access to the Kata config file.';
   return 'Could not read Kata config. Check the configured Kata home and file access.';
@@ -59,6 +60,12 @@ export function createOperatorSession(deps, initialContext = {}) {
     let config;
     try { config = parse(text); } catch { throw {kind:'invalid_config'}; }
     if (config.daemon !== undefined && !Array.isArray(config.daemon)) throw {kind:'invalid_config'};
+    const names = new Set();
+    for (const entry of config.daemon ?? []) {
+      if (typeof entry?.name !== 'string') continue;
+      if (names.has(entry.name)) throw {kind:'duplicate_daemon'};
+      names.add(entry.name);
+    }
     return {rows: daemonCatalogDisplay(config), missing: false};
   };
   async function refresh() {
@@ -117,7 +124,9 @@ export function createOperatorSession(deps, initialContext = {}) {
     },
     async stageSwitch(name, readInitial = async () => {}) {
       if (page !== 'daemons' || !state.rows.some(row => row.name === name)) return {ok: false};
-      const e = epoch, r = ++switchRequest, next = {...context, daemon: name};
+      const e = epoch, r = ++switchRequest;
+      if (context.daemon === name || state.status_display?.selected?.profile === name) return {ok: false, unchanged: true};
+      const next = {...context, daemon: name};
       const current = () => e === epoch && r === switchRequest && page === 'daemons';
       try {
         const status = await readDaemonStatus(runner, next);

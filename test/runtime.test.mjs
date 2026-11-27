@@ -997,3 +997,11 @@ test('remapped filter keys and operator page keys route separately', () => {
   key('shift-x'); key('shift-g'); assert.equal(cleared,1); assert.equal(filter,1);
   key('shift-c'); assert.equal(page,'credentials'); key('shift-f'); assert.equal(page,'federation'); assert.equal(cleared,1); assert.equal(filter,1);
 });
+
+test('enter on current daemon preserves collection and filters without running a switch', async () => {
+  const {createOperatorSession}=await import('../mods/kata-herdr/lib/operator-session.js'); let runs=0;
+  const deps={exec:async()=>({code:0,stdout:'/fixture'}),readTextFile:async()=>"[[daemon]]\nname='alpha'\nlocal=true",readViews:async()=>null,run:async()=>{runs++; return {state:'ready',profile:'alpha'};}};
+  const pane=new Kata(); pane.context={folder:'/fixture',daemon:'alpha'}; pane.generation=0; pane.operatorPage='daemons'; pane.state={collection:{view:'all-open'},filters:{status:'open',owner:'worker',labels:[]},text:'needle',issues:[{uid:'i'}],selected:'i'};
+  const tasks=[]; const cx={notify(){},spawn(fn){tasks.push(fn(cx));}}; pane.operator=createOperatorSession(deps,pane.context); await pane.operator.open('daemons'); const prior=runs;
+  pane.pageAction('switch',pane.operator.input().rows[0],cx); await Promise.all(tasks); assert.equal(pane.state.text,'needle'); assert.equal(pane.state.filters.owner,'worker'); assert.equal(pane.state.selected,'i'); assert.equal(runs,prior); assert.equal(pane.context.daemon,'alpha');
+});
