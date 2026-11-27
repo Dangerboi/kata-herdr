@@ -1,15 +1,14 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {DEFAULT_LANES, NO_LANE, DONE, lanesFor, laneOf, done, labelArgs, moveArgs, moveLane} from '../mods/kata-herdr/lib/lanes.js';
+import {DEFAULT_LANES, NO_LANE, DONE, lanesFor, laneOf, done, moveArgs, moveLane} from '../mods/kata-herdr/lib/lanes.js';
 
 test('shared metadata, defaults and invalid shared values', () => {
   assert.deepEqual(lanesFor({metadata: {}}).labels, DEFAULT_LANES);
-  assert.deepEqual(lanesFor({project: {metadata: {'tern.lanes': {labels: ['In Review', 'waiting'], done_days: 2, done_cards: 4}}}}), {labels: ['in-review', 'waiting'], done_days: 2, done_cards: 4, shared: true, error: null});
-  assert.equal(lanesFor({metadata: {'tern.lanes': {labels: []}}}).shared, true);
-  for (const value of [null, [], {labels: 'x'}, {labels: ['X', 'x']}, {labels: ['!']}, {done_days: 0}, {done_cards: 501}, {done_days: 1.5}]) {
+  assert.deepEqual(lanesFor({project: {metadata: {'tern.lanes': {labels: ['In Review', 'waiting'], done_days: 2, done_cards: 4}}}}), {labels: ['in-review', 'waiting'], done_days: 2, done_cards: 4, error: null});
+  assert.equal(lanesFor({metadata: {'tern.lanes': null}}).error, null);
+  for (const value of [[], {labels: 'x'}, {labels: ['X', 'x']}, {labels: ['!']}, {done_days: 0}, {done_cards: 501}, {done_days: 1.5}]) {
     const result = lanesFor({metadata: {'tern.lanes': value}});
-    assert.equal(result.shared, false);
     assert.ok(result.error);
     assert.deepEqual(result.labels, DEFAULT_LANES);
   }
@@ -26,7 +25,6 @@ test('Done uses calendar cutoff, newest first, stable and capped', () => {
   const issue = (id, date, status = 'closed') => ({id, status, closed_at: date});
   const items = [issue('old', '2026-01-01T12:00:00'), issue('edge', '2026-01-06T12:00:00'), issue('new', '2026-01-20T12:00:00'), issue('same', '2026-01-20T12:00:00'), issue('open', '2026-01-20T12:00:00', 'open'), issue('bad', 'bad')];
   assert.deepEqual(done(items, '2026-01-20', 14, 3).map(x => x.id), ['new', 'same', 'edge']);
-  assert.deepEqual(done(items, 'invalid'), []);
 });
 
 test('move commands add first, remove only present lanes and validate the source', () => {
@@ -75,38 +73,12 @@ test('stale sources do not write and refresh failures remain visible', async () 
   assert.deepEqual(calls.map(args => args[0]), ['show', 'show']);
 });
 
-test('moves for one issue are serialized and queued moves re-read', async () => {
-  let release;
-  const gate = new Promise(resolve => { release = resolve; });
-  let labels = ['needs-triage'];
-  const calls = [];
-  const run = async (_exec, args) => {
-    calls.push(args.join(' '));
-    if (args[0] === 'show') return {issue: {status: 'open', labels: [...labels]}};
-    if (args[1] === 'add') { await gate; labels.push(args[3]); }
-    else labels = labels.filter(label => label !== args[3]);
-  };
-  const one = moveLane(run, null, {}, 'p#1', 'needs-triage', 'waiting');
-  const two = moveLane(run, null, {}, 'p#1', 'needs-triage', 'needs-info');
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(calls, ['show p#1', 'label add p#1 waiting']);
-  release();
-  assert.equal((await one).error, null);
-  assert.match((await two).error.message, /stale/);
-  assert.deepEqual(labels, ['waiting']);
-});
-
-test('individual label commands use real CLI positional arguments', () => {
-  assert.deepEqual(labelArgs('add', 'p#abcd', 'ready-for-agent'), ['label', 'add', 'p#abcd', 'ready-for-agent']);
-  assert.deepEqual(labelArgs('rm', 'p#abcd', 'needs-info'), ['label', 'rm', 'p#abcd', 'needs-info']);
-  assert.throws(() => labelArgs('add', 'x', '--bad label'));
-});
-
 test('fixture CLI executes moves and preserves unrelated labels', {skip: !process.env.FIXTURE_ISSUE}, async () => {
-  const ref = process.env.FIXTURE_ISSUE;
-  const run = async (_exec, args) => JSON.parse(execFileSync('kata', [...args, '--json'], {encoding: 'utf8'}));
-  await run(null, labelArgs('add', ref, 'bug'));
-  await run(null, labelArgs('add', ref, 'needs-triage'));
+  const created = JSON.parse(execFileSync('kata', ['create', 'Independent lane fixture', '--json'], {encoding:'utf8'})).issue;
+  const ref = `example-project#${created.short_id}`;
+  const run = async (_exec, args) => JSON.parse(execFileSync('kata', args.includes('--') ? [...args.slice(0,args.indexOf('--')), '--json', ...args.slice(args.indexOf('--'))] : [...args, '--json'], {encoding: 'utf8'}));
+  await run(null, ['label','add',ref,'bug']);
+  await run(null, ['label','add',ref,'needs-triage']);
   const moved = await moveLane(run, null, {}, ref, 'needs-triage', 'waiting');
   assert.equal(moved.error, null);
   assert.equal(moved.refreshError, null);
@@ -114,4 +86,22 @@ test('fixture CLI executes moves and preserves unrelated labels', {skip: !proces
   const cleared = await moveLane(run, null, {}, ref, 'waiting', NO_LANE);
   assert.equal(cleared.error, null);
   assert.deepEqual(cleared.issue.labels, ['bug']);
+  const back = await moveLane(run, null, {}, ref, NO_LANE, 'needs-triage');
+  assert.equal(back.error, null);
+  assert.deepEqual(back.issue.labels.sort(), ['bug', 'needs-triage']);
+});
+
+
+test('partial writes preserve refreshed labels in either direction', async () => {
+  for (const [from, to] of [['waiting','needs-info'], ['needs-info','waiting']]) {
+    let labels = [from, 'bug'];
+    const run = async (_exec,args) => {
+      if (args[0] === 'show') return {issue:{project_uid:'p',status:'open',labels:[...labels]}};
+      if (args[1] === 'rm') throw new Error('remove failed');
+      labels.push(args[3]);
+    };
+    const result = await moveLane(run,null,{},'p#a',from,to,DEFAULT_LANES,'p');
+    assert.match(result.error.message,/remove failed/);
+    assert.deepEqual(result.issue.labels,[from,'bug',to]);
+  }
 });

@@ -8,3 +8,5 @@ export const focused = () => (typeof globalThis.herdrFixture?.focused === 'funct
 export const readTextFile = (...args) => globalThis.__readTextFile?.(...args), window = () => null;
 export const knownAgents = (...args) => globalThis.herdrFixture?.knownAgents?.(...args);
 export const run = (...args) => globalThis.herdrFixture?.run?.(...args);
+
+export const terminals = () => globalThis.herdrFixture?.terminals ?? [];

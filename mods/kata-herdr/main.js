@@ -1,6 +1,6 @@
 import { View, div } from 'gpui-kit';
 import { h_flex, v_flex, VirtualListScrollHandle, Input, InputState } from 'gpui-base';
-import { checking, closeOverlay, exec, focused, nextCommand, notify, openOverlay, panes, knownAgents, run as runCommand, props as herdrProps, setShared, shared, spaces, theme } from 'herdr';
+import { checking, closeOverlay, exec, focused, nextCommand, notify, openOverlay, panes, knownAgents, run as runCommand, props as herdrProps, setShared, shared, spaces, terminals, theme } from 'herdr';
 import { resolveFolder, canRecover, recoveredFolder } from './lib/folder.js';
 import { run, listAll, showArgs, requirePlanningDates } from './lib/kata.js';
 import { visibleRows, nest, flatten, reveal } from './lib/tree.js';
@@ -11,9 +11,10 @@ import { readCollection, activeProject, localDay, statusValues } from './lib/col
 import { readViews, saveView, deleteView, VIEWS_KEY } from './lib/filters.js';
 import { createMenu, releaseMenu, openMenu, menuKey, renderMenu, renderMenuOverlay, renderContextBar, contextChips } from './view/collections.js';
 import { OpenIssueCard } from './cards/open-issue.js';
-import { renderBoard, boardColumns, DRAG_SLOP } from './view/board.js';
-import { lanesFor, laneOf, moveLane, NO_LANE, DONE } from './lib/lanes.js';
+import { renderBoard, boardColumns, cursorOf, DRAG_SLOP } from './view/board.js';
+import { lanesFor, moveLane, NO_LANE, DONE } from './lib/lanes.js';
 import { renderAgentPicker, agentPickerKey, AGENT_PICKER_WIDTH, installedAgents, canStart, agentTabName, agentTask } from './view/agent-picker.js';
+import { workerState, runningCount, renderWorkerRow, renderWorkerDetail, WORKER_ARGS, WORKER_POLL_MS, WORKER_POPUP } from './view/worker.js';
 import { FilterCard, ViewCard } from './cards/collection.js';
 import { actionArgs, changedFields } from './lib/actions.js';
 import { CARD_WIDTH, cardProps, openCard, successTitle, failureTitle } from './cards/index.js';
@@ -25,6 +26,7 @@ const compatibleFilters = (filters, key) => statusValues(key).includes(filters.s
 export default class Kata extends View {
   init(initial, cx) {
     const props = {...(initial || {}), ...(herdrProps() || {})};
+    if (props.view === 'worker') { this.initWorker(props, cx); return; }
     if (props.agentPicker) { this.initAgentPicker(props, cx); return; }
     if (props.card) { this.initCard(props, cx); return; }
     const initialFocus = focused(), initialPanes = panes();
@@ -37,7 +39,7 @@ export default class Kata extends View {
     this.context = {...location, kata_home: props.kata_home};
     this.explicitLocation = Object.hasOwn(props, 'folder') || Object.hasOwn(props, 'machine');
     this.layoutBoard = props.view === 'board';
-    this.board = {enabled: this.layoutBoard, lane: NO_LANE, drag: null, pending: new Set(), notice: null, config: lanesFor(null)};
+    this.board = {enabled: this.layoutBoard, empty: null, drag: null, pending: new Set(), notice: null};
     this.page = {limit: 0};
     this.minute = Math.floor(Date.now() / 60000);
     this.state = {size: {width: 0, height: 0}, wide: false, project: '', issues: [], rows: [], selected: null,
@@ -95,6 +97,40 @@ export default class Kata extends View {
     this.state.paletteNotice = null;
     if (command === 'agent') this.openAgentPicker(cx);
     else if (command === 'open-issue') this.openIssueCard(focusedCopy.pane, focus.space);
+  }
+  initWorker(props, cx) {
+    this.workerProps = props; this.workerContext = null; this.workerRuns = null; this.workerVersion = 0;
+    this.syncWorkerContext(cx); this.refreshWorker(cx);
+    cx.timer.every(1000, cx => { if (this.syncWorkerContext(cx)) this.refreshWorker(cx); });
+    cx.timer.every(WORKER_POLL_MS, cx => { this.syncWorkerContext(cx); this.refreshWorker(cx); });
+  }
+  syncWorkerContext(cx) {
+    const next = {...resolveFolder(this.workerProps, focused(), panes(), spaces()), kata_home:this.workerProps.kata_home};
+    if (JSON.stringify(next) === JSON.stringify(this.workerContext)) return false;
+    this.workerContext = next; this.workerRuns = null; this.workerVersion++; return true;
+  }
+  refreshWorker(cx) {
+    if (this.workerBusy) { this.workerQueued = true; return; }
+    this.workerBusy = true;
+    const context = {...this.workerContext}, version = this.workerVersion;
+    cx.spawn(async cx => {
+      try { const runs = runningCount(await run(exec, WORKER_ARGS, context)); if (version === this.workerVersion) this.workerRuns = runs; }
+      catch (error) { if (version === this.workerVersion) this.workerRuns = {error}; }
+      finally { this.workerBusy = false; cx.notify(); if (this.workerQueued) { this.workerQueued = false; this.refreshWorker(cx); } }
+    });
+  }
+  renderWorker(cx) {
+    if (!checking()) {
+      const next = {...resolveFolder(this.workerProps, focused(), panes(), spaces()), kata_home:this.workerProps.kata_home};
+      if (JSON.stringify(next) !== JSON.stringify(this.workerContext) && !this.workerContextPending) {
+        this.workerContextPending = true;
+        cx.timer.after(0, cx => { this.workerContextPending = false; if (this.syncWorkerContext(cx)) this.refreshWorker(cx); });
+      }
+    }
+    let worker; try { worker = workerState(terminals(), this.workerContext.machine); } catch { worker = workerState(null); }
+    const state = {worker, runs:this.workerRuns, machine:this.workerContext.machine};
+    if (this.workerProps.detail) return renderWorkerDetail(state, theme(), {close:() => closeOverlay(this.workerProps.overlay)});
+    return renderWorkerRow(state, theme(), {open:() => openOverlay({mod:'kata-herdr', kind:'popup', ...WORKER_POPUP, props:{view:'worker', detail:true, ...this.workerContext}})});
   }
   initAgentPicker(props, cx) {
     this.pickerProps = props;
@@ -350,6 +386,7 @@ export default class Kata extends View {
     this.link = null;
     this.detailVersion++;
     this.unboundContext = false;
+    if (this.board) { this.board.empty = null; this.board.drag = null; }
     const s = this.state; s.collection = {...key};
     if (s.activeView && !activeView) { s.filters = {status: '', owner: '', labels: []}; s.text = ''; }
     if (!activeView) s.filters = compatibleFilters(s.filters, key);
@@ -371,6 +408,7 @@ export default class Kata extends View {
       props: {card: kind, target: this.instance, base: this.state.collection?.view === 'folder' && this.state.folderProject ? {view: 'project', projectUid: this.state.folderProject.uid} : this.state.collection, folderProject: this.state.folderProject, filters: this.state.filters, text: this.state.text, previous, names: this.state.views.map(v => v.name), projects: this.state.projects, ...this.context}});
   }
   select(issue, cx) {
+    if (issue && this.board) this.board.empty = null;
     if (!issue || (this.state.selected === issue.uid && !this.state.foreign)) return;
     this.detailVersion++;
     this.state.foreign = null; this.state.selected = issue.uid; this.state.detail = null; this.state.detailError = null;
@@ -420,8 +458,8 @@ export default class Kata extends View {
     if (JSON.stringify(next) === JSON.stringify(this.context)) return false;
     this.context = next; this.generation++; this.detailVersion++;
     Object.assign(this.state, {collection: null, issues: [], rows: [], selected: null, detail: null, foreign: null, lastOk: null, error: null, project: ''});
-    Object.assign(this.board, {lane: NO_LANE, drag: null, notice: null, config: {...lanesFor(null), error: 'Lane metadata not loaded'}, configNotice: 'Lane metadata not loaded'});
-    cx.notify(); return true;
+    Object.assign(this.board, {empty: null, drag: null, notice: null});
+    return true;
   }
   reloadList(cx, manual = false) {
     if (this.listBusy) { if (manual) this.listQueued = true; return; }
@@ -539,47 +577,45 @@ export default class Kata extends View {
   clearSelection() {
     this.detailVersion++; Object.assign(this.state, {selected:null, foreign:null, detail:null, detailError:null});
   }
-  boardVisible() { return this.board?.enabled && this.state.collection?.view === 'project' && Boolean(this.state.lastOk && this.state.project); }
-  boardColumns() { return boardColumns(this.state.issues, this.board.config, localDay(new Date())); }
+  boardVisible() { return this.board?.enabled && this.state.collection?.view === 'project' && !!this.state.projectRow && this.state.projectRow.uid === this.state.collection.projectUid; }
+  boardColumns() { return boardColumns(this.state.issues, lanesFor(this.state.projectRow), localDay(new Date())); }
+  boardCursor() { return cursorOf(this.boardColumns(), this.state.selected, this.board.empty); }
   boardMove(issue, from, to, cx) {
-    if (!this.boardVisible() || this.state.loading || !issue || from === to || from === DONE || this.board.pending.has(issue.uid)) return;
-    if (this.board.config.error) { this.board.notice = `Lane configuration: ${this.board.config.error}`; cx.notify(); return; }
+    if (!this.boardVisible() || !issue || from === to || from === DONE || this.board.pending.has(issue.uid)) return;
+    const config = lanesFor(this.state.projectRow);
+    if (config.error) { this.board.notice = `Lane configuration: ${config.error}`; cx.notify(); return; }
     if (to === DONE) { this.openCard('close', {issue}); return; }
     const ref = issue.qualified_id || (this.state.project && issue.short_id ? `${this.state.project}#${issue.short_id}` : null);
     if (!ref) { this.board.notice = 'Cannot move: Issue reference unavailable'; cx.notify(); return; }
-    const context = {...this.context}, generation = this.generation, uid = issue.uid;
+    const context = {...this.context}, generation = this.generation, uid = issue.uid, projectUid = this.state.projectRow.uid;
     this.board.pending.add(uid); this.board.notice = null; cx.notify();
     cx.spawn(async cx => {
-      const result = await moveLane(run, exec, context, ref, from, to, this.board.config.labels);
+      const result = await moveLane(run, exec, context, ref, from, to, [...config.labels], projectUid);
       this.board.pending.delete(uid);
-      if (generation !== this.generation) { cx.notify(); return; }
-      if (result.issue) {
-        this.state.issues = this.state.issues.map(i => i.uid === uid ? {...i, ...result.issue} : i);
-        this.board.lane = laneOf(result.issue, this.board.config.labels); this.board.emptyLane = false;
-        this.select(this.state.issues.find(i => i.uid === uid), cx);
-      } else if (result.error || result.refreshError) { this.clearSelection(); }
-      if (result.error || result.refreshError) this.board.notice = [result.error && `Move failed: ${result.error.message || result.error}`, result.refreshError && `Refresh failed: ${result.refreshError.message || result.refreshError}`].filter(Boolean).join(' · ');
       setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
-      this.reloadList(cx); cx.notify();
+      if (generation !== this.generation || projectUid !== this.state.collection?.projectUid || JSON.stringify(context) !== JSON.stringify(this.context)) { cx.notify(); return; }
+      if (result.issue?.uid === uid && result.issue.project_uid === projectUid) this.state.issues = this.state.issues.map(i => i.uid === uid ? {...i, ...result.issue} : i);
+      if (result.error || result.refreshError) this.board.notice = [result.error && `Move failed: ${result.error.message || result.error}`, result.refreshError && `Refresh failed: ${result.refreshError.message || result.refreshError}`, result.issue && `Labels: ${(result.issue.labels || []).join(', ') || '(none)'}`].filter(Boolean).join(' · ');
+      this.generation++; this.reloadList(cx); cx.notify();
     });
   }
   boardIntents() {
     return {
       drag: (e, cx) => { this.handle.focus(); this.board.drag = {uid:e.uid, from:e.lane, start:e.position, at:e.local, active:false, over:e.lane}; cx.notify(); },
-      move: (e, cx) => { const d = this.board.drag; if (!d) return; if (!e.active) { this.board.drag = null; } else if (e.position && d.start) { d.active ||= Math.hypot(e.position.x-d.start.x, e.position.y-d.start.y) > DRAG_SLOP; d.at = e.local; } cx.notify(); },
+      move: (e, cx) => { const d = this.board.drag; if (!d) return; if (e.pressed !== 'left') { this.board.drag = null; } else if (e.position && d.start) { d.active ||= Math.hypot(e.position.x-d.start.x, e.position.y-d.start.y) > DRAG_SLOP; d.at = e.local; } cx.notify(); },
       hover: (e, cx) => { const d = this.board.drag; if (d) { if (e.hovered) d.over = e.lane; else if (d.over === e.lane) d.over = null; cx.notify(); } },
       drop: (_e, cx) => { const d = this.board.drag; this.board.drag = null; if (d?.active && d.over != null) this.boardMove(this.state.issues.find(i => i.uid === d.uid), d.from, d.over, cx); cx.notify(); },
       cancel: (_e, cx) => { this.board.drag = null; cx.notify(); },
-      select: (issue, cx) => { this.handle.focus(); const column = this.boardColumns().find(c => c.issues.some(i => i.uid === issue.uid)); if (column) this.board.lane = column.key; this.board.emptyLane = false; this.select(issue, cx); },
+      select: (issue, cx) => { this.handle.focus(); this.select(issue, cx); },
       open: (issue, cx) => { this.select(issue, cx); this.state.focus = 'detail'; cx.notify(); },
-      choose: (lane, cx) => { this.board.lane = lane; const col = this.boardColumns().find(c => c.key === lane); this.board.emptyLane = !col?.issues.length; if (col?.issues.length) this.select(col.issues[0], cx); else this.clearSelection(); cx.notify(); },
+      choose: (lane, cx) => { const col = this.boardColumns().find(c => c.key === lane); if (col?.issues.length) this.select(col.issues[0], cx); else { this.clearSelection(); this.board.empty = lane; } cx.notify(); },
     };
   }
   boardKey(key, event, cx) {
-    const columns = this.boardColumns(), b = this.board, index = Math.max(0, columns.findIndex(c => c.key === b.lane)), col = columns[index];
-    const issue = this.state.issues.find(i => i.uid === this.state.selected);
+    const columns = this.boardColumns(), b = this.board, cursor = this.boardCursor(), index = Math.max(0, columns.findIndex(c => c.key === cursor.lane)), col = columns[index];
+    const issue = cursor.issue;
     if (key === 'escape') { b.drag = null; cx.notify(); return true; }
-    if (key === 'left' || key === 'right') { const next = columns[Math.max(0, Math.min(columns.length-1, index + (key === 'left' ? -1 : 1)))]; b.lane = next.key; b.emptyLane = !next.issues.length; if (next.issues.length) this.select(next.issues[0], cx); else this.clearSelection(); cx.notify(); return true; }
+    if (key === 'left' || key === 'right') { const next = columns[Math.max(0, Math.min(columns.length-1, index + (key === 'left' ? -1 : 1)))]; if (next.issues.length) this.select(next.issues[0], cx); else { this.clearSelection(); b.empty = next.key; } cx.notify(); return true; }
     if (key === 'up' || key === 'down') { const n = col.issues.findIndex(i => i.uid === issue?.uid); this.select(col.issues[Math.max(0, Math.min(col.issues.length-1, n + (key === 'up' ? -1 : 1)))], cx); return true; }
     if (['shift-,', 'shift-.', '<', '>'].includes(key) && !event.is_held) { const source = columns.findIndex(c => c.issues.some(i => i.uid === issue?.uid)); const dest = columns[source + (key === 'shift-,' || key === '<' ? -1 : 1)]; if (source >= 0 && dest) this.boardMove(issue, columns[source].key, dest.key, cx); return true; }
     if (key === 'enter' && issue) { this.state.focus = 'detail'; cx.notify(); return true; }
@@ -587,7 +623,7 @@ export default class Kata extends View {
   }
   key(event, cx) {
     const key = event.keystroke, s = this.state;
-    const issue = s.foreign ? s.detail?.issue : s.issues.find(i => i.uid === s.selected);
+    const issue = this.boardVisible() && s.focus === 'list' ? this.boardCursor().issue : s.foreign ? s.detail?.issue : s.issues.find(i => i.uid === s.selected);
     if (this.searching) {
       if (key === 'enter') { s.text = this.search.value().trim(); this.searching = false; this.handle.focus(); this.invalidate(cx); cx.stop_propagation(); }
       else if (key === 'escape') { this.searching = false; this.handle.focus(); cx.notify(); cx.stop_propagation(); }
@@ -631,6 +667,7 @@ export default class Kata extends View {
     } else if (row && (key === 'right' || key === 'l') && s.folded.has(row.issue.uid)) this.toggle(row.issue, cx);
   }
   render(cx) {
+    if (this.workerProps) return this.renderWorker(cx);
     if (this.picker) return div().track_focus(this.handle).on_key_down((event, cx) => agentPickerKey(event, this.picker, this.pickerHandlers, cx)).child(renderAgentPicker(this.picker, theme(), this.pickerHandlers));
     if (this.card) {
       if (this.noticeSignature && JSON.stringify(this.card.values()) !== this.noticeSignature) {
@@ -639,6 +676,13 @@ export default class Kata extends View {
       }
       const status = this.cardStatus;
       return this.card.render(status, theme(), {save: cx => this.saveCard(cx), delete: cx => { try { setShared(VIEWS_KEY, deleteView(shared(VIEWS_KEY), this.card.previous.name)); closeOverlay(this.cardProps.overlay); } catch (error) { this.cardStatus.error = error.message || String(error); cx.notify(); } }, cancel: () => { if (!this.cardStatus.busy) closeOverlay(this.cardProps.overlay); }});
+    }
+    if (this.layoutBoard && !this.explicitLocation && !checking()) {
+      const next = {...resolveFolder({}, focused(), panes(), spaces()), kata_home:this.context.kata_home};
+      if (JSON.stringify(next) !== JSON.stringify(this.context) && !this.boardContextPending) {
+        this.boardContextPending = true;
+        cx.timer.after(0, cx => { this.boardContextPending = false; if (this.syncBoardContext(cx)) this.reloadList(cx, true); });
+      }
     }
     const changed = shared('kata-herdr.changed');
     if (!checking() && changed !== this.changed) {
@@ -660,8 +704,8 @@ export default class Kata extends View {
     let body = h_flex().h_full().flex_1().min_h(0).min_w(0);
     if (this.boardVisible() && (s.focus === 'list' || s.wide)) {
       const columns = this.boardColumns();
-      if (!columns.some(c => c.key === this.board.lane)) this.board.lane = NO_LANE;
-      body = body.child(renderBoard({...this.board, notice: this.board.configNotice || this.board.notice, filtered: contextChips(s).length > 0, width: s.size.width, columns, selected: s.selected}, t, this.boardIntents()));
+      const config = lanesFor(s.projectRow);
+      body = body.child(renderBoard({...this.board, lane: this.boardCursor().lane, notice: config.error ? `Lane configuration: ${config.error}` : this.board.notice, filtered: contextChips(s).length > 0, width: s.size.width, columns, selected: s.selected}, t, this.boardIntents()));
       if (s.wide && s.focus === 'detail') body = body.child(renderDetail(s, t, h));
     } else if ((!s.lastOk && (s.loading || s.error) || s.lastOk && !s.issues.length) && !s.foreign) body = body.child(renderEmpty(s, t, h));
     else {
