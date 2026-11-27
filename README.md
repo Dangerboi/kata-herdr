@@ -25,6 +25,10 @@ Project, even when it has no Issues yet. A folder with no Kata Project shows All
 Open instead, so a view saved there starts with All Open as its Base; the card
 lists every Project if you want one of them.
 
+Search (/ or the Filter card) matches its text as one piece, ignoring case,
+anywhere in an Issue's title, body or ID (`ab12` or `project#ab12`). `bug fix`
+finds "bug fix" but not "fix the bug". Comments are not searched.
+
 The pane also writes. You can create, edit, claim, close and reopen Issues,
 and comment on them. Create, edit, close and comment open a card over the
 window, filled from the Issue as the list shows it and ready to type in. While
@@ -126,7 +130,7 @@ herdr-app check ~/.config/herdr-app/mods/kata-herdr
 | List | Esc, or ☰ Menu in the top bar | Open the Menu: this folder, Inbox, Today, Upcoming, Deadlines, All Open, Logbook, Views and Projects |
 | Menu | Type, then ↑ ↓ and Enter | Narrow the rows, then open one; Esc clears the text, goes back a level, then closes |
 | Menu, Views | F2 | Edit or delete the highlighted saved view |
-| List | / | Search title, body and ID; Enter applies, Esc cancels |
+| List | / | Search title, body and ID (not comments); Enter applies, Esc cancels |
 | List | Shift+S | Cycle the Status filter through what this Collection can show |
 | List | Shift+F | Open the Filter card (status, owner, labels, search) |
 | List | Shift+C | Clear every filter and the search |
