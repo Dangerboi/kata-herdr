@@ -4,9 +4,14 @@ import { div } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
 import { renderPage, stamp, plain, tone } from './frame.js';
 
+/** Kata's bridge rule: failing when the last error is newer than the last success, or there is no success. */
+export function syncFailing(row) {
+  const error = Date.parse(row.last_error_at), success = Date.parse(row.last_successful_sync_at);
+  return Number.isFinite(error) && !(success >= error);
+}
 /** 'error' | 'disabled' | 'pending' | 'synced' | 'never synced'. */
 export function syncState(row) {
-  if (row.has_sync_error) return 'error';
+  if (syncFailing(row)) return 'error';
   if (row.enabled === false) return 'disabled';
   if (Number(row.pending_push_count) > 0) return 'pending';
   return row.last_successful_sync_at ? 'synced' : 'never synced';

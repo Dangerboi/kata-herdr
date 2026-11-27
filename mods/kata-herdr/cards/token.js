@@ -1,14 +1,12 @@
 // New Issue token: an Issue-scoped API token that Kata writes straight to a file.
 // The secret never passes through this card: there is no value field, and values() returns only
 // {actor, name?, issue, expiresIn, tokenFile} for the runtime to hand to `kata tokens create`.
-// The card checks only that the path is absolute and names a file. Kata refuses a token file that
-// already exists, and the runtime words that refusal. Prefilled with props.issue when the
+// The card checks only that the lifetime is present and that the path is absolute and names a file.
+// Kata validates the lifetime and refuses a token file that already exists; the runtime words both refusals. Prefilled with props.issue when the
 // Credentials Page was opened from a selected Issue.
 import { Form, field } from './form.js';
 import { refValue } from './copy.js';
 
-// Go's time.ParseDuration units Kata accepts for --expires-in, whole seconds only (no ms/us/ns).
-const DURATION = /^(\d+(\.\d+)?(h|m|s))+$/;
 const issueRef = issue => issue?.qualified_id || (issue?.short_id ? `#${issue.short_id}` : '');
 
 export class TokenCard extends Form {
@@ -38,7 +36,7 @@ export class TokenCard extends Form {
     const {actor, issue, expiresIn, tokenFile} = this.values();
     if (!actor) return 'Name the actor the token acts as.';
     if (!issue) return 'Give the Issue the token is limited to.';
-    if (!DURATION.test(expiresIn) || !/[1-9]/.test(expiresIn)) return 'Give a lifetime such as 24h, 90m or 1h30m.';
+    if (!expiresIn) return 'Give a lifetime such as 24h, 90m or 1h30m.';
     if (!tokenFile) return 'Give a path for Kata to write the token to.';
     if (!tokenFile.startsWith('/')) return 'The token path must be absolute, starting with /.';
     if (tokenFile.endsWith('/')) return 'The token path must name a file, not a folder.';
