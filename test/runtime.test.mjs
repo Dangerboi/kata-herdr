@@ -24,6 +24,22 @@ test('edit conflict keeps draft and acknowledges only touched fields', async () 
   await t.save(); assert.deepEqual(t.calls.at(-1),['edit','--body=draft','--owner=mine','--json','--','p#id']);
   assert.deepEqual(t.closed,['o']);
 });
+test('uncertain edit retry detects an intervening change and retains the draft', async () => {
+  let body='old', edits=0;
+  const card={kind:'edit',issue:{short_id:'id'},shown:{body:'old'},invalid:()=>null,values:()=>({ref:'p#id',body:'my draft'})};
+  const t=setup(card,async args=>{
+    if (args[0]==='show') return ok({body});
+    edits++; body='my draft';
+    if (edits===1) throw Error('lost response');
+    return ok({body});
+  });
+  await t.save(); assert.equal(body,'my draft');
+  body='someone else';
+  await t.save();
+  assert.equal(body,'someone else'); assert.equal(edits,1);
+  assert.match(t.pane.cardStatus.notice,/body/); assert.deepEqual(t.closed,[]);
+  await t.save(); assert.equal(body,'my draft'); assert.equal(edits,2); assert.deepEqual(t.closed,['o']);
+});
 test('close guards content and replays uncertain request without another read', async () => {
   let attempts=0;
   const card={kind:'close', issue:{short_id:'id'}, shown:{revision:1,content_revision:1}, guard:()=>['revision','content_revision'],invalid:()=>null,values:()=>({ref:'foreign#id',reason:'wontfix',message:'draft'})};

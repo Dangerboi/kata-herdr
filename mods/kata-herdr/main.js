@@ -96,20 +96,20 @@ export default class Kata extends View {
     cx.spawn(async cx => {
       let request = replay;
       try {
-        if (!request) {
-          if (card.kind === 'edit' || card.kind === 'close') {
-            const latest = (await run(exec, showArgs(data.ref), this.context)).issue;
-            const keys = card.kind === 'edit' ? ['title', 'body', 'owner', 'priority'].filter(key => Object.hasOwn(data, key)) : card.guard();
-            const changed = changedFields(card.shown, latest, keys);
-            if (changed.length) {
-              for (const key of changed) card.shown[key] = latest[key];
-              status.notice = conflictNotice(card.kind, changed, card.issue);
-              status.remedy = remedyLabel(card.kind, card.issue);
-              this.noticeSignature = signature;
-              return;
-            }
-            if (card.kind === 'close') data.revision = latest.revision;
+        if (card.kind === 'edit' || (card.kind === 'close' && !request)) {
+          const latest = (await run(exec, showArgs(data.ref), this.context)).issue;
+          const keys = card.kind === 'edit' ? ['title', 'body', 'owner', 'priority'].filter(key => Object.hasOwn(data, key)) : card.guard();
+          const changed = changedFields(card.shown, latest, keys);
+          if (changed.length) {
+            for (const key of changed) card.shown[key] = latest[key];
+            status.notice = conflictNotice(card.kind, changed, card.issue);
+            status.remedy = remedyLabel(card.kind, card.issue);
+            this.noticeSignature = signature;
+            return;
           }
+          if (card.kind === 'close') data.revision = latest.revision;
+        }
+        if (!request) {
           const key = `herdr-${Date.now()}-${Math.random().toString(36).slice(2)}`;
           const args = actionArgs(card.kind, {...data, idempotencyKey: key, forceNew: duplicate});
           request = {signature, args, context: {...this.context}, issue: this.cardProps.issue, reply: Boolean(data.reply)};
