@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {register} from 'node:module';
 register('./host-loader.mjs', import.meta.url);
 const {default: Kata} = await import('../mods/kata-herdr/main.js');
+const {message, renderConnectionWarning} = await import('../mods/kata-herdr/view/chrome.js');
 const issues = [{uid:'p',qualified_id:'p#p'}, {uid:'c',qualified_id:'p#c',parent:{qualified_id:'p#p'}}];
 const cx = {notify(){}};
 test('folding over selection and explicit navigation preserve visible selection', () => {
@@ -33,10 +34,42 @@ test('recovery is tied to this pane even when the space was initialized', () => 
   pane.recoverContext(cx); assert.equal(pane.context.folder,'/space');
   globalThis.__focus = {pane:'mine',tab:'mine-tab'};
   pane.recoverContext(cx); assert.equal(pane.context.folder,'/right'); assert.equal(reloads,1);
+  assert.deepEqual(pane.page, {limit:0});
   assert.deepEqual(pane.state.issues, []); assert.equal(pane.state.detail, null); assert.equal(pane.state.lastOk, null);
   globalThis.__focus = {pane:'other',tab:'other-tab'}; pane.recoverContext(cx, true);
   assert.equal(pane.context.folder,'/right');
   delete globalThis.__focus; delete globalThis.__panes;
+});
+
+test('tick redraws on minute changes and always refreshes', () => {
+  const pane = new Kata(); let notices = 0, reads = 0;
+  pane.minute = Math.floor(Date.now() / 60000) - 2;
+  pane.reloadList = () => reads++;
+  const context = {notify(){ notices++; }};
+  pane.tick(context); pane.tick(context);
+  assert.equal(notices, 1); assert.equal(reads, 2);
+});
+
+test('keyboard folding uses the local toggle', () => {
+  const pane = new Kata(); pane.state = {issues, rows:[], selected:'p', folded:new Set(), focus:'list', listScroll:{scroll_to_item(){}}};
+  pane.rebuild(); pane.key({keystroke:'left'}, cx);
+  assert.deepEqual([...pane.state.folded], ['p']);
+  pane.key({keystroke:'right'}, cx); assert.equal(pane.state.folded.size, 0);
+});
+
+test('handlers omit toggle and oversized list gets specific messages', () => {
+  const pane = new Kata(); pane.init({}, {focus_handle:()=>({}), notify(){}});
+  assert.equal(Object.hasOwn(pane.handlers, 'toggle'), false);
+  const error = {kind:'other', limit:true, message:'single issue exceeds limit\nextra'};
+  assert.deepEqual(message({error, lastOk:null}), {title:'Issue list too large', detail:'single issue exceeds limit', retry:true});
+  const children = [];
+  globalThis.__element = () => new Proxy({}, {get: (_, key) => (...args) => {
+    if (key === 'child' && typeof args[0] === 'string') children.push(args[0]);
+    return globalThis.__element();
+  }});
+  renderConnectionWarning({error, lastOk:Date.now(), loading:false}, {blocked:'', border:''}, {});
+  delete globalThis.__element;
+  assert.match(children[0], /^Cannot read the full Issue list\. Showing Issues as of /);
 });
 
 test('manual refresh queues a new read and drops old context results', async () => {

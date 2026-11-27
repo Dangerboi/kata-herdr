@@ -11,7 +11,8 @@ test('runner adds JSON before separator and preserves location', async () => {
 });
 test('bulk pages follow cursors and retain custom query', async () => {
   const calls = []; const exec = async (_, args) => { calls.push(args); return {code:0,stdout:JSON.stringify({kata_api_version:1,issues:[{uid:calls.length}],complete:calls.length===2,next_cursor:'next'})}; };
-  assert.equal((await listAll(exec, {}, ['list','--all'])).length, 2);
+  const page = {limit:0};
+  assert.equal((await listAll(exec, {}, ['list','--all'], page)).length, 2);
   assert.deepEqual(calls[0], ['list','--all','--sort','created','--limit','0','--json']);
   assert.ok(calls[1].includes('next'));
   await assert.rejects(listAll(async () => ({code:0,stdout:'{"kata_api_version":1,"issues":[],"complete":false}'}), {}), {message:'Incomplete kata list: cursor pagination unavailable'});
@@ -23,10 +24,30 @@ test('only cap-sized undecodable pages retry and retain reduced size', async () 
     if (limit === 0 || limit > 16) return {code:0, stdout:'é'.repeat(4194303) + '\ufffd'};
     return {code:0,stdout:JSON.stringify({kata_api_version:1,issues:[{uid:calls.length}],complete:calls.length === 5,next_cursor:'next'})};
   };
-  assert.equal((await listAll(exec, {}, ['list','--all'])).length, 2);
+  const page = {limit:0};
+  assert.equal((await listAll(exec, {}, ['list','--all'], page)).length, 2);
   assert.deepEqual(calls, [0,64,32,16,16]);
+  assert.equal(page.limit, 16);
   await assert.rejects(listAll(async () => ({code:0,stdout:'broken'}), {}), {message:'Invalid kata JSON output'});
-  await assert.rejects(listAll(async () => ({code:0,stdout:'x'.repeat(8388608)}), {}), {message:'Kata list output exceeds the 8 MiB transport limit for a single issue'});
+  const attempts = [], oversized = async (_, args) => { attempts.push(Number(args[args.indexOf('--limit') + 1])); return {code:0,stdout:'x'.repeat(8388608)}; };
+  const single = {limit:0};
+  for (let i = 0; i < 2; i++) await assert.rejects(listAll(oversized, {}, undefined, single), {message:'Kata list output exceeds the 8 MiB transport limit for a single issue', limit:true});
+  assert.deepEqual(attempts, [0,64,32,16,8,4,2,1,1]);
+});
+test('learned page size persists across calls while fresh callers start unlimited', async () => {
+  const calls = [], clipped = 'x'.repeat(8388608);
+  const exec = async (_, args) => {
+    const limit = Number(args[args.indexOf('--limit') + 1]);
+    const cursor = args[args.indexOf('--cursor') + 1];
+    calls.push({limit, args});
+    if (limit === 0) return {code:0, stdout:clipped};
+    return {code:0, stdout:JSON.stringify({kata_api_version:1, issues:[{uid:cursor === 'opaque / +=' ? 'b' : 'a'}], complete:cursor === 'opaque / +=', next_cursor:'opaque / +='})};
+  };
+  const page = {limit:0}, query = ['list','--status','open'];
+  for (const state of [page, page, {limit:0}]) assert.deepEqual((await listAll(exec, {}, query, state)).map(i => i.uid), ['a','b']);
+  assert.deepEqual(calls.map(c => c.limit), [0,64,64,64,64,0,64,64]);
+  assert.ok(calls.every(c => c.args.slice(0,3).join(' ') === 'list --status open'));
+  assert.ok(calls.some(c => c.args.includes('opaque / +=')));
 });
 test('structured and launch errors preserve causes', () => {
   for (const [code,kind] of [['project_not_initialized','unbound'],['daemon_unavailable','unreachable'],['issue_not_found','other']]) assert.throws(() => parse({code:1,stderr:JSON.stringify({error:{code,message:'/not found/repo'}})}), {kind,code});

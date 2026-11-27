@@ -17,6 +17,8 @@ export default class Kata extends View {
     this.recoverable = canRecover(props, initialFocus, initialPanes);
     this.ownPane = null;
     this.context = {...location, kata_home: props.kata_home};
+    this.page = {limit: 0};
+    this.minute = Math.floor(Date.now() / 60000);
     this.state = {size: {width: 0, height: 0}, wide: false, project: '', issues: [], rows: [], selected: null,
       folded: new Set(), detail: null, detailError: null, tab: 'comments', focus: 'list',
       loading: false, error: null, lastOk: null};
@@ -25,7 +27,6 @@ export default class Kata extends View {
     this.handlers = {
       select: (issue, cx) => { this.handle.focus(); this.select(issue, cx); },
       open: (issue, cx) => { this.handle.focus(); this.select(issue, cx); this.state.focus = 'detail'; cx.notify(); },
-      toggle: (issue, cx) => this.toggle(issue, cx),
       follow: (ref, cx) => this.follow(ref, cx),
       refresh: cx => this.refresh(cx),
       showTab: (tab, cx) => { this.state.tab = tab; cx.notify(); },
@@ -33,7 +34,7 @@ export default class Kata extends View {
     };
     if (checking()) return;
     this.reloadList(cx);
-    cx.timer.every(5000, cx => this.reloadList(cx));
+    cx.timer.every(5000, cx => this.tick(cx));
     cx.spawn(async cx => { for (;;) { const command = await nextCommand(); if (command === 'focus') { this.handle.focus(); this.recoverContext(cx, true); } } });
   }
   recoverContext(cx, addressed = false) {
@@ -44,6 +45,7 @@ export default class Kata extends View {
     const location = recoveredFolder(this.props, focus, panes(), spaces());
     if (!location || location.folder === this.context.folder && location.machine === this.context.machine) return;
     this.context = {...this.context, ...location};
+    this.page = {limit: 0};
     this.recoverable = false;
     Object.assign(this.state, {project: '', issues: [], rows: [], selected: null, folded: new Set(), detail: null, detailError: null, error: null, lastOk: null});
     cx.notify();
@@ -51,6 +53,11 @@ export default class Kata extends View {
     return true;
   }
   refresh(cx) { if (!this.recoverContext(cx)) this.reloadList(cx, true); }
+  tick(cx) {
+    const minute = Math.floor(Date.now() / 60000);
+    if (minute !== this.minute) { this.minute = minute; cx.notify(); }
+    this.reloadList(cx);
+  }
   rebuild() {
     const result = visibleRows(this.state.issues, this.state.folded, this.state.selected);
     this.state.rows = result.rows; return result.selected;
@@ -85,7 +92,7 @@ export default class Kata extends View {
     cx.spawn(async cx => {
       let changed = false;
       try {
-        const issues = await listAll(exec, context);
+        const issues = await listAll(exec, context, undefined, this.page);
         if (context !== this.context) return;
         if (JSON.stringify(issues) !== JSON.stringify(this.state.issues)) { this.state.issues = issues; changed = true; }
         const selected = this.rebuild();

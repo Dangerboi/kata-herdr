@@ -49,23 +49,23 @@ export function classify(error, launch = false) {
   if (error?.code === 'daemon_unavailable') return 'unreachable';
   return 'other';
 }
-export async function listAll(exec, ctx, query = defaultQuery) {
+export async function listAll(exec, ctx, query = defaultQuery, page = {limit: 0}) {
   const issues = [];
-  let cursor, limit = 0;
+  let cursor, limit = page.limit;
   for (;;) {
-    let page;
-    try { page = await run(exec, listArgs(cursor, limit, query), ctx); }
+    let result;
+    try { result = await run(exec, listArgs(cursor, limit, query), ctx); }
     catch (error) {
       if (!error?.capped) throw error;
-      if (limit === 1) throw {kind: 'other', message: 'Kata list output exceeds the 8 MiB transport limit for a single issue'};
-      limit = limit === 0 ? 64 : Math.max(1, Math.floor(limit / 2));
+      if (limit === 1) throw {kind: 'other', message: 'Kata list output exceeds the 8 MiB transport limit for a single issue', limit: true};
+      page.limit = limit = limit === 0 ? 64 : Math.max(1, Math.floor(limit / 2));
       continue;
     }
-    if (!Array.isArray(page.issues)) throw {kind: 'other', message: 'Invalid kata list response'};
-    if (typeof page.complete !== 'boolean') throw {kind: 'other', message: 'Cannot verify kata list completeness'};
-    issues.push(...page.issues);
-    if (page.complete) return issues;
-    if (!page.next_cursor) throw {kind: 'other', message: 'Incomplete kata list: cursor pagination unavailable'};
-    cursor = page.next_cursor;
+    if (!Array.isArray(result.issues)) throw {kind: 'other', message: 'Invalid kata list response'};
+    if (typeof result.complete !== 'boolean') throw {kind: 'other', message: 'Cannot verify kata list completeness'};
+    issues.push(...result.issues);
+    if (result.complete) return issues;
+    if (!result.next_cursor) throw {kind: 'other', message: 'Incomplete kata list: cursor pagination unavailable'};
+    cursor = result.next_cursor;
   }
 }
