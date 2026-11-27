@@ -274,7 +274,13 @@ export default class Kata extends View {
       return this.card.render(status, theme(), {save: cx => this.saveCard(cx), cancel: () => { if (!this.cardStatus.busy) closeOverlay(this.cardProps.overlay); }});
     }
     const changed = shared('kata-herdr.changed');
-    if (!checking() && changed !== this.changed) { this.changed = changed; cx.spawn(async cx => this.reloadList(cx, true)); }
+    if (!checking() && changed !== this.changed) {
+      this.changed = changed;
+      if (!this.sharedRefreshPending) {
+        this.sharedRefreshPending = true;
+        cx.timer.after(0, cx => { this.sharedRefreshPending = false; this.reloadList(cx, true); });
+      }
+    }
     const s = this.state, t = theme(), h = this.handlers;
     let body = h_flex().flex_1().min_h(0).min_w(0);
     if (!s.lastOk && (s.loading || s.error) || s.lastOk && !s.issues.length) body = body.child(renderEmpty(s, t, h));

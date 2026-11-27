@@ -7,6 +7,23 @@ const {message, renderConnectionWarning} = await import('../mods/kata-herdr/view
 const {renderList, titleRoom} = await import('../mods/kata-herdr/view/list.js');
 const issues = [{uid:'p',qualified_id:'p#p'}, {uid:'c',qualified_id:'p#c',parent:{qualified_id:'p#p'}}];
 const cx = {notify(){}};
+test('shared changes coalesce and refresh after render', () => {
+  const pane = new Kata(); pane.changed = null;
+  pane.state = {lastOk:1, issues:[], loading:false, error:null, focus:'list', size:{}, rows:[]};
+  pane.handlers = {}; pane.handle = {};
+  let rendering = true, reloads = 0; const timers = [];
+  const context = {notify(){ assert.equal(rendering, false); }, spawn(fn){ fn(this); }, timer:{after(_ms, fn){ timers.push(fn); }}};
+  pane.reloadList = cx => { cx.notify(); reloads++; };
+  globalThis.__checking = false; globalThis.__shared = 'one';
+  try {
+    pane.render(context); globalThis.__shared = 'two'; pane.render(context);
+    assert.equal(timers.length, 1); assert.equal(reloads, 0);
+    rendering = false; timers.shift()(context); assert.equal(reloads, 1);
+    rendering = true; pane.render(context); assert.equal(timers.length, 0);
+    globalThis.__shared = 'three'; pane.render(context); assert.equal(timers.length, 1);
+    rendering = false; timers.shift()(context); assert.equal(reloads, 2);
+  } finally { delete globalThis.__checking; delete globalThis.__shared; }
+});
 test('folding over selection and explicit navigation preserve visible selection', () => {
   const pane = new Kata(); pane.state = {issues, rows:[], selected:'c', folded:new Set(), focus:'list', tab:'links', detail:{}, listScroll:{scroll_to_item(){}}};
   pane.reloadDetail = () => {}; pane.rebuild(); pane.toggle(issues[0],cx);
