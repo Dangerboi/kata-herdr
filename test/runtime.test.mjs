@@ -963,6 +963,37 @@ test('unfocused credentials polling sees external revocation and preserves rows 
   globalThis.herdrFixture={exec:async()=>fail ? {code:1,stderr:'unavailable'} : {code:0,stdout:JSON.stringify({kata_api_version:1,tokens:[{id:1,actor:'worker',revoked_at:revoked?'2026-01-01T00:00:00Z':null}]})}};
   const pane=new Kata(); pane.context={folder:'/fixture'}; pane.handle={is_focused:()=>false}; pane.operatorPage='credentials'; pane.layoutBoard=false; pane.state={collection:{view:'none'}}; pane.lastAggregateRead=Date.now(); pane.minute=Math.floor(Date.now()/60000); pane.reloadList=()=>{};
   const tasks=[]; const cx={notify(){},spawn(fn){tasks.push(fn(cx));}}; pane.operator=pane.makeOperator(cx); await pane.operator.open('credentials');
-  revoked=true; pane.tick(cx); await Promise.all(tasks.splice(0)); assert.ok(pane.operator.input().rows[0].revoked_at);
+  revoked=true; pane.tick(cx); await Promise.all(tasks.splice(0)); assert.equal(pane.operator.input().rows[0].revoked_at,null); pane.lastCredentialRead=0; pane.tick(cx); await Promise.all(tasks.splice(0)); assert.ok(pane.operator.input().rows[0].revoked_at);
   fail=true; pane.lastCredentialRead=0; pane.tick(cx); await Promise.all(tasks.splice(0)); assert.equal(pane.operator.input().status,'error'); assert.ok(pane.operator.input().rows[0].revoked_at);
+});
+
+test('successful daemon switch reuses staged catalog and scoped list in committed pane', async () => {
+  const calls=[]; const project={uid:'p',id:1,name:'fixture',active:true}; const issue={uid:'i',project_uid:'p',project_id:1,project_name:'fixture',status:'open'};
+  globalThis.herdrFixture={exec:async (_cmd,args)=>{ calls.push(args); const data=args.includes('projects') ? {projects:[project]} : {issues:[issue],complete:true}; return {code:0,stdout:JSON.stringify({kata_api_version:1,...data})}; }};
+  const pane=new Kata(); pane.context={folder:'/fixture',daemon:'old'}; pane.generation=0; pane.detailVersion=0; pane.layoutBoard=false; pane.board={enabled:false,empty:null};
+  pane.state={collection:{view:'folder'},filters:{status:'',owner:'',labels:[]},text:'',issues:[],groups:[],rows:[],selected:null,folded:new Set(),lastOk:null,listScroll:{scroll_to_item(){}}}; pane.reloadDetail=()=>{}; pane.select=()=>{};
+  pane.operator={stageSwitch:async (_name,read)=>{const context={folder:'/fixture',daemon:'new'}; return {ok:true,context,initial:await read(context)};},setContext(){},refresh(){}};
+  const tasks=[]; const cx={notify(){},spawn(fn){tasks.push(fn(cx));}};
+  pane.pageAction('switch',{name:'new'},cx); for(let i=0;i<tasks.length;i++) await tasks[i];
+  assert.equal(pane.context.daemon,'new'); assert.equal(pane.state.issues[0].uid,'i');
+  assert.equal(calls.filter(a=>a.includes('projects')).length,1); assert.equal(calls.filter(a=>a.includes('list')&&!a.includes('projects')).length,1);
+});
+
+test('staged switch seed survives an old list read and is discarded on another context reset', async () => {
+  const pane=new Kata(); const project={uid:'p',id:1,name:'fixture',active:true}; const issue={uid:'i',project_uid:'p',project_id:1,project_name:'fixture',status:'open'}; let releaseOld; const calls=[];
+  globalThis.herdrFixture={exec:async (_cmd,args)=>{calls.push(args); if(args.includes('--daemon=old') && args.includes('projects')) return new Promise(r=>releaseOld=r); const data=args.includes('projects') ? {projects:[project]} : {issues:[issue],complete:true}; return {code:0,stdout:JSON.stringify({kata_api_version:1,...data})};}};
+  pane.context={folder:'/fixture',daemon:'old'}; pane.generation=0; pane.detailVersion=0; pane.layoutBoard=false; pane.board={enabled:false,empty:null};
+  pane.state={collection:{view:'folder'},filters:{status:'',owner:'',labels:[]},text:'',issues:[],groups:[],rows:[],selected:null,folded:new Set(),lastOk:null,listScroll:{scroll_to_item(){}}}; pane.reloadDetail=()=>{}; pane.select=()=>{};
+  pane.operator={stageSwitch:async (_name,read)=>{const context={folder:'/fixture',daemon:'new'}; return {ok:true,context,initial:await read(context)};},setContext(){},refresh(){}};
+  const tasks=[]; const cx={notify(){},spawn(fn){tasks.push(fn(cx));}}; pane.reloadList(cx); pane.pageAction('switch',{name:'new'},cx); await tasks[1];
+  releaseOld({code:0,stdout:JSON.stringify({kata_api_version:1,projects:[project]})}); for(let i=0;i<tasks.length;i++) await tasks[i];
+  assert.equal(pane.state.issues[0].uid,'i'); assert.equal(calls.filter(a=>a.includes('--daemon=new') && a.includes('list')&&!a.includes('projects')).length,1);
+  pane.switchSeed={generation:pane.generation,rowsByQuery:{}}; pane.resetContext({folder:'/other'}); assert.equal(pane.switchSeed,null);
+});
+
+test('remapped filter keys and operator page keys route separately', () => {
+  const pane=new Kata(); let cleared=0, filter=0, page=''; pane.state={focus:'list',issues:[],selected:null,menu:{open:false}}; pane.handlers={clearFilters:()=>cleared++}; pane.openCollectionCard=()=>filter++; pane.openPage=name=>page=name;
+  const cx={notify(){}}; const key=keystroke=>pane.key({keystroke,is_held:false},cx);
+  key('shift-x'); key('shift-g'); assert.equal(cleared,1); assert.equal(filter,1);
+  key('shift-c'); assert.equal(page,'credentials'); key('shift-f'); assert.equal(page,'federation'); assert.equal(cleared,1); assert.equal(filter,1);
 });

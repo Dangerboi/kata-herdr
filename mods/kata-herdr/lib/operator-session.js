@@ -46,7 +46,7 @@ const missing = label => ({label, status: 'not created', summary: 'not created',
  * discarded when the page/context changes or a newer refresh starts.
  */
 export function createOperatorSession(deps, initialContext = {}) {
-  const {exec, run, readTextFile, readViews, now = Date.now, onChange = () => {}, onMutation = () => {}} = deps;
+  const {exec, run, readTextFile, readViews, now = Date.now, onChange = () => {}, onMutation = () => {}, onCredentialRead = () => {}} = deps;
   let context = {...initialContext}, page = null, state = null, epoch = 0, request = 0, switchRequest = 0;
   const emit = () => onChange();
   const valid = (e, r) => e === epoch && r === request && page !== null;
@@ -67,7 +67,7 @@ export function createOperatorSession(deps, initialContext = {}) {
     state = {...state, refreshing: true, status: state.asOf === null ? 'loading' : 'ready', error: null}; emit();
     try {
       let rows, extra = {};
-      if (selected === 'credentials') rows = await listTokens(runner, ctx);
+      if (selected === 'credentials') { onCredentialRead(); rows = await listTokens(runner, ctx); }
       else if (selected === 'federation') rows = await readFederation(runner, ctx);
       else if (selected === 'daemons') {
         const [catalog, status] = await Promise.all([readCatalog(ctx), readDaemonStatus(runner, ctx).catch(() => null)]);
@@ -128,9 +128,9 @@ export function createOperatorSession(deps, initialContext = {}) {
         // non-ready targets, including remote endpoints, must remain untouched.
         const startable = selected?.state === 'stopped_local_profile' && selected.kind === 'local_profile' && selected.source === 'daemon_flag' && selected.profile === name && state.rows.some(row => row.name === name && row.local);
         if (!matches || selected?.state !== 'ready' && !startable) { state = {...state, notice: {tone: 'error', text: 'The selected daemon is not ready.'}}; emit(); return {ok: false}; }
-        await readInitial(next);
+        const initial = await readInitial(next);
         if (!current()) return {ok: false, stale: true};
-        return {ok: true, context: next};
+        return {ok: true, context: next, initial};
       } catch (error) { if (!current()) return {ok: false, stale: true}; state = {...state, notice: {tone: 'error', text: safeError(error).message}}; emit(); return {ok: false}; }
     },
   };

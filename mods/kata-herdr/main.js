@@ -146,7 +146,7 @@ export default class Kata extends View {
   makeOperator(cx) {
     return createOperatorSession({exec, run, readTextFile,
       readViews: async () => { const value = shared(VIEWS_KEY); if (value == null) return null; const views = readViews(value).views; if (views.length !== value.views.length) throw new Error('Invalid saved view records'); return views; },
-      onChange: () => cx.notify(), onMutation: () => setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`)}, this.context);
+      onChange: () => cx.notify(), onCredentialRead: () => { this.lastCredentialRead = Date.now(); }, onMutation: () => setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`)}, this.context);
   }
   openPage(name, cx) {
     if (this.operatorPage === name) return;
@@ -176,7 +176,7 @@ export default class Kata extends View {
       const base = this.context, generation = this.generation;
       const result = await this.operator.stageSwitch(row.name, context => this.readSwitchInitial(context));
       if (this.context !== base || this.generation !== generation || !result.ok) return;
-      this.resetContext(result.context); this.operator.refresh(); this.reloadList(cx, true); cx.notify();
+      this.resetContext(result.context); this.switchSeed = result.initial ? {...result.initial, generation: this.generation} : null; this.operator.refresh(); this.reloadList(cx, true); cx.notify();
     });
   }
   async readSwitchInitial(context) {
@@ -184,15 +184,17 @@ export default class Kata extends View {
     if (!Array.isArray(catalog.projects)) throw new Error('Invalid project list response');
     const projects = catalog.projects.filter(p => p.active !== false);
     const filters = {status:'', owner:'', labels:[]};
-    let folderRows;
-    const read = collection => readCollection({readAll: async query => { const rows = await listAll(exec, context, query); if (collection.view === 'folder') folderRows = rows; return rows; }, projects, collection, filters, text:'', today:localDay(new Date())});
+    let folderRows, diagnosis, unbound = false;
+    const rowsByQuery = {};
+    const read = collection => readCollection({readAll: async query => { const rows = await listAll(exec, context, query); rowsByQuery[JSON.stringify(query)] = rows; if (collection.view === 'folder') folderRows = rows; return rows; }, projects, collection, filters, text:'', today:localDay(new Date())});
     try {
       await read({view:'folder'});
-      if (!folderRows.length) await run(exec, ['daemon', 'diagnose'], context);
+      if (!folderRows.length) diagnosis = await run(exec, ['daemon', 'diagnose'], context);
     } catch (error) {
       if (error.kind !== 'unbound') throw error;
-      await read({view:'all-open'});
+      unbound = true; await read({view:'all-open'});
     }
+    return {catalog, rowsByQuery, diagnosis, unbound};
   }
   initAgentPicker(props, cx) {
     this.pickerProps = props;
@@ -553,7 +555,7 @@ export default class Kata extends View {
   }
   resetContext(next) {
     this.context = next; this.operator?.setContext(next); this.generation++; this.detailVersion++; this.navigationVersion = (this.navigationVersion || 0) + 1;
-    this.pages = {}; this.returnState = null;
+    this.pages = {}; this.returnState = null; this.switchSeed = null;
     Object.assign(this.state, {collection: null, activeView: null, views: [], viewsError: null, projects: [], folderProject: null, projectRow: null, filters: {status:'', owner:'', labels:[]}, text:'', issues: [], groups: [], rows: [], selected: null, folded: new Set(), detail: null, detailError: null, foreign: null, lastOk: null, error: null, project: ''});
     if (this.board) Object.assign(this.board, {empty: null, drag: null, notice: null});
   }
@@ -561,14 +563,16 @@ export default class Kata extends View {
     if (this.listBusy) { if (manual) this.listQueued = true; return; }
     this.listBusy = true; if (!this.state.lastOk || manual) { this.state.loading = true; cx.notify(); }
     const generation = this.generation, context = {...this.context};
+    const seed = this.switchSeed?.generation === generation ? this.switchSeed : null; this.switchSeed = null;
     const current = () => generation === this.generation && JSON.stringify(context) === JSON.stringify(this.context);
     cx.spawn(async cx => {
       let resolvedLinkVersion = null;
       try {
         const link = this.link;
+        const catalogRequest = seed ? Promise.resolve({value: seed.catalog}) : run(exec, ['projects', 'list'], context).then(value => ({value}), error => ({error}));
         const [catalogRead, linked] = link
-          ? await Promise.all([run(exec, ['projects', 'list'], context).then(value => ({value}), error => ({error})), run(exec, showArgs(link), context).then(value => ({value}), error => ({error}))])
-          : [{value: await run(exec, ['projects', 'list'], context)}, null];
+          ? await Promise.all([catalogRequest, run(exec, showArgs(link), context).then(value => ({value}), error => ({error}))])
+          : [await catalogRequest, null];
         if (!current()) return;
         let linkedSelected = false;
         if (link && this.link === link && linked?.value?.issue?.short_id && linked.value.issue.project_uid) {
@@ -594,13 +598,14 @@ export default class Kata extends View {
         this.pages ||= {};
         let folderRows;
         const read = (key, cached) => readCollection({readAll: async query => {
-          const rows = cached ?? await listAll(exec, context, query, this.pages[JSON.stringify(query)] ||= {limit: 0});
+          const rows = cached ?? seed?.rowsByQuery[JSON.stringify(query)] ?? await listAll(exec, context, query, this.pages[JSON.stringify(query)] ||= {limit: 0});
           if (key.view === 'folder') folderRows = rows;
           return rows;
         }, projects, collection: key, filters, text, actor, today: localDay(new Date())});
         let result;
         let folderProject = null;
         try {
+          if (seed?.unbound && collection.view === 'folder') throw {kind:'unbound'};
           result = await read(collection);
         }
         catch (error) {
@@ -612,7 +617,7 @@ export default class Kata extends View {
         if (collection.view === 'folder') {
           const uid = folderRows.length
             ? (folderRows.every(row => row.project_uid && row.project_uid === folderRows[0].project_uid) ? folderRows[0].project_uid : null)
-            : (await run(exec, ['daemon', 'diagnose'], context)).project_uid;
+            : (seed?.diagnosis ?? await run(exec, ['daemon', 'diagnose'], context)).project_uid;
           folderProject = activeProject(projects, uid);
           if (folderProject && this.layoutBoard && this.board.enabled) {
             collection = {view:'project', projectUid:folderProject.uid};

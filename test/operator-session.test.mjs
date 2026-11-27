@@ -121,3 +121,10 @@ test('explicit stopped local profile stages a read, but unavailable remote is re
   target={state:'stopped_local_profile',source:'daemon_flag',kind:'local_profile',profile:'other'};
   assert.equal((await session.stageSwitch('beta',async()=>{reads++;})).ok,false); assert.equal(reads,1);
 });
+
+test('every credentials read, including post-revoke reconciliation, updates its throttle', async () => {
+  let reads=0; const {session}=setup({onCredentialRead:()=>reads++, run:async (_e,args)=>args[1]==='revoke' ? {token:{id:1}} : {tokens:[{id:1}]}});
+  await session.open('credentials'); assert.equal(reads,1);
+  await session.refresh(); assert.equal(reads,2);
+  session.ask(session.input().rows[0]); await session.confirm(); assert.equal(reads,3);
+});
