@@ -33,7 +33,7 @@ export function parse(result) {
     try { error = JSON.parse(result.stderr).error; } catch { /* plain stderr */ }
     const message = error?.message || result.stderr || `kata exited ${result.code}`;
     const candidates = (Array.isArray(error?.data?.candidates) ? error.data.candidates : [])
-      .map(c => c?.qualified_id).filter(ref => typeof ref === 'string' && /^[A-Za-z0-9_.-]+#[A-Za-z0-9_-]+$/.test(ref));
+      .map(c => c?.qualified_id).filter(ref => typeof ref === 'string' && ref.trim() && !/[\x00-\x1f\x7f-\x9f]/.test(ref));
     throw {kind: classify(error || {exitCode: result.code}), code: error?.code, exitCode: result.code, message: message.split('\n')[0], candidates};
   }
   let value;

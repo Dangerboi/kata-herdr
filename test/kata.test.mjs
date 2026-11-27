@@ -10,8 +10,8 @@ test('runner adds JSON before separator and preserves location', async () => {
   assert.deepEqual(call, ['env',['KATA_HOME=/tmp/a b','kata','show','--json','--','-ref'],{cwd:'/fixture',on:'box'}]);
 });
 test('duplicate refusal exposes safe candidate refs', () => {
-  assert.throws(() => parse({code:5, stderr:JSON.stringify({error:{code:'duplicate_candidates', message:'Existing issue', hint:'pass --force-new', data:{candidates:[{qualified_id:'other#abcd'}, {qualified_id:'bad\nref'}]}}})}), error => {
-    assert.equal(error.message, 'Existing issue'); assert.deepEqual(error.candidates, ['other#abcd']); return true;
+  assert.throws(() => parse({code:5, stderr:JSON.stringify({error:{code:'duplicate_candidates', message:'Existing issue', hint:'pass --force-new', data:{candidates:[{qualified_id:'other#abcd'}, {qualified_id:'雪 team#abcd'}, {qualified_id:'a#team#abcd'}, {qualified_id:'bad\nref'}, {qualified_id:'bad\u0085#abcd'}, {qualified_id:''}, {qualified_id:42}]}}})}), error => {
+    assert.equal(error.message, 'Existing issue'); assert.deepEqual(error.candidates, ['other#abcd','雪 team#abcd','a#team#abcd']); return true;
   });
 });
 test('list uses the expected argv and rejects incomplete responses without a cursor', async () => {

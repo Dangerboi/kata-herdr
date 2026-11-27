@@ -11,6 +11,8 @@ import { actionArgs, changedFields } from './lib/actions.js';
 import { CARD_WIDTH, cardProps, openCard, successTitle, failureTitle } from './cards/index.js';
 import { conflictNotice, duplicateNotice, remedyLabel } from './cards/copy.js';
 
+const uncertain = error => error.code === 'daemon_unavailable' || error.exitCode == null && error.kind !== 'missing';
+
 export default class Kata extends View {
   init(initial, cx) {
     const props = {...(initial || {}), ...(herdrProps() || {})};
@@ -79,7 +81,7 @@ export default class Kata extends View {
     let result;
     try { result = await run(exec, args, context); }
     catch (error) {
-      if (error.exitCode == null) setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
+      if (error.exitCode == null || error.code === 'daemon_unavailable') setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
       throw error;
     }
     setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
@@ -108,12 +110,14 @@ export default class Kata extends View {
     }
     this.sentComment = null;
     const guard = card.kind === 'edit' || card.kind === 'close' ? card.guard() : null;
-    const replay = this.pendingRequest && (this.pendingRequest.signature === signature || card.kind === 'create' || card.kind === 'close') ? this.pendingRequest : null;
+    const replay = this.pendingRequest && (this.pendingRequest.signature === signature || card.kind === 'create' || card.kind === 'close' || card.kind === 'comment') ? this.pendingRequest : null;
     if (replay && replay.signature !== signature && this.retryConfirmation !== signature) {
       this.retryConfirmation = signature;
       status.notice = card.kind === 'create'
         ? 'The earlier Issue may already exist. Retry sends the earlier text; your changed draft stays here.'
-        : 'The Issue may already be closed. Retry sends the earlier close message; your changed draft stays here.';
+        : card.kind === 'close'
+          ? 'The Issue may already be closed. Retry sends the earlier close message; your changed draft stays here.'
+          : 'The earlier comment may already have been sent. Retry sends the earlier text; your changed draft stays here.';
       status.remedy = 'Retry previous request'; this.noticeSignature = signature;
       cx.notify(); return;
     }
@@ -162,7 +166,7 @@ export default class Kata extends View {
         }
       } catch (error) {
         status.error = error.message || String(error);
-        this.pendingRequest = request && error.exitCode == null && error.kind !== 'missing' ? request : null;
+        this.pendingRequest = request && uncertain(error) ? request : null;
         if (card.kind === 'create' && error.exitCode != null && error.code === 'duplicate_candidates') {
           this.duplicate = {signature};
           status.notice = duplicateNotice(error.candidates);

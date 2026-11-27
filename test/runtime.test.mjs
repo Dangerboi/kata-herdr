@@ -123,6 +123,33 @@ test('real comment card keeps a changed draft and asks before posting it again',
   type('another draft'); await t.save(); assert.equal(t.calls.length,1);
   await t.save(); assert.equal(t.calls.length,2); assert.ok(t.calls[1].includes('--body=another draft')); assert.deepEqual(t.closed,['o']);
 });
+test('lost daemon reply replays the exact comment and refreshes after an ambiguous mutation', async () => {
+  const issue={qualified_id:'p#id',short_id:'id'}, card=openCard(cardProps('comment',{issue}),cardCx);
+  const type=text=>card.texts.get('body').state.set_value(text), applied=new Set();
+  const t=setup(card,async args=>{
+    const key=args.find(arg=>arg.startsWith('--idempotency-key='));
+    applied.add(key);
+    return t.calls.length===1 ? refusal('daemon_unavailable','mutation result may be unknown') : ok(issue);
+  });
+  type('earlier'); await t.save();
+  assert.equal(t.changes.length,1); assert.equal(applied.size,1);
+  type('later'); await t.save();
+  assert.equal(t.calls.length,1); assert.match(t.pane.cardStatus.remedy,/retry previous/i);
+  assert.match(t.pane.cardStatus.notice,/earlier/i);
+  await t.save(); assert.deepEqual(t.calls[1],t.calls[0]); assert.equal(applied.size,1);
+  assert.equal(card.values().body,'later'); assert.match(t.pane.cardStatus.notice,/sent/i);
+  await t.save(); assert.equal(t.calls.length,2); assert.match(t.pane.cardStatus.remedy,/new comment/i);
+  await t.save(); assert.equal(t.calls.length,3); assert.ok(t.calls[2].includes('--body=later'));
+  assert.equal(applied.size,2); assert.equal(t.changes.length,3);
+});
+test('definitive comment refusal uses the changed draft and a new key', async () => {
+  const issue={qualified_id:'p#id',short_id:'id'}, card=openCard(cardProps('comment',{issue}),cardCx);
+  const type=text=>card.texts.get('body').state.set_value(text);
+  const t=setup(card,async()=>t.calls.length===1 ? refusal('validation_error','invalid') : ok(issue));
+  type('earlier'); await t.save(); assert.equal(t.changes.length,0);
+  type('later'); await t.save(); assert.ok(t.calls[1].includes('--body=later'));
+  assert.notEqual(t.calls[0].find(a=>a.startsWith('--idempotency-key=')),t.calls[1].find(a=>a.startsWith('--idempotency-key=')));
+});
 test('an unparseable successful write refreshes other panes', async () => {
   const card=openCard(cardProps('comment',{issue:{qualified_id:'p#id',short_id:'id'}}),cardCx);
   card.texts.get('body').state.set_value('draft');
