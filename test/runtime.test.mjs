@@ -572,7 +572,7 @@ test('move follows authoritative lane after success and partial failure; invalid
   globalThis.herdrFixture = {exec: async (_cmd,args) => {
     calls.push(args); if (args[0] === 'label') {
       if (args[1] === 'rm' && fail) return {code:1,stderr:'remove failed'};
-      labels = args[1] === 'add' ? [...labels,args[3]] : labels.filter(x => x !== args[3]);
+      labels = args[1] === 'add' ? [...labels,args.at(-1)] : labels.filter(x => x !== args.at(-1));
     }
     return {code:0,stdout:JSON.stringify({kata_api_version:1,issue:{uid:'a',project_uid:'p1',qualified_id:'p#a',status:'open',labels:[...labels]}})};
   }, setShared(){}};
@@ -602,7 +602,7 @@ test('pending move publishes after navigation without changing the new state', a
   let release; const gate = new Promise(r => { release = r; }); const shared = [];
   let labels = ['waiting'];
   globalThis.herdrFixture = {exec: async (_cmd,args) => {
-    if (args[0] === 'label') { if (args[1] === 'add') { await gate; labels.push(args[3]); } else labels = labels.filter(x => x !== args[3]); }
+    if (args[0] === 'label') { if (args[1] === 'add') { await gate; labels.push(args.at(-1)); } else labels = labels.filter(x => x !== args.at(-1)); }
     return {code:0,stdout:JSON.stringify({kata_api_version:1,issue:{uid:'a',project_uid:'p1',status:'open',labels:[...labels]}})};
   }, setShared:(...args) => shared.push(args)};
   const a = {uid:'a',project_uid:'p1',qualified_id:'p#a',status:'open',labels:['waiting']};
@@ -634,7 +634,7 @@ test('partial move with unreadable refresh reports unknown labels until recovery
     if (args[0] === 'show' && ++shows === 2 && fail) return {code:1,stderr:'read failed'};
     if (args[0] === 'label') {
       if (args[1] === 'rm' && fail) return {code:1,stderr:'remove failed'};
-      labels = args[1] === 'add' ? [...labels,args[3]] : labels.filter(x => x !== args[3]);
+      labels = args[1] === 'add' ? [...labels,args.at(-1)] : labels.filter(x => x !== args.at(-1));
     }
     return {code:0,stdout:JSON.stringify({kata_api_version:1,issue:{uid:'a',project_uid:'p1',qualified_id:'p#a',status:'open',labels:[...labels]}})};
   },setShared(){}};

@@ -39,10 +39,11 @@ test('Done uses calendar cutoff, newest first, stable and capped', () => {
 test('move commands add first, remove only present lanes and validate the source', () => {
   const issue = labels => ({qualified_id: 'p#abcd', status: 'open', labels});
   assert.deepEqual(moveArgs(issue(['bug', 'needs-triage', 'needs-info']), 'needs-triage', 'waiting'), [
-    ['label', 'add', 'p#abcd', 'waiting'], ['label', 'rm', 'p#abcd', 'needs-triage'], ['label', 'rm', 'p#abcd', 'needs-info'],
+    ['label', 'add', '--', 'p#abcd', 'waiting'], ['label', 'rm', '--', 'p#abcd', 'needs-triage'], ['label', 'rm', '--', 'p#abcd', 'needs-info'],
   ]);
-  assert.deepEqual(moveArgs(issue(['bug']), '', 'waiting'), [['label', 'add', 'p#abcd', 'waiting']]);
-  assert.deepEqual(moveArgs(issue(['bug', 'waiting', 'needs-triage']), 'needs-triage', ''), [['label', 'rm', 'p#abcd', 'needs-triage'], ['label', 'rm', 'p#abcd', 'waiting']]);
+  assert.deepEqual(moveArgs(issue(['bug']), '', 'waiting'), [['label', 'add', '--', 'p#abcd', 'waiting']]);
+  assert.deepEqual(moveArgs(issue(['bug', 'waiting', 'needs-triage']), 'needs-triage', ''), [['label', 'rm', '--', 'p#abcd', 'needs-triage'], ['label', 'rm', '--', 'p#abcd', 'waiting']]);
+  assert.deepEqual(moveArgs({qualified_id:'-project#abcd',status:'open',labels:['-later']}, '-later', 'waiting', ['-later','waiting']), [['label','add','--','-project#abcd','waiting'],['label','rm','--','-project#abcd','-later']]);
   assert.deepEqual(moveArgs(issue(['waiting']), 'waiting', 'waiting'), []);
   assert.throws(() => moveArgs(issue(['waiting']), '', 'waiting'), /stale/);
   assert.throws(() => moveArgs(issue(['waiting']), 'waiting', DONE), /Close/);
@@ -56,8 +57,8 @@ test('partial failure is visible, refreshes, and retry does not add the destinat
     calls.push(args);
     if (args[0] === 'show') return {issue: {status: 'open', labels: [...labels]}};
     if (args[1] === 'rm' && fail) { fail = false; throw new Error('remove failed'); }
-    if (args[1] === 'add') labels.push(args[3]);
-    else labels = labels.filter(label => label !== args[3]);
+    if (args[1] === 'add') labels.push(args.at(-1));
+    else labels = labels.filter(label => label !== args.at(-1));
   };
   const first = await moveLane(run, null, {}, 'p#1', 'needs-triage', 'waiting');
   assert.match(first.error.message, /remove failed/);
@@ -101,6 +102,23 @@ test('fixture CLI executes moves and preserves unrelated labels', {skip: !proces
   const review = await moveLane(run, null, {}, ref, 'needs-triage', '.review', shared.labels);
   assert.equal(review.error, null);
   assert.deepEqual(review.issue.labels.sort(), ['.review', 'bug']);
+  const dashLanes = ['.review', '-later'];
+  const later = await moveLane(run, null, {}, ref, '.review', '-later', dashLanes);
+  assert.equal(later.error, null);
+  assert.deepEqual(later.issue.labels.sort(), ['-later', 'bug']);
+  const remove = await moveLane(run, null, {}, ref, '-later', NO_LANE, dashLanes);
+  assert.equal(remove.error, null);
+  assert.deepEqual(remove.issue.labels, ['bug']);
+});
+
+test('fixture CLI removes a dash-leading lane', {skip: !process.env.FIXTURE_ISSUE}, async () => {
+  const created = JSON.parse(execFileSync('kata', ['create','Independent dash removal fixture','--json'], {encoding:'utf8'})).issue;
+  const ref = `example-project#${created.short_id}`;
+  execFileSync('kata',['label','add','--json','--',ref,'-later'],{encoding:'utf8'});
+  const run = async (_exec,args) => JSON.parse(execFileSync('kata',args.includes('--') ? [...args.slice(0,args.indexOf('--')),'--json',...args.slice(args.indexOf('--'))] : [...args,'--json'],{encoding:'utf8'}));
+  const result = await moveLane(run,null,{},ref,'-later',NO_LANE,['-later']);
+  assert.equal(result.error,null);
+  assert.deepEqual(result.issue.labels,[]);
 });
 
 
@@ -112,7 +130,7 @@ test('partial write with failed refresh has unknown labels and can recover', asy
       return {issue:{status:'open',labels:[...labels]}};
     }
     if (args[1] === 'rm' && failRemove) throw new Error('remove failed');
-    labels = args[1] === 'add' ? [...labels,args[3]] : labels.filter(x => x !== args[3]);
+    labels = args[1] === 'add' ? [...labels,args.at(-1)] : labels.filter(x => x !== args.at(-1));
   };
   const first = await moveLane(run,null,{},'p#a','needs-triage','waiting');
   assert.match(first.error.message,/remove failed/);

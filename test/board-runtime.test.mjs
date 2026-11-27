@@ -56,7 +56,7 @@ for (const target of ['card-a', 'lane-head-waiting', 'lane-head-needs-triage']) 
 test('rendered board routes documented press, move and release into a real move', async () => {
   let labels = ['needs-triage'];
   globalThis.herdrFixture = {exec: async (_cmd, args) => {
-    if (args[0] === 'label') labels = args[1] === 'add' ? [...labels,args[3]] : labels.filter(x => x !== args[3]);
+    if (args[0] === 'label') labels = args[1] === 'add' ? [...labels,args.at(-1)] : labels.filter(x => x !== args.at(-1));
     return {code:0, stdout:JSON.stringify({kata_api_version:1,issue:{uid:'a',project_uid:'p1',qualified_id:'p#a',status:'open',labels:[...labels]}})};
   }, setShared(){}};
   const pane = new Kata(), issue = {uid:'a',short_id:'a',qualified_id:'p#a',status:'open',labels:[...labels]};

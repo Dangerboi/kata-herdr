@@ -59,9 +59,9 @@ export function moveArgs(issue, from, to, lanes = DEFAULT_LANES) {
   const ref = issue.qualified_id || issue.short_id;
   const labels = issue.labels ?? [];
   const commands = [];
-  if (to !== NO_LANE && !labels.includes(to)) commands.push(['label', 'add', ref, to]);
+  if (to !== NO_LANE && !labels.includes(to)) commands.push(['label', 'add', '--', ref, to]);
   for (const lane of lanes) {
-    if (lane !== to && labels.includes(lane)) commands.push(['label', 'rm', ref, lane]);
+    if (lane !== to && labels.includes(lane)) commands.push(['label', 'rm', '--', ref, lane]);
   }
   return commands;
 }
