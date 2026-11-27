@@ -1,0 +1,154 @@
+import { View } from 'gpui-kit';
+import { h_flex, v_flex, VirtualListScrollHandle } from 'gpui-base';
+import { checking, exec, focused, nextCommand, panes, props as herdrProps, readTextFile, spaces, theme } from 'herdr';
+import { resolveFolder } from './lib/folder.js';
+import { run, listAll, showArgs } from './lib/kata.js';
+import { visibleRows, reveal } from './lib/tree.js';
+import { renderList } from './view/list.js';
+import { renderDetail } from './view/detail.js';
+import { renderHeader, renderFooter, renderEmpty, renderConnectionWarning } from './view/chrome.js';
+
+export default class Kata extends View {
+  init(initial, cx) {
+    const props = initial || herdrProps() || {};
+    const initialFocus = focused(), initialPanes = panes();
+    const location = resolveFolder(props, initialFocus, initialPanes, spaces());
+    this.context = {...location, kata_home: props.kata_home};
+    this.state = {size: {width: 0, height: 0}, wide: false, project: '', issues: [], rows: [], selected: null,
+      folded: new Set(), detail: null, detailError: null, tab: 'comments', focus: 'list',
+      loading: false, error: null, lastOk: null};
+    this.handle = cx.focus_handle();
+    this.state.listScroll = VirtualListScrollHandle.new();
+    this.handlers = {
+      select: (issue, cx) => { this.handle.focus(); this.select(issue, cx); },
+      open: (issue, cx) => { this.handle.focus(); this.select(issue, cx); this.state.focus = 'detail'; cx.notify(); },
+      toggle: (issue, cx) => this.toggle(issue, cx),
+      follow: (ref, cx) => this.follow(ref, cx),
+      refresh: cx => this.reloadList(cx, true),
+      showTab: (tab, cx) => { this.state.tab = tab; cx.notify(); },
+      back: cx => this.back(cx),
+    };
+    if (checking()) return;
+    this.reloadList(cx);
+    cx.timer.every(5000, cx => this.reloadList(cx));
+    cx.spawn(async cx => { for (;;) { const command = await nextCommand(); if (command === 'focus') this.handle.focus(); } });
+  }
+  rebuild() {
+    const result = visibleRows(this.state.issues, this.state.folded, this.state.selected);
+    this.state.rows = result.rows; return result.selected;
+  }
+  select(issue, cx) {
+    if (!issue || this.state.selected === issue.uid) return;
+    this.state.selected = issue.uid; this.state.detail = null; this.state.detailError = null;
+    this.reloadDetail(cx);
+    const index = this.state.rows.findIndex(row => row.issue.uid === issue.uid);
+    if (index >= 0) this.state.listScroll.scroll_to_item(index);
+    cx.notify();
+  }
+  toggle(issue, cx) {
+    const folded = this.state.folded;
+    if (folded.has(issue.uid)) folded.delete(issue.uid); else folded.add(issue.uid);
+    const selected = this.rebuild();
+    if (selected !== this.state.selected) this.select(this.state.issues.find(i => i.uid === selected), cx);
+    cx.notify();
+  }
+  back(cx) { this.state.focus = 'list'; cx.notify(); }
+  follow(ref, cx) {
+    const issue = this.state.issues.find(i => ref?.qualified_id && i.qualified_id === ref.qualified_id || typeof ref === 'string' && i.qualified_id === ref);
+    if (!issue) return;
+    reveal(this.state.issues, issue, this.state.folded); this.rebuild();
+    this.select(issue, cx); this.state.focus = 'detail'; cx.notify();
+  }
+  reloadList(cx, manual = false) {
+    if (this.listBusy) return;
+    this.listBusy = true;
+    if (!this.state.lastOk || manual) { this.state.loading = true; cx.notify(); }
+    cx.spawn(async cx => {
+      let changed = false;
+      try {
+        const issues = await listAll(exec, this.context);
+        if (JSON.stringify(issues) !== JSON.stringify(this.state.issues)) { this.state.issues = issues; changed = true; }
+        const selected = this.rebuild();
+        if (selected !== this.state.selected) {
+          this.state.selected = null; this.state.detail = null; this.state.detailError = null;
+          this.select(issues.find(i => i.uid === selected), cx); changed = true;
+        } else if (selected) this.reloadDetail(cx);
+        const project = issues[0]?.qualified_id?.split('#')[0] || await this.projectName();
+        if (this.state.project !== project || this.state.error || !this.state.lastOk) changed = true;
+        this.state.project = project; this.state.lastOk = Date.now(); this.state.error = null;
+      } catch (error) {
+        const next = error?.kind ? error : {kind: 'other', message: String(error)};
+        if (JSON.stringify(next) !== JSON.stringify(this.state.error)) changed = true;
+        this.state.error = next;
+      } finally {
+        this.listBusy = false;
+        if (this.state.loading) { this.state.loading = false; changed = true; }
+        if (changed) cx.notify();
+      }
+    });
+  }
+  async projectName() {
+    let path = this.context.folder;
+    while (path) {
+      const text = await readTextFile(`${path}/.kata.toml`, {on: this.context.machine});
+      if (text) { const match = text.match(/\[project\][\s\S]*?\bname\s*=\s*["']([^"']+)/); if (match) return match[1]; }
+      const parent = path.replace(/\/+$/, '').replace(/\/[^/]*$/, '') || '/';
+      if (parent === path) break; path = parent;
+    }
+    return '';
+  }
+  reloadDetail(cx) {
+    if (this.detailBusy) { this.detailQueued = true; return; }
+    const issue = this.state.issues.find(i => i.uid === this.state.selected); if (!issue) return;
+    const target = issue.qualified_id, uid = issue.uid;
+    this.detailBusy = true;
+    cx.spawn(async cx => {
+      let changed = false;
+      try {
+        const detail = await run(exec, showArgs(target), this.context);
+        if (this.state.selected === uid && this.state.issues.some(i => i.uid === uid && i.qualified_id === target)) {
+          changed = JSON.stringify(this.state.detail) !== JSON.stringify(detail) || Boolean(this.state.detailError);
+          this.state.detail = detail; this.state.detailError = null;
+        }
+      } catch (error) {
+        if (this.state.selected === uid) { const message = error.message || String(error); changed = this.state.detailError !== message; this.state.detailError = message; }
+      } finally {
+        this.detailBusy = false; if (changed) cx.notify();
+        if (this.detailQueued) { this.detailQueued = false; this.reloadDetail(cx); }
+      }
+    });
+  }
+  key(event, cx) {
+    const key = event.keystroke, s = this.state;
+    if (key === 'ctrl-r') { this.reloadList(cx, true); return; }
+    if (key === 'tab') { if (s.focus === 'detail') this.back(cx); else { s.focus = 'detail'; cx.notify(); } return; }
+    if (s.focus === 'detail') {
+      if (key === 'escape') { this.back(cx); return; }
+      else if (key === 'left' || key === 'right') s.tab = s.tab === 'comments' ? 'links' : 'comments';
+      cx.notify(); return;
+    }
+    const index = s.rows.findIndex(row => row.issue.uid === s.selected), row = s.rows[index];
+    if (key === 'up' || key === 'k' || key === 'down' || key === 'j') {
+      const next = Math.max(0, Math.min(s.rows.length - 1, index + (key === 'up' || key === 'k' ? -1 : 1)));
+      this.select(s.rows[next]?.issue, cx);
+    } else if (key === 'enter' && row) { s.focus = 'detail'; cx.notify(); }
+    else if (row && (key === 'left' || key === 'h')) {
+      if (row.hasChildren && !s.folded.has(row.issue.uid)) this.toggle(row.issue, cx);
+      else this.follow(row.issue.parent, cx), s.focus = 'list';
+    } else if (row && (key === 'right' || key === 'l') && s.folded.has(row.issue.uid)) this.toggle(row.issue, cx);
+  }
+  render(cx) {
+    const s = this.state, t = theme(), h = this.handlers;
+    let body = h_flex().flex_1().min_h(0).min_w(0);
+    if (!s.lastOk && (s.loading || s.error) || s.lastOk && !s.issues.length) body = body.child(renderEmpty(s, t, h));
+    else {
+      if (s.wide || s.focus === 'list') body = body.child(renderList(s, t, h));
+      if (s.wide || s.focus === 'detail') body = body.child(renderDetail(s, t, h));
+    }
+    const warning = renderConnectionWarning(s, t, h);
+    return v_flex().id('kata').size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
+      .track_focus(this.handle).on_key_down((event, cx) => this.key(event, cx))
+      .on_size_change((size, cx) => { if (size.width !== s.size.width || size.height !== s.size.height) { s.size = size; s.wide = size.width >= 900; cx.notify(); } })
+      .child(renderHeader(s, t, h)).when(Boolean(warning), el => el.child(warning)).child(body).child(renderFooter(s, t, h));
+  }
+}

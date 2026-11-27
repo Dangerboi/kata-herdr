@@ -1,0 +1,7 @@
+{
+  "place": "none",
+  "focusable": true,
+  "palette": [
+    { "title": "Open Kata", "command": "pane.split", "args": { "direction": "right", "mod": "kata-herdr" }, "words": "kata issues" }
+  ]
+}

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+node --test "$root/test/"
+"$root/scripts/fixture.sh" bash -c '
+  set -euo pipefail
+  kata projects list --json | jq -e ".projects | type == \"array\"" >/dev/null
+  kata list --project example-project --status all --limit 0 --json | jq -e ".issues | length == 4" >/dev/null
+  kata show "example-project#$FIXTURE_ISSUE" --json | jq -e "has(\"issue\") and has(\"links\") and has(\"labels\") and has(\"comments\")" >/dev/null
+  mkdir -p "$HERDR_APP_HOME/mods"
+  cp -R "$1/mods/kata-herdr" "$HERDR_APP_HOME/mods/kata-herdr"
+  herdr-app check "$HERDR_APP_HOME/mods/kata-herdr"
+' _ "$root"

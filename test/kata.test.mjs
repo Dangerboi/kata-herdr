@@ -1,0 +1,43 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {run, parse, classify, listAll, showArgs} from '../mods/kata-herdr/lib/kata.js';
+import {visibleRows, reveal} from '../mods/kata-herdr/lib/tree.js';
+import {resolveFolder} from '../mods/kata-herdr/lib/folder.js';
+import {age, when, dateBadge} from '../mods/kata-herdr/lib/format.js';
+
+test('runner adds JSON before separator and preserves location', async () => {
+  let call; await run(async (...args) => { call = args; return {code:0, stdout:'{"kata_api_version":1}'}; }, showArgs('-ref'), {folder:'/fixture',machine:'box',kata_home:'/tmp/a b'});
+  assert.deepEqual(call, ['env',['KATA_HOME=/tmp/a b','kata','show','--json','--','-ref'],{cwd:'/fixture',on:'box'}]);
+});
+test('single issue pages follow cursors and retain custom query', async () => {
+  const calls = []; const exec = async (_, args) => { calls.push(args); return {code:0,stdout:JSON.stringify({kata_api_version:1,issues:[{uid:calls.length}],complete:calls.length===2,next_cursor:'next'})}; };
+  assert.equal((await listAll(exec, {}, ['list','--all'])).length, 2);
+  assert.deepEqual(calls[0], ['list','--all','--sort','created','--limit','1','--json']);
+  assert.ok(calls[1].includes('next'));
+  await assert.rejects(listAll(async () => ({code:0,stdout:'{"kata_api_version":1,"issues":[],"complete":false}'}), {}), {message:'Incomplete kata list: cursor pagination unavailable'});
+});
+test('structured and launch errors preserve causes', () => {
+  for (const [code,kind] of [['project_not_initialized','unbound'],['daemon_unavailable','unreachable'],['issue_not_found','other']]) assert.throws(() => parse({code:1,stderr:JSON.stringify({error:{code,message:'/not found/repo'}})}), {kind,code});
+  assert.equal(classify(new Error('cannot start kata: program not found'), true), 'missing');
+  assert.equal(classify(new Error('cannot start kata: invalid cwd'), true), 'other');
+  assert.throws(() => parse({code:0,stdout:'{"kata_api_version":2}'}), {kind:'other'});
+});
+test('folded selection picks visible ancestor without changing folds; reveal is explicit', () => {
+  const issues = [{uid:'p',qualified_id:'p'}, {uid:'c',qualified_id:'c',parent:{qualified_id:'p'}}, {uid:'g',qualified_id:'g',parent:{qualified_id:'c'}}, {uid:'o',qualified_id:'o',parent:{qualified_id:'missing'}}];
+  const folded = new Set(['p','c']);
+  assert.deepEqual(visibleRows(issues,folded,'g').rows.map(r => [r.issue.uid,r.depth]), [['p',0],['o',0]]);
+  assert.equal(visibleRows(issues,folded,'g').selected, 'p'); assert.deepEqual([...folded], ['p','c']);
+  reveal(issues,issues[2],folded); assert.equal(folded.size,0);
+  assert.equal(visibleRows(issues,folded,'deleted').selected,'p');
+});
+test('folder and machine are paired and explicit null stays local', () => {
+  const f={space:'s',tab:'t',pane:'mod'}, panes=[{pane:'remote/p1',tab:'t',terminal:'remote/t1',cwd:'/terminal'}], spaces=[{id:'s',folder:'/space',machine:'space'}];
+  assert.deepEqual(resolveFolder({},f,panes,spaces),{folder:'/terminal',machine:'remote'});
+  assert.deepEqual(resolveFolder({folder:'/override',machine:null},f,panes,spaces),{folder:'/override',machine:null});
+  assert.deepEqual(resolveFolder({}, {...f,cwd:'/focused',terminal:'box/t'},panes,spaces),{folder:'/focused',machine:'box'});
+});
+test('date formatting', () => {
+  const now=new Date(2026,10,27,12,30).getTime();
+  assert.equal(age(new Date(now-240000).toISOString(),now),'4m ago'); assert.equal(when(new Date(now).toISOString(),now),'12:30');
+  assert.deepEqual(dateBadge(new Date(2026,10,25).toISOString(),null,now),{kind:'overdue',days:2});
+});

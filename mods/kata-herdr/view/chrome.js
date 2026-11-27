@@ -1,0 +1,74 @@
+// Top bar, footer, connection warning and the whole-pane states (loading, errors, empty Project).
+import { div } from 'gpui-kit';
+import { v_flex, h_flex } from 'gpui-base';
+import { when } from '../lib/format.js';
+
+export const HEADER_H = 42, WARNING_H = 26, FOOTER_H = 26;
+const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+
+/** The disconnected line shows only after a failure that follows a success. */
+export const warningShown = state => Boolean(state.error && state.lastOk);
+
+/** `#ab12`, from an issue, a LinkPeer or an IssueRef. */
+export const shortRef = item => item?.short_id ? `#${item.short_id}` : '';
+
+/** A small rounded label (Project name, issue labels). */
+export function chip(text, t, max = 0) {
+  const el = div().flex_none().h(18).px(6).flex().items_center().rounded_full().bg(t.raised).text_size(11).text_color(t.muted)
+    .whitespace_nowrap().overflow_hidden().text_ellipsis().child(String(text));
+  return max ? el.max_w(max) : el;
+}
+
+export function renderHeader(state, t, handlers) {
+  const open = state.issues.filter(i => i.status !== 'closed').length, closed = state.issues.length - open;
+  const narrowDetail = !state.wide && state.focus === 'detail';
+  return h_flex().h(HEADER_H).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
+    .when(narrowDetail, el => el.child(div().id('kata-back').w(20).flex_none().cursor_pointer().text_color(t.muted)
+      .hover(s => s.text_color(t.foreground)).on_click((_e, cx) => handlers.back(cx)).child('←')))
+    .child(div().flex_none().font_semibold().child('Kata'))
+    .when(Boolean(state.project), el => el.child(chip(state.project, t, 200)))
+    .child(div().flex_1().min_w(0))
+    .when(state.issues.length > 0, el => el.child(div().flex_none().text_size(12).text_color(t.dim).child(`${open} open · ${closed} closed`)))
+    .child(div().id('kata-refresh').size(24).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer()
+      .text_color(t.muted).hover(s => s.text_color(t.foreground).bg(t.hover))
+      .on_click((_e, cx) => handlers.refresh(cx))
+      .child(state.loading ? div().frames(SPINNER, 90).child(SPINNER[0]) : div().child('↻')));
+}
+
+export function renderConnectionWarning(state, t, _handlers) {
+  if (!warningShown(state)) return null;
+  return h_flex().h(WARNING_H).flex_none().px(14).items_center().text_size(12).text_color(t.blocked)
+    .border_b(1).border_color(t.border)
+    .child(div().flex_1().min_w(0).truncate().child(`Disconnected from kata. Showing Issues as of ${when(state.lastOk)}.`));
+}
+
+export function renderFooter(state, t, _handlers) {
+  const hints = state.focus === 'detail'
+    ? (state.wide ? '←→ tab · Tab list · Esc list · Ctrl+R refresh' : '←→ tab · Esc back · Ctrl+R refresh')
+    : '↑↓ move · ←→ fold · Enter open · Tab detail · Ctrl+R refresh';
+  const index = state.rows.findIndex(row => row.issue.uid === state.selected);
+  return h_flex().h(FOOTER_H).flex_none().px(14).gap(8).items_center().border_t(1).border_color(t.border).text_size(11).text_color(t.dim)
+    .child(div().flex_1().min_w(0).truncate().child(hints))
+    .when(state.rows.length > 0, el => el.child(div().flex_none().child(`${index >= 0 ? index + 1 : 0} of ${state.rows.length}`)));
+}
+
+function message(state) {
+  const error = state.error;
+  if (error && !state.lastOk) {
+    if (error.kind === 'missing') return {title: "kata isn't installed", detail: "Install kata and make sure it's on PATH."};
+    if (error.kind === 'unbound') return {title: 'No kata project here', detail: 'Run kata init in this repo, then reopen.'};
+    return {title: 'Cannot reach kata', detail: String(error.message || '').split('\n')[0], retry: true};
+  }
+  if (!state.lastOk) return {title: 'Loading issues…'};
+  return {title: 'No Issues', detail: 'Create one with kata create.'};
+}
+
+export function renderEmpty(state, t, handlers) {
+  const m = message(state);
+  return v_flex().flex_1().h_full().min_w(0).min_h(0).items_center().justify_center().gap(6).p(24)
+    .child(div().text_size(14).font_semibold().text_color(m.retry ? t.blocked : t.foreground).child(m.title))
+    .when(Boolean(m.detail), el => el.child(div().max_w(480).text_size(12).text_color(t.dim).text_center().child(m.detail)))
+    .when(Boolean(m.retry), el => el.child(div().id('kata-retry').mt(6).h(26).px(12).flex().items_center().rounded(6)
+      .bg(t.solid).text_color(t.solid_foreground).text_size(12).cursor_pointer().hover(s => s.opacity(0.9))
+      .on_click((_e, cx) => handlers.refresh(cx)).child('Retry')));
+}
