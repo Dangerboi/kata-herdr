@@ -1,0 +1,9 @@
+const stub = code => `data:text/javascript,${encodeURIComponent(code)}`;
+const modules = {
+  'gpui-kit': stub('export class View {}; export const div=()=>{}'),
+  'gpui-base': stub('export const h_flex=()=>{},v_flex=()=>{},v_virtual_list=()=>{},Scrollbar={},TextView={},VirtualListScrollHandle={new:()=>({scroll_to_item(){}})}'),
+  'herdr': stub('export const checking=()=>globalThis.__checking ?? true,exec=(...args)=>globalThis.__kataExec(...args),focused=()=>globalThis.__focus || null,nextCommand=()=>globalThis.__nextCommand(),panes=()=>globalThis.__panes || [],props=()=>({}),readTextFile=(...args)=>globalThis.__readTextFile?.(...args),spaces=()=>globalThis.__spaces || [],theme=()=>{}'),
+};
+export function resolve(specifier, context, nextResolve) {
+  return modules[specifier] ? {url: modules[specifier], shortCircuit: true} : nextResolve(specifier, context);
+}

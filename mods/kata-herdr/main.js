@@ -1,7 +1,7 @@
 import { View } from 'gpui-kit';
 import { h_flex, v_flex, VirtualListScrollHandle } from 'gpui-base';
 import { checking, exec, focused, nextCommand, panes, props as herdrProps, readTextFile, spaces, theme } from 'herdr';
-import { resolveFolder, canRecover, recoveredFolder } from './lib/folder.js';
+import { resolveFolder, canRecover, recoveredFolder, parentFolder } from './lib/folder.js';
 import { run, listAll, showArgs } from './lib/kata.js';
 import { visibleRows, reveal } from './lib/tree.js';
 import { renderList } from './view/list.js';
@@ -39,15 +39,18 @@ export default class Kata extends View {
   recoverContext(cx, addressed = false) {
     const focus = focused();
     if (addressed && focus?.pane) this.ownPane = focus.pane;
-    if (!this.recoverable || this.state.error?.kind !== 'unbound') return;
+    if (!this.recoverable) return;
     if (!focus?.pane || !(addressed || this.handle.is_focused() || this.ownPane === focus.pane)) return;
     const location = recoveredFolder(this.props, focus, panes(), spaces());
     if (!location || location.folder === this.context.folder && location.machine === this.context.machine) return;
     this.context = {...this.context, ...location};
     this.recoverable = false;
-    if (this.listBusy) this.listQueued = true; else this.reloadList(cx, true);
+    Object.assign(this.state, {project: '', issues: [], rows: [], selected: null, folded: new Set(), detail: null, detailError: null, error: null, lastOk: null});
+    cx.notify();
+    this.reloadList(cx, true);
+    return true;
   }
-  refresh(cx) { this.recoverContext(cx); this.reloadList(cx, true); }
+  refresh(cx) { if (!this.recoverContext(cx)) this.reloadList(cx, true); }
   rebuild() {
     const result = visibleRows(this.state.issues, this.state.folded, this.state.selected);
     this.state.rows = result.rows; return result.selected;
@@ -75,23 +78,27 @@ export default class Kata extends View {
     this.select(issue, cx); this.state.focus = 'detail'; cx.notify();
   }
   reloadList(cx, manual = false) {
-    if (this.listBusy) return;
+    if (this.listBusy) { if (manual) this.listQueued = true; return; }
     this.listBusy = true;
+    const context = this.context;
     if (!this.state.lastOk || manual) { this.state.loading = true; cx.notify(); }
     cx.spawn(async cx => {
       let changed = false;
       try {
-        const issues = await listAll(exec, this.context);
+        const issues = await listAll(exec, context);
+        if (context !== this.context) return;
         if (JSON.stringify(issues) !== JSON.stringify(this.state.issues)) { this.state.issues = issues; changed = true; }
         const selected = this.rebuild();
         if (selected !== this.state.selected) {
           this.state.selected = null; this.state.detail = null; this.state.detailError = null;
           this.select(issues.find(i => i.uid === selected), cx); changed = true;
         } else if (selected) this.reloadDetail(cx);
-        const project = issues[0]?.qualified_id?.split('#')[0] || await this.projectName();
+        const project = issues[0]?.qualified_id?.split('#')[0] || await this.projectName(context);
+        if (context !== this.context) return;
         if (this.state.project !== project || this.state.error || !this.state.lastOk) changed = true;
         this.state.project = project; this.state.lastOk = Date.now(); this.state.error = null;
       } catch (error) {
+        if (context !== this.context) return;
         const next = error?.kind ? error : {kind: 'other', message: String(error)};
         if (JSON.stringify(next) !== JSON.stringify(this.state.error)) changed = true;
         this.state.error = next;
@@ -103,12 +110,13 @@ export default class Kata extends View {
       }
     });
   }
-  async projectName() {
-    let path = this.context.folder;
+  async projectName(context = this.context) {
+    let path = context.folder;
     while (path) {
-      const text = await readTextFile(`${path}/.kata.toml`, {on: this.context.machine});
+      const separator = path.endsWith('/') || path.endsWith('\\') ? '' : path.includes('\\') ? '\\' : '/';
+      const text = await readTextFile(`${path}${separator}.kata.toml`, {on: context.machine});
       if (text) { const match = text.match(/\[project\][\s\S]*?\bname\s*=\s*["']([^"']+)/); if (match) return match[1]; }
-      const parent = path.replace(/\/+$/, '').replace(/\/[^/]*$/, '') || '/';
+      const parent = parentFolder(path);
       if (parent === path) break; path = parent;
     }
     return '';
@@ -117,17 +125,18 @@ export default class Kata extends View {
     if (this.detailBusy) { this.detailQueued = true; return; }
     const issue = this.state.issues.find(i => i.uid === this.state.selected); if (!issue) return;
     const target = issue.qualified_id, uid = issue.uid;
+    const context = this.context;
     this.detailBusy = true;
     cx.spawn(async cx => {
       let changed = false;
       try {
-        const detail = await run(exec, showArgs(target), this.context);
-        if (this.state.selected === uid && this.state.issues.some(i => i.uid === uid && i.qualified_id === target)) {
+        const detail = await run(exec, showArgs(target), context);
+        if (context === this.context && this.state.selected === uid && this.state.issues.some(i => i.uid === uid && i.qualified_id === target)) {
           changed = JSON.stringify(this.state.detail) !== JSON.stringify(detail) || Boolean(this.state.detailError);
           this.state.detail = detail; this.state.detailError = null;
         }
       } catch (error) {
-        if (this.state.selected === uid) { const message = error.message || String(error); changed = this.state.detailError !== message; this.state.detailError = message; }
+        if (context === this.context && this.state.selected === uid) { const message = error.message || String(error); changed = this.state.detailError !== message; this.state.detailError = message; }
       } finally {
         this.detailBusy = false; if (changed) cx.notify();
         if (this.detailQueued) { this.detailQueued = false; this.reloadDetail(cx); }

@@ -1,5 +1,5 @@
 const defaultQuery = ['list', '--status', 'all'];
-export const listArgs = (cursor, limit = 64, query = defaultQuery) => [...query, '--sort', 'created', '--limit', String(limit), ...(cursor ? ['--cursor', cursor] : [])];
+export const listArgs = (cursor, limit = 0, query = defaultQuery) => [...query, '--sort', 'created', '--limit', String(limit), ...(cursor ? ['--cursor', cursor] : [])];
 export const showArgs = ref => ['show', '--', ref];
 
 // QuickJS need not provide TextEncoder. Count UTF-8 bytes, including the
@@ -51,14 +51,14 @@ export function classify(error, launch = false) {
 }
 export async function listAll(exec, ctx, query = defaultQuery) {
   const issues = [];
-  let cursor, limit = 64;
+  let cursor, limit = 0;
   for (;;) {
     let page;
     try { page = await run(exec, listArgs(cursor, limit, query), ctx); }
     catch (error) {
       if (!error?.capped) throw error;
       if (limit === 1) throw {kind: 'other', message: 'Kata list output exceeds the 8 MiB transport limit for a single issue'};
-      limit = Math.max(1, Math.floor(limit / 2));
+      limit = limit === 0 ? 64 : Math.max(1, Math.floor(limit / 2));
       continue;
     }
     if (!Array.isArray(page.issues)) throw {kind: 'other', message: 'Invalid kata list response'};

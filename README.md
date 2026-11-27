@@ -10,13 +10,16 @@ pane is narrow, is the selected Issue: its facts, Markdown body, children, and
 Comments and Links tabs. The pane reads kata again every 5 seconds while the pane is open, so changes made anywhere show up there.
 
 The data comes from the `kata` CLI (`kata list` and `kata show` with `--json`),
-run in the pane's folder. Nothing is written to kata yet. List reads start at
-64 Issues per page and reduce the page size when output reaches Herdr's 8 MiB
-limit. A single Issue above that limit cannot be loaded.
+run in the pane's folder. Nothing is written to kata yet. List reads start with
+one unlimited request. Herdr 0.1.18 clips exec output at 8 MiB, sometimes in
+the middle of a UTF-8 character; a clipped JSON response is retried in pages
+of 64, halving as needed. A single Issue above that limit cannot be loaded.
+Pagination requires Kata daemon API 0.27.0 or later. Herdr 0.1.18 exposes no
+window visibility fact, so polling continues while a pane is open in a hidden tab.
 
 At startup Herdr can initially expose only the space folder, before the sibling
-terminal's folder is available. If that folder is unbound, focus the Kata pane
-or use Refresh after the terminal has loaded to retry with its folder. There is
+terminal's folder is available. Focus the Kata pane or use Refresh after the
+terminal has loaded to switch to its folder, even if the space has a Project. There is
 no reliable per-copy startup identity for automatic discovery in that state.
 
 ## Install
@@ -54,4 +57,4 @@ herdr-app check ~/.config/herdr-app/mods/kata-herdr
 `scripts/check.sh` runs the unit tests (`node --test test/`). Then it builds
 a throwaway kata home and repo with `scripts/fixture.sh` and runs
 `herdr-app check` against them. The fixture never touches your own kata data
-or Herdr home.
+or Herdr home. Hosted CI runs the Node tests; native Herdr checks run locally.

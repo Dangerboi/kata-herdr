@@ -12,7 +12,7 @@ test('runner adds JSON before separator and preserves location', async () => {
 test('bulk pages follow cursors and retain custom query', async () => {
   const calls = []; const exec = async (_, args) => { calls.push(args); return {code:0,stdout:JSON.stringify({kata_api_version:1,issues:[{uid:calls.length}],complete:calls.length===2,next_cursor:'next'})}; };
   assert.equal((await listAll(exec, {}, ['list','--all'])).length, 2);
-  assert.deepEqual(calls[0], ['list','--all','--sort','created','--limit','64','--json']);
+  assert.deepEqual(calls[0], ['list','--all','--sort','created','--limit','0','--json']);
   assert.ok(calls[1].includes('next'));
   await assert.rejects(listAll(async () => ({code:0,stdout:'{"kata_api_version":1,"issues":[],"complete":false}'}), {}), {message:'Incomplete kata list: cursor pagination unavailable'});
 });
@@ -20,11 +20,11 @@ test('only cap-sized undecodable pages retry and retain reduced size', async () 
   const calls = [];
   const exec = async (_, args) => {
     const limit = Number(args[args.indexOf('--limit') + 1]); calls.push(limit);
-    if (limit > 16) return {code:0, stdout:'é'.repeat(4194303) + '\ufffd'};
-    return {code:0,stdout:JSON.stringify({kata_api_version:1,issues:[{uid:calls.length}],complete:calls.length === 4,next_cursor:'next'})};
+    if (limit === 0 || limit > 16) return {code:0, stdout:'é'.repeat(4194303) + '\ufffd'};
+    return {code:0,stdout:JSON.stringify({kata_api_version:1,issues:[{uid:calls.length}],complete:calls.length === 5,next_cursor:'next'})};
   };
   assert.equal((await listAll(exec, {}, ['list','--all'])).length, 2);
-  assert.deepEqual(calls, [64,32,16,16]);
+  assert.deepEqual(calls, [0,64,32,16,16]);
   await assert.rejects(listAll(async () => ({code:0,stdout:'broken'}), {}), {message:'Invalid kata JSON output'});
   await assert.rejects(listAll(async () => ({code:0,stdout:'x'.repeat(8388608)}), {}), {message:'Kata list output exceeds the 8 MiB transport limit for a single issue'});
 });
