@@ -52,7 +52,7 @@ What the picker shows when it can't start:
 
 **Open Kata** and **Open Kata Inbox** open a new pane, so they work from any terminal. **Kata: refresh** is handled by every Kata pane shown in the window and does nothing if none is shown.
 
-**Open Kata issue…** and **Kata: start agent on selected Issue** act on one Issue, but Herdr 0.1.18 sends them to every shown Kata pane without saying which one should take them. So a Kata pane takes them only when Herdr reports it as the focused pane and it is the only Kata pane Herdr lists. In every other case nothing opens, and each shown Kata pane shows a line under its header saying why; × dismisses it, and it also clears the next time a card or picker opens:
+**Open Kata issue…** and **Kata: start agent on selected Issue** act on one Issue, but Herdr 0.1.18 sends them to every shown Kata pane without saying which one should take them. So a Kata pane takes them only when Herdr reports it as the focused pane and it is the only Kata pane Herdr lists. In every other case nothing opens, and each shown Kata pane shows a line under its header saying why; × dismisses it, and it also clears when Open Kata issue… or the agent command next succeeds, or when `W` opens the picker:
 
 | You ran it with | What happens | What to do |
 |---|---|---|
