@@ -1,6 +1,6 @@
 import { View, div } from 'gpui-kit';
 import { h_flex, v_flex, VirtualListScrollHandle, Input, InputState } from 'gpui-base';
-import { checking, closeOverlay, exec, focused, nextCommand, notify, openOverlay, panes, props as herdrProps, setShared, shared, spaces, theme } from 'herdr';
+import { checking, closeOverlay, exec, focused, nextCommand, notify, openOverlay, panes, knownAgents, run as runCommand, props as herdrProps, setShared, shared, spaces, theme } from 'herdr';
 import { resolveFolder, canRecover, recoveredFolder } from './lib/folder.js';
 import { run, listAll, showArgs, requirePlanningDates } from './lib/kata.js';
 import { visibleRows, nest, flatten, reveal } from './lib/tree.js';
@@ -10,6 +10,8 @@ import { renderHeader, renderFooter, renderEmpty, renderConnectionWarning } from
 import { readCollection, activeProject, localDay, statusValues } from './lib/collections.js';
 import { readViews, saveView, deleteView, VIEWS_KEY } from './lib/filters.js';
 import { createMenu, releaseMenu, openMenu, menuKey, renderMenu, renderMenuOverlay, renderContextBar } from './view/collections.js';
+import { OpenIssueCard } from './cards/open-issue.js';
+import { renderAgentPicker, agentPickerKey, agentPickerHeight, AGENT_PICKER_WIDTH, installedAgents, canStart, agentTabName, agentTask } from './view/agent-picker.js';
 import { FilterCard, ViewCard } from './cards/collection.js';
 import { actionArgs, changedFields } from './lib/actions.js';
 import { CARD_WIDTH, cardProps, openCard, successTitle, failureTitle } from './cards/index.js';
@@ -21,10 +23,13 @@ const compatibleFilters = (filters, key) => statusValues(key).includes(filters.s
 export default class Kata extends View {
   init(initial, cx) {
     const props = {...(initial || {}), ...(herdrProps() || {})};
+    if (props.agentPicker) { this.initAgentPicker(props, cx); return; }
     if (props.card) { this.initCard(props, cx); return; }
     const initialFocus = focused(), initialPanes = panes();
-    const location = resolveFolder(props, initialFocus, initialPanes, spaces());
+    const location = props.issue ? {folder: props.folder || spaces().find(s => s.id === props.space && (s.machine ?? null) === (props.machine ?? null))?.folder || '', machine: props.machine ?? null} : resolveFolder(props, initialFocus, initialPanes, spaces());
     this.props = props;
+    this.link = props.issue;
+    this.space = props.space ?? initialFocus?.space;
     this.recoverable = canRecover(props, initialFocus, initialPanes);
     this.ownPane = null;
     this.context = {...location, kata_home: props.kata_home};
@@ -32,7 +37,7 @@ export default class Kata extends View {
     this.minute = Math.floor(Date.now() / 60000);
     this.state = {size: {width: 0, height: 0}, wide: false, project: '', issues: [], rows: [], selected: null,
       folded: new Set(), detail: null, foreign: null, detailError: null, tab: 'comments', focus: 'list',
-      loading: false, error: null, lastOk: null, commentIndex: 0, collection: {view: 'folder'}, projects: [], folderProject: null, views: [], viewsError: null, filters: {status: '', owner: '', labels: []}, text: '', counts: {shown: 0, total: 0}, activeView: null};
+      loading: false, error: null, lastOk: null, commentIndex: 0, collection: props.view === 'inbox' ? {view: 'inbox'} : {view: 'folder'}, projects: [], folderProject: null, views: [], viewsError: null, filters: {status: '', owner: '', labels: []}, text: '', counts: {shown: 0, total: 0}, activeView: null};
     this.instance = `${Date.now()}-${Math.random()}`;
     this.state.menu = createMenu(cx);
     this.search = InputState.new({placeholder: 'Search'});
@@ -62,7 +67,54 @@ export default class Kata extends View {
     this.changed = shared('kata-herdr.changed');
     this.reloadList(cx);
     cx.timer.every(5000, cx => this.tick(cx));
-    cx.spawn(async cx => { for (;;) { const command = await nextCommand(); if (command === 'focus') { this.handle.focus(); this.recoverContext(cx, true); } } });
+    cx.spawn(async cx => { for (;;) { const command = await nextCommand(); if (command === 'focus') { this.handle.focus(); this.recoverContext(cx, true); } else if (command === 'refresh') this.refresh(cx); else if (command === 'agent') this.openAgentPicker(cx); else if (command === 'open-issue') { const focus = focused(); const anchor = panes().find(p => p.pane === focus?.pane && p.tab === focus?.tab); this.openIssueCard(anchor?.pane, focus?.space); } } });
+  }
+  initAgentPicker(props, cx) {
+    this.pickerProps = props;
+    this.picker = {issue: props.issue, folder: props.folder, agents: null, selected: null, busy: false, loadError: null, error: null};
+    this.handle = cx.focus_handle();
+    this.pickerHandlers = {
+      select: (key, cx) => { this.picker.selected = key; cx.notify(); },
+      cancel: () => closeOverlay(props.overlay),
+      start: (key, cx) => this.startAgent(key, cx),
+      retry: cx => this.loadAgents(cx),
+    };
+    if (!checking()) { this.handle.focus(); this.loadAgents(cx); }
+  }
+  loadAgents(cx) {
+    this.picker.agents = null; this.picker.loadError = null; cx.notify();
+    cx.spawn(async cx => {
+      try { this.picker.agents = await knownAgents({on: this.pickerProps.machine}); }
+      catch (error) { this.picker.agents = null; this.picker.loadError = error.message || String(error); }
+      cx.notify();
+    });
+  }
+  openAgentPicker(cx) {
+    const s = this.state;
+    const issue = s.foreign ? (s.detail?.issue && {...s.detail.issue, qualified_id: s.foreign.qualified_id}) : s.issues.find(i => i.uid === s.selected);
+    const picker = {issue, folder: this.context.folder, agents: null};
+    openOverlay({mod: 'kata-herdr', kind: 'popup', width: AGENT_PICKER_WIDTH, height: Math.max(360, agentPickerHeight(picker)),
+      props: {agentPicker: true, issue, folder: this.context.folder, machine: this.context.machine, kata_home: this.context.kata_home, space: this.space}});
+  }
+  startAgent(key, cx) {
+    const s = this.picker, issue = s.issue;
+    const agent = installedAgents(s).find(a => a.key === key);
+    if (!canStart(s) || !agent) return;
+    if (!issue.uid || !issue.qualified_id) { s.error = 'Issue is no longer available.'; cx.notify(); return; }
+    s.busy = true; s.error = null; cx.notify();
+    cx.spawn(async cx => {
+      try {
+        const latest = (await run(exec, showArgs(issue.qualified_id), {folder: this.pickerProps.folder, machine: this.pickerProps.machine, kata_home: this.pickerProps.kata_home})).issue;
+        if (!latest || latest.uid !== issue.uid || latest.status !== 'open') { if (latest?.uid === issue.uid) s.issue = {...latest, qualified_id: issue.qualified_id}; throw new Error(latest?.status === 'closed' && latest.uid === issue.uid ? 'This Issue is closed.' : 'Issue is no longer available.'); }
+        const agents = await knownAgents({on: this.pickerProps.machine});
+        const available = installedAgents({agents}).find(a => a.key === key);
+        if (!available) throw new Error('This agent is no longer installed.');
+        const resolved = {...latest, qualified_id: issue.qualified_id};
+        runCommand('tab.new', {name: agentTabName(resolved), ...(this.pickerProps.space ? {space: this.pickerProps.space} : {}), folder: this.pickerProps.folder, argv: available.run, task: agentTask(resolved)});
+        closeOverlay(this.pickerProps.overlay);
+      } catch (error) { s.error = error.message || String(error); }
+      finally { s.busy = false; cx.notify(); }
+    });
   }
   recoverContext(cx, addressed = false) {
     const focus = focused();
@@ -87,7 +139,7 @@ export default class Kata extends View {
     if (this.unboundContext || ['folder', 'project'].includes(this.state.collection?.view) || Date.now() - (this.lastAggregateRead || 0) >= 30000) this.reloadList(cx);
   }
   initCard(props, cx) {
-    this.card = props.card === 'filter' ? new FilterCard(props, cx) : props.card === 'view' ? new ViewCard(props, cx) : openCard(props, cx);
+    this.card = props.card === 'open-issue' ? new OpenIssueCard(props, cx) : props.card === 'filter' ? new FilterCard(props, cx) : props.card === 'view' ? new ViewCard(props, cx) : openCard(props, cx);
     this.cardProps = props;
     this.context = {folder: props.folder, machine: props.machine, kata_home: props.kata_home};
     this.cardStatus = {busy: false, error: null, notice: null, remedy: null};
@@ -117,6 +169,19 @@ export default class Kata extends View {
         setShared('kata-herdr.collection-result', {target: this.cardProps.target, nonce: Math.random(), kind: card.kind, data});
         closeOverlay(this.cardProps.overlay);
       } catch (error) { status.error = error.message || String(error); cx.notify(); }
+      return;
+    }
+    if (card.kind === 'open-issue') {
+      status.busy = true; cx.notify();
+      cx.spawn(async cx => {
+        try {
+          await run(exec, showArgs(data.ref), this.context);
+          if (!this.cardProps.pane) throw new Error('Split a pane in this tab, then try again.');
+          runCommand('pane.split', {pane: this.cardProps.pane, direction: 'right', mod: 'kata-herdr', props: {...(this.context.folder ? {folder: this.context.folder} : {}), machine: this.context.machine, space: this.cardProps.space, issue: data.ref}});
+          closeOverlay(this.cardProps.overlay);
+        } catch (error) { status.error = error.message || String(error); }
+        finally { status.busy = false; cx.notify(); }
+      });
       return;
     }
     const signature = JSON.stringify(data);
@@ -208,6 +273,9 @@ export default class Kata extends View {
         }
       } finally { status.busy = false; cx.notify(); }
     });
+  }
+  openIssueCard(pane, space) {
+    openOverlay({mod: 'kata-herdr', kind: 'dialog', modal: true, width: CARD_WIDTH, height: 0.8, props: {card: 'open-issue', project: this.state.project, ...this.context, space, pane}});
   }
   openCard(kind, target = {}) {
     const props = cardProps(kind, target);
@@ -321,10 +389,12 @@ export default class Kata extends View {
     const current = () => generation === this.generation && JSON.stringify(context) === JSON.stringify(this.context);
     cx.spawn(async cx => {
       try {
-        const catalog = await run(exec, ['projects', 'list'], context);
+        const link = this.link;
+        const [catalog, linked] = await Promise.all([run(exec, ['projects', 'list'], context), link ? run(exec, showArgs(link), context).then(value => ({value}), error => ({error})) : null]);
         if (!current()) return;
         const projects = (catalog.projects || []).filter(p => p.active !== false);
-        let collection = this.unboundContext ? {view:'folder'} : this.state.collection || {view: 'folder'};
+        const linkedProject = linked?.value && projects.find(p => p.uid === linked.value.issue?.project_uid);
+        let collection = linkedProject ? {view: 'project', projectUid: linkedProject.uid} : this.unboundContext ? {view:'folder'} : this.state.collection || {view: 'folder'};
         if (['today', 'upcoming', 'deadlines'].includes(collection.view)) {
           await requirePlanningDates(exec, context);
           if (!current()) return;
@@ -357,10 +427,15 @@ export default class Kata extends View {
         const changed = JSON.stringify(s.groups) !== JSON.stringify(result.groups);
         s.issues = result.issues; s.groups = result.groups; s.counts = {shown: result.issues.length, total: result.total};
         if (changed) this.rebuild();
-        if (!s.issues.some(i => i.uid === s.selected)) {
-          s.selected = null;
-          if (s.foreign) this.reloadDetail(cx);
-          else { s.detail = null; if (s.issues.length) this.select(s.rows.find(row => row.issue)?.issue, cx); }
+        if (link && this.link === link) {
+          this.link = null;
+          if (linkedProject && linked.value.issue?.short_id) this.follow({qualified_id: `${linkedProject.name}#${linked.value.issue.short_id}`}, cx);
+          else notify({title: 'Could not open Issue', body: linked?.error?.message || 'Issue project is unavailable.', level: 'error'});
+        }
+        if (s.foreign) this.reloadDetail(cx);
+        else if (!s.issues.some(i => i.uid === s.selected)) {
+          s.selected = null; s.detail = null;
+          if (s.issues.length) this.select(s.rows.find(row => row.issue)?.issue, cx);
         } else { if (changed && !s.rows.some(row => row.issue?.uid === s.selected)) this.reveal(s.issues.find(i => i.uid === s.selected)); this.reloadDetail(cx); }
         s.project = result.project?.name || (collection.view === 'folder' ? s.folderProject?.name : '') || ''; s.lastOk = Date.now(); s.error = null;
       } catch (error) {
@@ -410,6 +485,7 @@ export default class Kata extends View {
       return;
     }
     if (s.menu?.open) { menuKey(event, s, this.handlers, cx); return; }
+    if ((key === 'w' || key === 'shift-w') && !event.is_held) { this.openAgentPicker(cx); return; }
     if (key === '/' ) { this.searching = true; this.search.set_value(s.text); this.search.focus(); cx.notify(); return; }
     if (key === 'shift-s') { const values = statusValues(s.collection); s.filters = {...s.filters, status: values[(values.indexOf(s.filters.status) + 1) % values.length]}; this.invalidate(cx); return; }
     if (key === 'shift-f') { this.openCollectionCard('filter', cx); return; }
@@ -444,6 +520,7 @@ export default class Kata extends View {
     } else if (row && (key === 'right' || key === 'l') && s.folded.has(row.issue.uid)) this.toggle(row.issue, cx);
   }
   render(cx) {
+    if (this.picker) return div().track_focus(this.handle).on_key_down((event, cx) => agentPickerKey(event, this.picker, this.pickerHandlers, cx)).child(renderAgentPicker(this.picker, theme(), this.pickerHandlers));
     if (this.card) {
       if (this.noticeSignature && JSON.stringify(this.card.values()) !== this.noticeSignature) {
         this.noticeSignature = null; this.duplicate = null; this.retryConfirmation = null;

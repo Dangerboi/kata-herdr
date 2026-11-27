@@ -7,7 +7,7 @@ class Text {
 }
 export const InputState = {new: o => new Text(o)};
 export const TextareaState = {new: o => new Text(o)};
-export const div = chain, v_flex = chain, h_flex = chain;
+export const div = chain, svg = chain, image = chain, v_flex = chain, h_flex = chain;
 export const Input = {new: chain}, Textarea = {new: chain}, Button = {new: chain}, RadioGroup = {new: chain}, Radio = {new: chain};
 export class View {}
 export const VirtualListScrollHandle = {new: chain}, v_virtual_list = chain, Scrollbar = {new: chain, vertical: chain}, TextView = {markdown: chain};

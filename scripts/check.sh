@@ -31,4 +31,5 @@ export default class Harness extends Production {
 EOF
     herdr-app check "$HERDR_APP_HOME/mods/kata-herdr"
   done
+  "$1/scripts/link-fixture.sh" "$1"
 ' _ "$root"
