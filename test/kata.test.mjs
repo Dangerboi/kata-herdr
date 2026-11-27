@@ -9,9 +9,9 @@ test('runner adds JSON before separator and preserves location', async () => {
   let call; await run(async (...args) => { call = args; return {code:0, stdout:'{"kata_api_version":1}'}; }, showArgs('-ref'), {folder:'/fixture',machine:'box',kata_home:'/tmp/a b'});
   assert.deepEqual(call, ['env',['KATA_HOME=/tmp/a b','kata','show','--json','--','-ref'],{cwd:'/fixture',on:'box'}]);
 });
-test('duplicate refusal includes safe candidate refs and Kata guidance', () => {
+test('duplicate refusal exposes safe candidate refs', () => {
   assert.throws(() => parse({code:5, stderr:JSON.stringify({error:{code:'duplicate_candidates', message:'Existing issue', hint:'pass --force-new', data:{candidates:[{qualified_id:'other#abcd'}, {qualified_id:'bad\nref'}]}}})}), error => {
-    assert.match(error.message, /other#abcd/); assert.match(error.message, /--force-new/); assert.doesNotMatch(error.message, /bad/); return true;
+    assert.equal(error.message, 'Existing issue'); assert.deepEqual(error.candidates, ['other#abcd']); return true;
   });
 });
 test('bulk pages follow cursors and retain custom query', async () => {
@@ -19,8 +19,6 @@ test('bulk pages follow cursors and retain custom query', async () => {
   assert.equal((await listAll(exec, {}, ['list','--all'])).length, 2);
   assert.deepEqual(calls[0], ['list','--all','--sort','created','--limit','0','--json']);
   assert.ok(calls[1].includes('next'));
-  await assert.rejects(listAll(async () => ({code:0,stdout:'{"kata_api_version":1,"issues":[],"complete":false,"next_cursor":"same"}'}), {}), {message:'Incomplete kata list: repeated cursor'});
-
   await assert.rejects(listAll(async () => ({code:0,stdout:'{"kata_api_version":1,"issues":[],"complete":false}'}), {}), {message:'Incomplete kata list: cursor pagination unavailable'});
 });
 test('only cap-sized undecodable pages retry and retain reduced size', async () => {

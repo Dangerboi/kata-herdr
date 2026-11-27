@@ -7,8 +7,9 @@ import { visibleRows, reveal } from './lib/tree.js';
 import { renderList } from './view/list.js';
 import { renderDetail } from './view/detail.js';
 import { renderHeader, renderFooter, renderEmpty, renderConnectionWarning } from './view/chrome.js';
-import { actionArgs, editConflict, closeConflict } from './lib/actions.js';
+import { actionArgs, changedFields } from './lib/actions.js';
 import { CARD_WIDTH, cardProps, openCard, successTitle, failureTitle, pendingLabel } from './cards/index.js';
+import { conflictNotice, duplicateNotice, remedyLabel } from './cards/copy.js';
 
 export default class Kata extends View {
   init(initial, cx) {
@@ -72,74 +73,64 @@ export default class Kata extends View {
     this.card = openCard(props, cx);
     this.cardProps = props;
     this.context = {folder: props.folder, machine: props.machine, kata_home: props.kata_home};
-    this.cardStatus = {busy: false, loading: false, error: null, conflict: false};
-    if (checking() || !['edit', 'close'].includes(props.card)) return;
-    this.readCard(cx);
-  }
-  readCard(cx) {
-    const props = this.cardProps, status = this.cardStatus;
-    if (status.loading || status.busy) return;
-    status.loading = true; status.retryRead = false; status.error = null; cx.notify();
-    cx.spawn(async cx => {
-      try {
-        const data = await run(exec, showArgs(props.issue.qualified_id || props.issue.short_id), this.context);
-        if (this.card.kind === 'close' && props.issue.revision != null) {
-          this.initialCloseConflict = props.issue.content_revision != null
-            ? closeConflict(props.issue, data.issue)
-            : String(props.issue.revision) !== String(data.issue.revision);
-        }
-        this.card.seed(data.issue); this.openedIssue = data.issue;
-      } catch (error) { status.error = error.message || String(error); status.retryRead = true; }
-      finally { status.loading = false; cx.notify(); }
-    });
+    this.cardStatus = {busy: false, error: null, notice: null, remedy: null};
   }
   async close() { this.card?.release(); }
+  async commit(action, args, context, issue, reply) {
+    const result = await run(exec, args, context);
+    setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
+    notify({title: successTitle(reply ? 'reply' : action, result.issue || issue), level: 'success'});
+    return result;
+  }
   saveCard(cx) {
     const card = this.card, status = this.cardStatus;
-    if (status.busy || status.loading) return;
-    if (status.retryRead) { this.readCard(cx); return; }
-    status.error = null; status.conflict = false;
+    if (status.busy) return;
+    status.error = null;
     const invalid = card.invalid();
     if (invalid) { status.error = invalid; cx.notify(); return; }
     const data = card.values(), signature = JSON.stringify(data);
-    if (signature !== this.cardSignature) { this.cardSignature = signature; this.cardKey = `herdr-${Date.now()}-${Math.random().toString(36).slice(2)}`; }
-    status.busy = true; cx.notify();
+    const replay = this.pendingRequest?.signature === signature ? this.pendingRequest : null;
+    const duplicate = this.duplicate?.signature === signature;
+    if (!duplicate) this.duplicate = null;
+    status.notice = null; status.remedy = null; status.busy = true; cx.notify();
     cx.spawn(async cx => {
+      let request = replay;
       try {
-        if (card.kind === 'edit' || card.kind === 'close') {
-          const latest = (await run(exec, showArgs(data.ref), this.context)).issue;
-          if ((card.kind === 'edit' ? editConflict(this.openedIssue, latest, data) : closeConflict(this.openedIssue, latest)) || this.initialCloseConflict) {
-            this.initialCloseConflict = false;
-            // Acknowledge only the fields in this edit. An untouched field may
-            // be edited later, and still needs comparison with what was shown.
-            this.openedIssue = card.kind === 'edit'
-              ? Object.assign({}, this.openedIssue, ...['title', 'body', 'owner', 'priority'].filter(field => Object.hasOwn(data, field)).map(field => ({[field]: latest[field]})))
-              : latest;
-            status.conflict = true;
-            if (card.kind === 'close') card.seed(latest);
-            return;
+        if (!request) {
+          if (card.kind === 'edit' || card.kind === 'close') {
+            const latest = (await run(exec, showArgs(data.ref), this.context)).issue;
+            const keys = card.kind === 'edit' ? ['title', 'body', 'owner', 'priority'].filter(key => Object.hasOwn(data, key)) : card.guard();
+            const changed = changedFields(card.shown, latest, keys);
+            if (changed.length) {
+              for (const key of changed) card.shown[key] = latest[key];
+              status.notice = conflictNotice(card.kind, changed, card.issue);
+              status.remedy = remedyLabel(card.kind, card.issue);
+              this.noticeSignature = signature;
+              return;
+            }
+            if (card.kind === 'close') data.revision = latest.revision;
           }
+          const key = `herdr-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+          const args = actionArgs(card.kind, {...data, idempotencyKey: key, forceNew: duplicate});
+          request = {signature, args, context: {...this.context}, issue: this.cardProps.issue, reply: Boolean(data.reply)};
         }
-        if (card.kind === 'create' && typeof data.parent === 'string' && data.parent.includes('#')) data.project = data.parent.split('#')[0];
-        const result = await run(exec, actionArgs(card.kind, {...data, idempotencyKey: this.cardKey}), this.context);
-        setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
-        notify({title: successTitle(card.kind === 'comment' && data.reply ? 'reply' : card.kind, result.issue || this.cardProps.issue), level: 'success'});
+        await this.commit(card.kind, request.args, request.context, request.issue, request.reply);
+        this.pendingRequest = null; this.duplicate = null;
         if (JSON.stringify(card.values()) === signature) closeOverlay(this.cardProps.overlay);
       } catch (error) {
         status.error = error.message || String(error);
-        if (card.kind === 'close') {
-          try {
-            const latest = (await run(exec, showArgs(data.ref), this.context)).issue;
-            if (closeConflict(this.openedIssue, latest)) { this.openedIssue = latest; card.seed(latest); status.conflict = true; }
-          } catch { /* Keep the original refusal and draft. */ }
+        this.pendingRequest = request && error.exitCode == null ? request : null;
+        if (card.kind === 'create' && error.exitCode != null && error.code === 'duplicate_candidates') {
+          this.duplicate = {signature};
+          status.notice = duplicateNotice(error.candidates);
+          status.remedy = remedyLabel('create'); this.noticeSignature = signature;
+          status.error = null;
         }
-      }
-      finally { status.busy = false; cx.notify(); }
+      } finally { status.busy = false; cx.notify(); }
     });
   }
   openCard(kind, target = {}) {
     const props = cardProps(kind, target);
-    if (kind === 'close' && target.issue) props.issue = {...target.issue};
     openOverlay({mod: 'kata-herdr', kind: 'dialog', modal: true, width: CARD_WIDTH, height: 0.8,
       props: {...props, ...this.context}});
   }
@@ -149,17 +140,14 @@ export default class Kata extends View {
     this.writeBusy = true; this.state.action = pendingLabel(action, issue); cx.notify();
     cx.spawn(async cx => {
       try {
-        const result = await run(exec, actionArgs(action, {ref: issue.qualified_id || issue.short_id}), this.context);
-        setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
-        notify({title: successTitle(action, result.issue || issue), level: 'success'});
+        await this.commit(action, actionArgs(action, {ref: issue.qualified_id || issue.short_id}), this.context, issue, false);
       } catch (error) { notify({title: failureTitle(action, issue), body: error.message || String(error), level: 'error'}); }
       finally { this.writeBusy = false; this.state.action = null; cx.notify(); }
     });
   }
   act(action, cx, reply) {
     const s = this.state, selected = s.issues.find(i => i.uid === s.selected);
-    const detail = s.detail?.issue;
-    const issue = selected && detail && (detail.uid === selected.uid) ? {...selected, ...detail, qualified_id: selected.qualified_id || detail.qualified_id} : selected;
+    const issue = selected;
     if (action === 'create') { this.openCard('create'); return; }
     if (!issue) return;
     if (action === 'child') { this.openCard('create', {parent: issue}); return; }
@@ -277,7 +265,14 @@ export default class Kata extends View {
     } else if (row && (key === 'right' || key === 'l') && s.folded.has(row.issue.uid)) this.toggle(row.issue, cx);
   }
   render(cx) {
-    if (this.card) return this.card.render(this.cardStatus, theme(), {save: cx => this.saveCard(cx), cancel: () => { if (!this.cardStatus.busy) closeOverlay(this.cardProps.overlay); }});
+    if (this.card) {
+      if (this.noticeSignature && JSON.stringify(this.card.values()) !== this.noticeSignature) {
+        this.noticeSignature = null; this.duplicate = null;
+        this.cardStatus.notice = null; this.cardStatus.remedy = null;
+      }
+      const status = this.cardStatus;
+      return this.card.render(status, theme(), {save: cx => this.saveCard(cx), cancel: () => { if (!this.cardStatus.busy) closeOverlay(this.cardProps.overlay); }});
+    }
     const changed = shared('kata-herdr.changed');
     if (!checking() && changed !== this.changed) { this.changed = changed; cx.spawn(async cx => this.reloadList(cx, true)); }
     const s = this.state, t = theme(), h = this.handlers;

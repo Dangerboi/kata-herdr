@@ -6,6 +6,7 @@ if [[ ${1:-} != --inside ]]; then
   trap 'rm -rf "$root"' EXIT
   mkdir -p "$root/home" "$root/kata" "$root/app" "$root/config" "$root/state" "$root/data" "$root/cache" "$root/repo"
   printf '%s\n' '{"frame.welcomed":"skipped"}' > "$root/app/shared.json"
+  printf '%s\n' '{"last_run":"0.1.18","presented":[]}' > "$root/app/update-notes.json"
   env -i PATH="$PATH" HOME="$root/home" HERDR_APP_HOME="$root/app" KATA_HOME="$root/kata" \
     XDG_CONFIG_HOME="$root/config" XDG_STATE_HOME="$root/state" XDG_DATA_HOME="$root/data" XDG_CACHE_HOME="$root/cache" \
     HC_SESSION="k${root##*.}" KATA_AUTHOR=fixture@example.invalid KATA_TELEMETRY_ENABLED=false \

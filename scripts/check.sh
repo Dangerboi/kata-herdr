@@ -11,15 +11,14 @@ root=$(cd "$(dirname "$0")/.." && pwd)
   mkdir -p "$HERDR_APP_HOME/mods"
   cp -R "$1/mods/kata-herdr" "$HERDR_APP_HOME/mods/kata-herdr"
   herdr-app check "$HERDR_APP_HOME/mods/kata-herdr"
+  mv "$HERDR_APP_HOME/mods/kata-herdr/main.js" "$HERDR_APP_HOME/mods/kata-herdr/production.js"
   for card in create edit close comment; do
-    CARD_KIND="$card" python3 - "$1/mods/kata-herdr/main.js" "$HERDR_APP_HOME/mods/kata-herdr/main.js" <<'"'"'PY'"'"'
-import os, pathlib, sys
-source = pathlib.Path(sys.argv[1]).read_text()
-needle = "const props = {...(initial || {}), ...(herdrProps() || {})};"
-assert needle in source
-source = source.replace(needle, needle + " Object.assign(props, {card: " + repr(os.environ["CARD_KIND"]) + ", issue: {qualified_id: \"example-project#test\", short_id: \"test\", title: \"Fixture\", revision: 1}});")
-pathlib.Path(sys.argv[2]).write_text(source)
-PY
+    cat > "$HERDR_APP_HOME/mods/kata-herdr/main.js" <<EOF
+import Production from "./production.js";
+export default class Harness extends Production {
+  init(props, cx) { super.init({...props, card: "$card", issue: {qualified_id:"example-project#test", short_id:"test", title:"Fixture", body:"Body", owner:"", priority:1, revision:1, content_revision:1}}, cx); }
+}
+EOF
     herdr-app check "$HERDR_APP_HOME/mods/kata-herdr"
   done
 ' _ "$root"

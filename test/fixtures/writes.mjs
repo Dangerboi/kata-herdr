@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {realpathSync} from 'node:fs';
 import {join, dirname, basename} from 'node:path';
-import {actionArgs, editConflict} from '../../mods/kata-herdr/lib/actions.js';
+import {actionArgs, changedFields} from '../../mods/kata-herdr/lib/actions.js';
 import {run, showArgs} from '../../mods/kata-herdr/lib/kata.js';
 // Refuse before spawning Kata unless the disposable fixture owns every path.
 try {
@@ -33,14 +33,16 @@ await run(exec, ['projects','create','foreign-project'], ctx);
 const foreign = await run(exec, ['create','--project=foreign-project','--','Foreign fixture parent'], ctx);
 const foreignRef = `foreign-project#${foreign.issue.short_id}`;
 assert.equal((await show(foreignRef)).issue.qualified_id, undefined);
-const foreignChild = await invoke('create', {project:'foreign-project', parent:foreignRef, title:'Foreign fixture child', idempotencyKey:'foreign-child'});
+const foreignChild = await invoke('create', {parent:foreignRef, title:'Foreign fixture child', idempotencyKey:'foreign-child'});
 const foreignChildRef = `foreign-project#${foreignChild.issue.short_id}`;
 await invoke('comment', {ref:foreignRef, body:'Foreign comment', idempotencyKey:'foreign-comment'});
 assert.equal((await show(foreignRef)).comments.at(-1).body, 'Foreign comment');
 assert.equal((await show(foreignChildRef)).parent.qualified_id, foreignRef);
 await assert.rejects(invoke('create', {title:'Fixture parent', idempotencyKey:'duplicate-title'}), error => {
-  assert.match(error.message, /example-project#/); assert.match(error.message, /--force-new/); return true;
+  assert.ok(error.candidates.includes(parent)); return true;
 });
+const forced = await invoke('create', {title:'Fixture parent', forceNew:true, idempotencyKey:'force-new'});
+assert.notEqual(forced.issue.short_id, process.env.FIXTURE_ISSUE);
 const created = await invoke('create', {title:'-Synthetic write child 雪', body:'-first\nsecond', parent, idempotencyKey:'fixture-create'});
 const ref = `example-project#${created.issue.short_id}`;
 assert.ok(ref);
@@ -53,7 +55,7 @@ const before = (await show(ref)).issue;
 await invoke('edit', {ref, body:'-edited\n雪'});
 const edited = (await show(ref)).issue;
 assert.equal(edited.body, '-edited\n雪');
-assert.equal(editConflict(before, edited, {body:'draft'}), true);
+assert.deepEqual(changedFields(before, edited, ['body']), ['body']);
 const first = await invoke('comment', {ref, body:'Synthetic parent comment', idempotencyKey:'fixture-comment'});
 const comment = first.comment.uid;
 assert.ok(comment);
@@ -67,7 +69,9 @@ await assert.rejects(invoke('close', {...close, revision:initial.revision}), err
   console.log(`stale close refusal: ${error.message}`);
   return true;
 });
-await invoke('close', {...close, revision:current.revision});
+const closed = await invoke('close', {...close, revision:current.revision});
+const replay = await invoke('close', {...close, revision:current.revision});
+assert.equal(replay.issue.uid, closed.issue.uid);
 assert.equal((await show(ref)).issue.status, 'closed');
 await invoke('reopen', {ref});
 const result = await show(ref);

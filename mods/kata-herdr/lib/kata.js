@@ -34,8 +34,7 @@ export function parse(result) {
     const message = error?.message || result.stderr || `kata exited ${result.code}`;
     const candidates = (Array.isArray(error?.data?.candidates) ? error.data.candidates : [])
       .map(c => c?.qualified_id).filter(ref => typeof ref === 'string' && /^[A-Za-z0-9_.-]+#[A-Za-z0-9_-]+$/.test(ref));
-    const guidance = error?.code === 'duplicate_candidates' ? [candidates.length ? `Candidates: ${candidates.join(', ')}` : '', typeof error.hint === 'string' ? error.hint : ''].filter(Boolean).join('. ') : '';
-    throw {kind: classify(error || {exitCode: result.code}), code: error?.code, exitCode: result.code, message: [message.split('\n')[0], guidance].filter(Boolean).join('. ')};
+    throw {kind: classify(error || {exitCode: result.code}), code: error?.code, exitCode: result.code, message: message.split('\n')[0], candidates};
   }
   let value;
   try { value = JSON.parse(result.stdout); } catch (error) {
@@ -53,7 +52,7 @@ export function classify(error, launch = false) {
   return 'other';
 }
 export async function listAll(exec, ctx, query = defaultQuery, page = {limit: 0}) {
-  const issues = [], seen = new Set();
+  const issues = [];
   let cursor, limit = page.limit;
   for (;;) {
     let result;
@@ -69,8 +68,6 @@ export async function listAll(exec, ctx, query = defaultQuery, page = {limit: 0}
     issues.push(...result.issues);
     if (result.complete) return issues;
     if (!result.next_cursor) throw {kind: 'other', message: 'Incomplete kata list: cursor pagination unavailable'};
-    if (seen.has(result.next_cursor)) throw {kind: 'other', message: 'Incomplete kata list: repeated cursor'};
-    seen.add(result.next_cursor);
     cursor = result.next_cursor;
   }
 }
