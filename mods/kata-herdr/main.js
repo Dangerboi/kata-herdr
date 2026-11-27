@@ -648,7 +648,7 @@ export default class Kata extends View {
       return;
     }
     if (s.menu?.open) { menuKey(event, s, this.handlers, cx); return; }
-    if ((key === 'b' || key === '5') && !event.is_held) { this.board.enabled = !this.board.enabled; if (this.board.enabled && s.collection?.view !== 'project' && s.folderProject) this.openCollection({view:'project', projectUid:s.folderProject.uid}, cx); else this.reloadList(cx, true); s.focus = 'list'; cx.notify(); return; }
+    if ((key === 'b' || key === '5') && !event.is_held) { this.board.enabled = !this.boardVisible(); if (this.board.enabled && s.collection?.view !== 'project' && s.folderProject) this.openCollection({view:'project', projectUid:s.folderProject.uid}, cx); else this.reloadList(cx, true); s.focus = 'list'; cx.notify(); return; }
     if (this.boardVisible() && s.focus === 'list' && this.boardKey(key, event, cx)) return;
     if ((key === 'w' || key === 'shift-w') && !event.is_held) { this.openAgentPicker(cx); return; }
     if (key === '/' ) { this.searching = true; this.search.set_value(s.text); this.search.focus(); cx.notify(); return; }

@@ -706,3 +706,19 @@ test('worker refresh sends its query through transport and surfaces an unsupport
   version=2; pane.refreshWorker(cx); await task;
   assert.match(pane.workerRuns.error.message,/Unsupported/);
 });
+
+test('Board shortcut reopens the project after menu navigation to Inbox', () => {
+  const pane = new Kata(), project = {uid:'p1',name:'alpha'};
+  pane.context={}; pane.generation=0; pane.detailVersion=0;
+  pane.board={enabled:true,empty:null,drag:null,pending:new Set(),notice:null};
+  pane.state={collection:{view:'project',projectUid:'p1'},folderProject:project,projectRow:project,issues:[],rows:[],groups:[],selected:null,focus:'list',menu:{open:false},views:[],filters:{status:'',owner:'',labels:[]},text:''};
+  pane.reloadList=()=>{}; pane.handlers={openCollection:(key,cx)=>pane.openCollection(key,cx)};
+  const cx={notify(){}};
+  pane.handlers.openCollection({view:'inbox'},cx);
+  assert.equal(pane.boardVisible(),false);
+  pane.key({keystroke:'b',is_held:false},cx);
+  assert.deepEqual(pane.state.collection,{view:'project',projectUid:'p1'});
+  assert.equal(pane.boardVisible(),true);
+  pane.key({keystroke:'5',is_held:false},cx);
+  assert.equal(pane.boardVisible(),false);
+});
