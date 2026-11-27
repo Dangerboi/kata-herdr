@@ -98,3 +98,13 @@ test('uncertain revoke after context change still signals other panes', async ()
   await session.open('credentials'); session.ask(session.input().rows[0]); const write=session.confirm(); session.setContext({folder:'/other'});
   wait.reject({kind:'other',message:'secret'}); await write; assert.equal(signals,1); assert.equal(session.input().notice,null);
 });
+
+test('switch staging rejects failed initial reads and discards superseded staged reads', async () => {
+  const {session}=setup(); await session.open('daemons');
+  const failed=await session.stageSwitch('beta',async()=>{throw Error('private failure');});
+  assert.equal(failed.ok,false); assert.match(session.input().notice.text,/could not be completed/i); assert(!JSON.stringify(session.input()).includes('private'));
+  const pending=deferred(); const first=session.stageSwitch('beta',()=>pending.promise);
+  await Promise.resolve(); await Promise.resolve();
+  const second=await session.stageSwitch('alpha',async()=>{}); assert.equal(second.ok,true);
+  pending.resolve(); assert.deepEqual(await first,{ok:false,stale:true});
+});

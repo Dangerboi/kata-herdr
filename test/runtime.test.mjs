@@ -864,3 +864,57 @@ test('ambiguous token creation signals consumers, preserves draft, and blocks bl
     pane.saveCard(cx); assert.equal(calls.length,1);
   }
 });
+
+test('token success retains a changed draft and does not duplicate the completed request', async () => {
+  let finish; let data={actor:'a',issue:'p#1',expiresIn:'1h',tokenFile:'/fixture/one'};
+  const t=setup({kind:'token',invalid:()=>null,values:()=>data},()=>new Promise(r=>finish=r));
+  const pending=t.save(); data={...data,tokenFile:'/fixture/two'}; finish({code:0,stdout:JSON.stringify({kata_api_version:1,token:{id:1}})}); await pending;
+  assert.deepEqual(t.closed,[]); assert.match(t.pane.cardStatus.notice,/created/i); assert.equal(data.tokenFile,'/fixture/two');
+  const next=t.save(); assert.equal(t.calls.length,2); finish({code:0,stdout:JSON.stringify({kata_api_version:1,token:{id:2}})}); await next;
+  assert.deepEqual(t.closed,['o']);
+});
+
+test('switch ready diagnosis followed by failed project read preserves old context and rows', async () => {
+  const pane=new Kata(); pane.context={folder:'/fixture',daemon:'old'}; pane.generation=0; pane.detailVersion=0;
+  pane.state={issues:[{uid:'old'}],rows:[{issue:{uid:'old'}}],selected:'old',collection:{view:'folder'}};
+  globalThis.herdrFixture={exec:async (_cmd,args)=>{
+    if(args.includes('diagnose')) return {code:0,stdout:JSON.stringify({kata_api_version:1,selected:{state:'ready',profile:'new'}})};
+    return {code:1,stderr:JSON.stringify({error:{message:'unavailable'}})};
+  }};
+  const cx={notify(){},spawn(fn){task=fn(cx);}}; let task;
+  pane.operator=pane.makeOperator(cx); await pane.operator.open('daemons');
+  // Supply a configured candidate without relying on a real config file.
+  pane.operator.stageSwitch=async (_name,read)=>{ try { if (read) await read({folder:'/fixture',daemon:'new'}); return {ok:true,context:{folder:'/fixture',daemon:'new'}}; } catch {return {ok:false};} };
+  pane.pageAction('switch',{name:'new'},cx); await task;
+  assert.equal(pane.context.daemon,'old'); assert.equal(pane.state.selected,'old'); assert.equal(pane.state.issues[0].uid,'old');
+});
+
+test('switch initial read accepts unbound folder only when all-open read succeeds', async () => {
+  const pane=new Kata(); let failFallback=false; const calls=[];
+  globalThis.herdrFixture={exec:async (_cmd,args)=>{
+    calls.push(args);
+    if(args.includes('projects')) return {code:0,stdout:JSON.stringify({kata_api_version:1,projects:[]})};
+    if(args.includes('list') && !args.includes('--all')) return {code:1,stderr:JSON.stringify({error:{code:'project_not_initialized',message:'unbound'}})};
+    if(failFallback) return {code:1,stderr:'failed'};
+    return {code:0,stdout:JSON.stringify({kata_api_version:1,issues:[],complete:true})};
+  }};
+  await pane.readSwitchInitial({folder:'/fixture',daemon:'new'}); assert(calls.some(a=>a.includes('--all')));
+  failFallback=true; await assert.rejects(pane.readSwitchInitial({folder:'/fixture',daemon:'new'}));
+});
+
+test('token card preserves whitespace edits and prevents resending the completed values', async () => {
+  const card=openCard(cardProps('token',{}),cardCx);
+  for (const [name,value] of Object.entries({actor:'worker',issue:'p#1',expiresIn:'1h',tokenFile:'/fixture/token'})) card.texts.get(name).state.set_value(value);
+  let finish; const t=setup(card,()=>new Promise(r=>finish=r)); const pending=t.save();
+  card.texts.get('actor').state.set_value('worker '); finish({code:0,stdout:JSON.stringify({kata_api_version:1,token:{id:1}})}); await pending;
+  assert.deepEqual(t.closed,[]); assert.equal(card.texts.get('actor').state.value(),'worker '); assert.match(t.pane.cardStatus.notice,/created/i);
+  await t.save(); assert.equal(t.calls.length,1); assert.match(t.pane.cardStatus.notice,/already created/i);
+});
+
+test('uncertain second token creation keeps the new draft and blocks another submission', async () => {
+  let finish, count=0; let data={actor:'a',issue:'p#1',expiresIn:'1h',tokenFile:'/fixture/one'};
+  const t=setup({kind:'token',invalid:()=>null,values:()=>data},()=>++count===1 ? new Promise(r=>finish=r) : Promise.reject(Error('lost secret')));
+  const pending=t.save(); data={...data,tokenFile:'/fixture/two'}; finish({code:0,stdout:JSON.stringify({kata_api_version:1,token:{id:1}})}); await pending;
+  await t.save(); assert.match(t.pane.cardStatus.error,/may have been created/i); assert.equal(data.tokenFile,'/fixture/two');
+  await t.save(); assert.equal(t.calls.length,2); assert.deepEqual(t.closed,[]);
+});

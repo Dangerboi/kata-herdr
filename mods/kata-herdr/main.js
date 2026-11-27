@@ -173,11 +173,28 @@ export default class Kata extends View {
     if (name === 'create') { const issue = this.state.foreign || this.state.issues.find(i => i.uid === this.state.selected); this.openCard('token', {issue}); }
     else if (name === 'revoke') this.operator.ask(row);
     else if (name === 'switch' && row) cx.spawn(async cx => {
-      const base = this.context;
-      const result = await this.operator.stageSwitch(row.name);
-      if (this.context !== base || !result.ok) return;
+      const base = this.context, generation = this.generation;
+      const result = await this.operator.stageSwitch(row.name, context => this.readSwitchInitial(context));
+      if (this.context !== base || this.generation !== generation || !result.ok) return;
       this.resetContext(result.context); this.operator.refresh(); this.reloadList(cx, true); cx.notify();
     });
+  }
+  async readSwitchInitial(context) {
+    const catalog = await run(exec, ['projects', 'list'], context);
+    if (!Array.isArray(catalog.projects)) throw new Error('Invalid project list response');
+    const projects = catalog.projects.filter(p => p.active !== false);
+    const filters = {status:'', owner:'', labels:[]};
+    const read = collection => readCollection({readAll: query => listAll(exec, context, query), projects, collection, filters, text:'', today:localDay(new Date())});
+    try {
+      await read({view:'folder'});
+      const diagnosis = await run(exec, ['daemon', 'diagnose'], context);
+      const project = activeProject(projects, diagnosis.project_uid);
+      if (!project) throw new Error('Cannot resolve folder project');
+      if (this.layoutBoard && this.board?.enabled) await read({view:'project', projectUid:project.uid});
+    } catch (error) {
+      if (error.kind !== 'unbound') throw error;
+      await read({view:'all-open'});
+    }
   }
   initAgentPicker(props, cx) {
     this.pickerProps = props;
@@ -277,6 +294,9 @@ export default class Kata extends View {
     const invalid = card.invalid();
     if (invalid) { status.error = invalid; cx.notify(); return; }
     const data = card.values();
+    if (card.kind === 'token' && this.completedTokenDrafts?.has(JSON.stringify(data))) {
+      status.notice = 'This token was already created. Change the draft before creating another token.'; cx.notify(); return;
+    }
     if (card.kind === 'filter' || card.kind === 'view') {
       try {
         if (card.kind === 'view') setShared(VIEWS_KEY, saveView(shared(VIEWS_KEY), data.view, data.previousName));
@@ -304,12 +324,16 @@ export default class Kata extends View {
       return;
     }
     if (card.kind === 'token') {
+      const draft = card.draftSignature?.() ?? JSON.stringify(data);
       status.busy = true; status.error = null; cx.notify();
       cx.spawn(async cx => {
         try {
           await createToken((args, context) => run(exec, args, context), this.context, data);
           setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
-          closeOverlay(this.cardProps.overlay);
+          const signature = JSON.stringify(data);
+          (this.completedTokenDrafts ||= new Set()).add(signature);
+          if ((card.draftSignature?.() ?? JSON.stringify(card.values())) === draft) closeOverlay(this.cardProps.overlay);
+          else { status.busy = false; status.notice = 'Token created. Your changed draft has been kept; review it before creating another token.'; cx.notify(); }
         } catch (error) {
           if (uncertainWrite(error)) { status.outcomeUnknown = true; setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`); }
           status.error = safeError(error, 'create').message; status.busy = false; cx.notify();

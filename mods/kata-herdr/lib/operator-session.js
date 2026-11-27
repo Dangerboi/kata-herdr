@@ -115,7 +115,7 @@ export function createOperatorSession(deps, initialContext = {}) {
         return {ok: false};
       }
     },
-    async stageSwitch(name) {
+    async stageSwitch(name, readInitial = async () => {}) {
       if (page !== 'daemons' || !state.rows.some(row => row.name === name)) return {ok: false};
       const e = epoch, r = ++switchRequest, next = {...context, daemon: name};
       const current = () => e === epoch && r === switchRequest && page === 'daemons';
@@ -125,6 +125,8 @@ export function createOperatorSession(deps, initialContext = {}) {
         const selected = status.selected;
         const matches = selected?.profile ? selected.profile === name : selected?.source === 'daemon_flag';
         if (selected?.state !== 'ready' || !matches) { state = {...state, notice: {tone: 'error', text: 'The selected daemon is not ready.'}}; emit(); return {ok: false}; }
+        await readInitial(next);
+        if (!current()) return {ok: false, stale: true};
         return {ok: true, context: next};
       } catch (error) { if (!current()) return {ok: false, stale: true}; state = {...state, notice: {tone: 'error', text: safeError(error).message}}; emit(); return {ok: false}; }
     },

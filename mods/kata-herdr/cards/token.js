@@ -22,6 +22,7 @@ export class TokenCard extends Form {
     this.focusFirst(cx, 'actor');
   }
   seed() {}
+  draftSignature() { return JSON.stringify(['actor', 'name', 'issue', 'expiresIn', 'tokenFile'].map(name => this.value(name))); }
   /** A fresh object on every call; nothing here outlives the card. */
   values() {
     const out = {actor: this.value('actor').trim()};
