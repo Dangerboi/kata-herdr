@@ -14,14 +14,17 @@ export class Form {
     this.handle = cx.focus_handle();
     this.texts = new Map();   // name -> {state, multi, tab}
     this.focused = null;
+    this.drawn = [];          // the text fields this render drew, filled by input()
+    this.stops = [];          // as of the last render: those fields in their `tab` order, for Tab
+    this.refocus = null;      // focusFirst's one delayed retry, until a field takes the keyboard
     this.h = null;            // the runtime's {save, cancel}, refreshed on every render
   }
-  /** One retained text field, created only from init. `tab` is its place in the native Tab order. */
+  /** One retained text field, created only from init. `tab` is its place in the card's Tab order. */
   text(name, {placeholder = '', value = '', rows = 0, submits = false, tab = 0} = {}, cx) {
     const state = rows ? TextareaState.new({placeholder, value, rows}) : InputState.new({placeholder, value});
     if (rows) state.set_soft_wrap(true);
     state.on('change', (_e, cx) => cx.notify());
-    state.on('focus', (_e, cx) => { this.focused = name; cx.notify(); });
+    state.on('focus', (_e, cx) => { this.focused = name; this.settle(); cx.notify(); });
     state.on('blur', (_e, cx) => { if (this.focused === name) this.focused = null; cx.notify(); });
     if (submits) state.on('submit', (_e, cx) => this.h?.save(cx));
     this.texts.set(name, {state, multi: Boolean(rows), tab});
@@ -31,23 +34,39 @@ export class Form {
   /** Puts the keyboard in the first field once the dialog is mounted. */
   focusFirst(cx, name = this.texts.keys().next().value) {
     const state = this.texts.get(name)?.state; if (!state) return;
-    state.focus(); cx.timer.after(120, () => state.focus());
+    // The retry covers a mount that takes the keyboard back; it is cancelled once any field has it.
+    this.settle(); state.focus();
+    if (this.focused == null) this.refocus = cx.timer.after(120, () => { this.refocus = null; if (this.focused == null) state.focus(); });
   }
+  settle() { this.refocus?.cancel(); this.refocus = null; }
   /** The keys a fresh Save compares between `shown` and the Issue as it is now; none by default. */
   guard() { return []; }
-  release() { for (const {state} of this.texts.values()) state.release(); this.texts.clear(); this.handle?.release(); }
+  release() { this.settle(); for (const {state} of this.texts.values()) state.release(); this.texts.clear(); this.handle?.release(); }
 
-  /** Ctrl/Cmd+S saves; Esc cancels. Tab and Shift+Tab are the window's own, over each control's tab_index. */
+  /**
+   * Ctrl/Cmd+S saves; Esc cancels. Base's Input and Textarea own their focus and take no tab_index,
+   * so while a text field holds the keyboard, Tab and Shift+Tab move it to the next or previous
+   * field drawn, in `tab` order. From a button or an option, Tab is the window's, over their tab_index.
+   */
   key(event, cx) {
     const key = event.keystroke;
     if (key === 'ctrl-s' || key === 'cmd-s') { cx.stop_propagation(); this.h?.save(cx); }
     else if (key === 'escape') { cx.stop_propagation(); this.h?.cancel(cx); }
+    else if ((key === 'tab' || key === 'shift-tab') && this.step(key === 'tab' ? 1 : -1)) cx.stop_propagation();
+  }
+  /** Moves the keyboard `by` fields from the focused one, wrapping; false when no field has it. */
+  step(by) {
+    const names = this.stops, at = names.indexOf(this.focused);
+    if (at < 0) return false;
+    this.texts.get(names[(at + by + names.length) % names.length])?.state.focus();
+    return true;
   }
 
   /** A text field's native frame. Stays editable while a save is out: the runtime sends what it read at Save. */
   input(name, t) {
-    const {state, multi, tab} = this.texts.get(name), focused = this.focused === name;
-    return (multi ? Textarea.new(state) : Input.new(state).h(32).items_center()).tab_index(tab)
+    const {state, multi} = this.texts.get(name), focused = this.focused === name;
+    this.drawn.push(name);
+    return (multi ? Textarea.new(state) : Input.new(state).h(32).items_center())
       .w_full().px(10).when(multi, el => el.py(8)).rounded(6).border_1().border_color(focused ? t.accent : t.input)
       .bg(t.background).text_size(13).text_color(t.foreground);
   }
@@ -59,6 +78,7 @@ export class Form {
    */
   frame({title, ref, fields, primary, status, h, t, hint = 'Ctrl+S saves · Esc cancels'}) {
     this.h = h;
+    this.stops = this.drawn.sort((a, b) => this.texts.get(a).tab - this.texts.get(b).tab); this.drawn = [];
     const busy = Boolean(status?.busy), notice = status?.notice || '';
     // The card's own check reads as written; anything else is Kata refusing the write.
     const error = !status?.error ? '' : status.error === this.invalid?.() ? status.error : sentence(status.error);

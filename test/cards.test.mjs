@@ -62,3 +62,22 @@ test('comment card replies to the chosen comment', () => {
   type(card, 'body', '-reply\n雪');
   assert.deepEqual(card.values(), {ref: 'p#ab12', body: '-reply\n雪', reply: 'c1'});
 });
+
+test('Tab walks the drawn text fields in tab order and leaves other stops to the window', () => {
+  const card = openCard(cardProps('close', {issue: {qualified_id: 'p#ab12', short_id: 'ab12'}}), cx);
+  const moved = [];
+  for (const [name, {state}] of card.texts) state.focus = () => { moved.push(name); state.handlers.focus({}, {notify() {}}); };
+  const t = new Proxy({}, {get: () => '#000'}), h = {save() {}, cancel() {}};
+  const press = keystroke => { let stopped = false; card.key({keystroke}, {stop_propagation: () => { stopped = true; }}); return stopped; };
+  card.render(null, t, h);
+  assert.equal(press('tab'), false, 'no field holds the keyboard: the window moves it');
+  card.texts.get('message').state.focus();
+  assert.equal(press('tab'), true); assert.equal(press('tab'), true); assert.equal(press('shift-tab'), true);
+  assert.deepEqual(moved, ['message', 'evidence', 'message', 'evidence']);
+  card.reason = 'duplicate'; card.render(null, t, h);
+  card.texts.get('message').state.focus(); moved.length = 0;
+  press('tab'); press('tab'); press('shift-tab');
+  assert.deepEqual(moved, ['duplicate', 'message', 'duplicate'], 'only drawn fields: duplicate (4), message (5); evidence is hidden');
+  card.texts.get('duplicate').state.handlers.blur({}, {notify() {}});
+  assert.equal(press('shift-tab'), false);
+});
