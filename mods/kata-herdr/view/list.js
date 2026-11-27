@@ -2,6 +2,7 @@
 import { div } from 'gpui-kit';
 import { v_flex, h_flex, v_virtual_list, Scrollbar } from 'gpui-base';
 import { settings } from 'herdr';
+import { renderGroupRow } from './collections.js';
 import { age, priorityTone, dateBadge } from '../lib/format.js';
 
 const ROW_H = 28, COLUMNS_H = 26, INDENT = 16, GAP = 6, EDGE = 28, ROWS_TOP = 4;
@@ -27,7 +28,7 @@ function compactDate(badge, now = new Date()) {
 
 /** Which optional columns to draw: a column with no value in any row is dropped; Owner hides beside the detail. */
 function columns(state) {
-  const issues = state.rows.map(row => row.issue);
+  const issues = state.rows.map(row => row.issue).filter(Boolean);
   return {
     priority: issues.some(hasPriority),
     children: issues.some(i => i.child_counts?.total > 0),
@@ -89,11 +90,11 @@ export function renderList(state, t, handlers) {
     .when(state.wide, el => el.w('46%').flex_none().border_r(1).border_color(t.border))
     .when(!state.wide, el => el.flex_1());
   if (!rows.length) return column.child(div().p(14).text_size(12).text_color(t.dim).child(state.loading ? 'Loading issues…' : 'No Issues'));
-  let list = v_virtual_list('kata-rows', rows.length, ROW_H, index => rows[index].issue.uid,
-    range => rows.slice(range.start, range.end).map(entry => row(entry, state, cols, room, t)))
+  let list = v_virtual_list('kata-rows', rows.length, ROW_H, index => rows[index].issue?.uid || rows[index].id,
+    range => rows.slice(range.start, range.end).map(entry => entry.kind === 'group' ? renderGroupRow(entry, t) : row(entry, state, cols, room, t)))
     .absolute().inset_0()
     .on_item_click((uid, cx) => {
-      const entry = rows.find(r => r.issue.uid === uid);
+      const entry = rows.find(r => r.issue?.uid === uid);
       if (!entry) return;
       // No click_count on a virtual-list click: a click on the selected row opens it.
       if (uid === state.selected) handlers.open(entry.issue, cx); else handlers.select(entry.issue, cx);

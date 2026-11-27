@@ -25,6 +25,9 @@ export function renderHeader(state, t, handlers) {
   return h_flex().h(HEADER_H).flex_none().px(14).gap(8).items_center().border_b(1).border_color(t.border)
     .when(narrowDetail, el => el.child(div().id('kata-back').w(20).flex_none().cursor_pointer().text_color(t.muted)
       .hover(s => s.text_color(t.foreground)).on_click((_e, cx) => handlers.back(cx)).child('←')))
+    .when(!narrowDetail, el => el.child(div().id('kata-menu-button').h(24).px(8).flex_none().flex().items_center().gap(4).rounded(6)
+      .cursor_pointer().text_size(12).text_color(t.muted).hover(s => s.text_color(t.foreground).bg(t.hover))
+      .on_click((_e, cx) => handlers.openMenu(cx)).child('☰ Menu')))
     .child(div().flex_none().font_semibold().child('Kata'))
     .when(Boolean(state.project), el => el.child(chip(state.project, t, 200)))
     .child(div().flex_1().min_w(0))
@@ -51,12 +54,14 @@ export function renderConnectionWarning(state, t, _handlers) {
 
 // The write keys come first: they are what the footer is there to teach.
 const WRITE_HINTS = 'N new · E edit · T claim · X close · C comment';
+// Collections keys. Clearing filters is left to the context line's chips until its chord is settled.
+const COLLECTION_HINTS = 'Esc menu · / search · Shift+S status · Shift+F filter · Shift+P projects · Shift+I inbox · Shift+C clear';
 export function renderFooter(state, t, _handlers) {
   const comments = state.tab === 'comments' && (state.detail?.comments || []).length > 0;
   const hints = state.focus === 'detail'
     ? `${comments ? '↑↓ comment · Shift+R reply · ' : ''}${WRITE_HINTS} · ←→ tab · ${state.wide ? 'Tab list' : 'Esc back'}`
-    : `${WRITE_HINTS} · ↑↓ move · ←→ fold · Enter open · Ctrl+R refresh`;
-  const index = state.rows.findIndex(row => row.issue.uid === state.selected);
+    : `${WRITE_HINTS} · ${COLLECTION_HINTS} · ↑↓ move · ←→ fold · Enter open · Ctrl+R refresh`;
+  const index = state.rows.findIndex(row => row.issue?.uid === state.selected);
   return h_flex().h(FOOTER_H).flex_none().px(14).gap(8).items_center().border_t(1).border_color(t.border).text_size(11).text_color(t.dim)
     .child(div().flex_1().min_w(0).truncate().child(hints))
     .when(state.rows.length > 0, el => el.child(div().flex_none().child(`${index >= 0 ? index + 1 : 0} of ${state.rows.length}`)));

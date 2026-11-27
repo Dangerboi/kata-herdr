@@ -224,3 +224,57 @@ test('a second quick write reports busy without running Kata', () => {
   t.pane.writeBusy=true; t.pane.quickWrite('claim',{qualified_id:'p#id'},{}); assert.match(t.notices.at(-1).title,/still running/);
   assert.deepEqual(t.calls,[]);
 });
+
+test('saved view writes re-read shared state and reject malformed data', () => {
+  let current = {version: 1, views: []};
+  const closed = [];
+  globalThis.herdrFixture = {shared: () => current, setShared: (key, value) => { if (key === 'kata-herdr.views') current = value; }, closeOverlay: id => closed.push(id)};
+  const pane = new Kata();
+  const view = {name: 'Mine', base: {view: 'all-open'}, filters: {status: '', owner: '', labels: []}, text: ''};
+  pane.card = {kind: 'view', invalid: () => null, values: () => ({view, previousName: null})};
+  pane.cardProps = {target: 'pane', overlay: 'card'};
+  pane.cardStatus = {busy: false, loading: false};
+  const cx = {notify() {}};
+  pane.saveCard(cx);
+  assert.equal(current.views[0].name, 'Mine');
+  const reopened = new Kata(); reopened.state = {}; reopened.readSharedViews();
+  assert.equal(reopened.state.views[0].name, 'Mine');
+  assert.deepEqual(closed, ['card']);
+  current = {version: 2, views: []};
+  pane.saveCard(cx);
+  assert.match(pane.cardStatus.error, /Unsupported/);
+  assert.deepEqual(current, {version: 2, views: []});
+  assert.deepEqual(closed, ['card']);
+});
+
+test('create resolves the selected project immediately before writing and refuses a missing UID', async () => {
+  const calls = [];
+  let projects = [{uid:'other', name:'other', active:true}];
+  globalThis.herdrFixture = {exec: async (_cmd, args) => {
+    calls.push(args);
+    return {code: 0, stdout: JSON.stringify(args[0] === 'projects' ? {kata_api_version:1, projects} : {kata_api_version:1, issue:{short_id:'a'}})};
+  }, setShared() {}, notify() {}, closeOverlay() {}};
+  const pane = new Kata(); pane.context = {folder:'/fixture'};
+  pane.card = {kind:'create', invalid:() => null, values:() => ({title:'Fixture'})};
+  pane.cardProps = {projectUid:'other', overlay:'card'}; pane.cardStatus = {busy:false, loading:false};
+  let task; const cx = {notify() {}, spawn(fn) { task = fn(cx); }};
+  pane.saveCard(cx); await task;
+  assert.ok(calls[1].includes('--project=other'));
+  projects = []; pane.saveCard(cx); await task;
+  assert.match(pane.cardStatus.error, /no longer active/);
+  assert.equal(calls.length, 3);
+});
+
+test('an old detail response cannot replace a later selection of the same issue', async () => {
+  let resolveFirst;
+  globalThis.herdrFixture = {exec: () => new Promise(resolve => { resolveFirst = resolve; })};
+  const pane = new Kata();
+  pane.context = {folder:'/fixture'}; pane.generation = 1; pane.detailVersion = 1;
+  pane.state = {issues:[{uid:'a', qualified_id:'p#a'}], selected:'a', foreign:null, detail:null, commentIndex:0};
+  let task; const cx = {notify() {}, spawn(fn) { task = fn(cx); }};
+  pane.reloadDetail(cx);
+  pane.detailVersion += 2; // The user selected another issue, then returned to this one.
+  resolveFirst({code:0, stdout:JSON.stringify({kata_api_version:1, issue:{uid:'a', title:'stale'}})});
+  await task;
+  assert.equal(pane.state.detail, null);
+});

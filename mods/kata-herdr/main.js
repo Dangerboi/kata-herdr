@@ -1,12 +1,17 @@
-import { View } from 'gpui-kit';
-import { h_flex, v_flex, VirtualListScrollHandle } from 'gpui-base';
-import { checking, closeOverlay, exec, focused, nextCommand, notify, openOverlay, panes, props as herdrProps, setShared, shared, spaces, theme } from 'herdr';
-import { resolveFolder, canRecover, recoveredFolder } from './lib/folder.js';
+import { View, div } from 'gpui-kit';
+import { h_flex, v_flex, VirtualListScrollHandle, Input, InputState } from 'gpui-base';
+import { checking, closeOverlay, exec, focused, nextCommand, notify, openOverlay, panes, props as herdrProps, readTextFile, setShared, shared, spaces, theme, window } from 'herdr';
+import { resolveFolder, canRecover, recoveredFolder, parentFolder } from './lib/folder.js';
 import { run, listAll, showArgs } from './lib/kata.js';
 import { visibleRows, reveal } from './lib/tree.js';
 import { renderList } from './view/list.js';
 import { renderDetail } from './view/detail.js';
 import { renderHeader, renderFooter, renderEmpty, renderConnectionWarning } from './view/chrome.js';
+import { readCollection, activeProject } from './lib/collection-query.js';
+import { localDay } from './lib/collections.js';
+import { readViews, saveView, deleteView, VIEWS_KEY } from './lib/filters.js';
+import { createMenu, releaseMenu, openMenu, menuKey, renderMenu, renderMenuOverlay, renderContextBar, groupRows } from './view/collections.js';
+import { FilterCard, ViewCard } from './cards/collection.js';
 import { actionArgs, changedFields } from './lib/actions.js';
 import { CARD_WIDTH, cardProps, openCard, successTitle, failureTitle } from './cards/index.js';
 import { conflictNotice, duplicateNotice, remedyLabel } from './cards/copy.js';
@@ -26,8 +31,14 @@ export default class Kata extends View {
     this.page = {limit: 0};
     this.minute = Math.floor(Date.now() / 60000);
     this.state = {size: {width: 0, height: 0}, wide: false, project: '', issues: [], rows: [], selected: null,
-      folded: new Set(), detail: null, detailError: null, tab: 'comments', focus: 'list',
-      loading: false, error: null, lastOk: null, commentIndex: 0};
+      folded: new Set(), detail: null, foreign: null, detailError: null, tab: 'comments', focus: 'list',
+      loading: false, error: null, lastOk: null, commentIndex: 0, collection: null, projects: [], boundProject: null, views: [], viewsError: null, filters: {status: '', owner: '', labels: []}, text: '', counts: {shown: 0, total: 0}, activeView: null};
+    this.instance = `${Date.now()}-${Math.random()}`;
+    this.state.menu = createMenu(cx);
+    this.search = InputState.new({placeholder: 'Search'});
+    this.searching = false;
+    this.generation = 0;
+    this.detailVersion = 0;
     this.handle = cx.focus_handle();
     this.state.listScroll = VirtualListScrollHandle.new();
     this.handlers = {
@@ -38,6 +49,14 @@ export default class Kata extends View {
       showTab: (tab, cx) => { this.handle.focus(); this.state.focus = 'detail'; this.state.tab = tab; cx.notify(); },
       act: (action, cx, reply) => this.act(action, cx, reply, true),
       back: cx => this.back(cx),
+      openMenu: cx => openMenu(this.state, cx),
+      openCollection: (key, cx) => this.openCollection(key, cx),
+      openView: (view, cx) => { this.state.filters = view.filters; this.state.text = view.text; this.openCollection(view.base, cx, view.name); },
+      closeMenu: cx => { this.state.menu.open = false; this.handle.focus(); cx.notify(); },
+      newView: cx => this.openCollectionCard('view', cx),
+      editView: (view, cx) => this.openCollectionCard('view', cx, view),
+      clearFilters: cx => { this.state.filters = {status: '', owner: '', labels: []}; this.state.text = ''; this.invalidate(cx); },
+      removeFilter: (item, cx) => { if (item.kind === 'text') this.state.text = ''; else if (item.kind === 'label') this.state.filters = {...this.state.filters, labels: this.state.filters.labels.filter(x => x !== item.value)}; else this.state.filters = {...this.state.filters, [item.kind]: ''}; this.invalidate(cx); },
     };
     if (checking()) return;
     this.changed = shared('kata-herdr.changed');
@@ -71,12 +90,12 @@ export default class Kata extends View {
     this.state.rows = result.rows; return result.selected;
   }
   initCard(props, cx) {
-    this.card = openCard(props, cx);
+    this.card = props.card === 'filter' ? new FilterCard(props, cx) : props.card === 'view' ? new ViewCard(props, cx) : openCard(props, cx);
     this.cardProps = props;
     this.context = {folder: props.folder, machine: props.machine, kata_home: props.kata_home};
     this.cardStatus = {busy: false, error: null, notice: null, remedy: null};
   }
-  async close() { this.card?.release(); }
+  async close() { this.card?.release(); releaseMenu(this.state?.menu); this.search?.release(); }
   async commit(action, args, context, issue, reply) {
     let result;
     try { result = await run(exec, args, context); }
@@ -94,7 +113,16 @@ export default class Kata extends View {
     status.error = null;
     const invalid = card.invalid();
     if (invalid) { status.error = invalid; cx.notify(); return; }
-    const data = card.values(), signature = JSON.stringify(data);
+    const data = card.values();
+    if (card.kind === 'filter' || card.kind === 'view') {
+      try {
+        if (card.kind === 'view') setShared(VIEWS_KEY, saveView(shared(VIEWS_KEY), data.view, data.previousName));
+        setShared('kata-herdr.collection-result', {target: this.cardProps.target, nonce: Math.random(), kind: card.kind, data});
+        closeOverlay(this.cardProps.overlay);
+      } catch (error) { status.error = error.message || String(error); cx.notify(); }
+      return;
+    }
+    const signature = JSON.stringify(data);
     if (this.createdIssue && this.createdIssue !== signature) {
       this.createdIssue = signature;
       status.notice = 'The earlier Issue was created. Create a new Issue with this draft?';
@@ -179,7 +207,7 @@ export default class Kata extends View {
   openCard(kind, target = {}) {
     const props = cardProps(kind, target);
     openOverlay({mod: 'kata-herdr', kind: 'dialog', modal: true, width: CARD_WIDTH, height: 0.8,
-      props: {...props, ...this.context}});
+      props: {...props, ...this.context, ...(kind === 'create' && (target.parent?.project_uid || (this.state.collection?.view === 'project' && this.state.collection.projectUid)) ? {projectUid: target.parent?.project_uid || this.state.collection.projectUid} : {})}});
   }
   quickWrite(action, issue, cx) {
     if (!issue) return;
@@ -193,8 +221,8 @@ export default class Kata extends View {
     });
   }
   act(action, cx, reply, fromDetail = false) {
-    const s = this.state, row = s.issues.find(i => i.uid === s.selected), detail = s.detail?.issue;
-    const issue = row && fromDetail && detail?.uid === row.uid ? {...row, ...detail, qualified_id: detail.qualified_id || row.qualified_id} : row;
+    const s = this.state, selected = s.foreign ? s.detail?.issue : s.issues.find(i => i.uid === s.selected), detail = s.detail?.issue;
+    const issue = selected && (s.foreign || fromDetail) && detail?.uid === selected.uid ? {...selected, ...detail, qualified_id: selected.qualified_id || detail.qualified_id} : selected;
     if (action === 'create') { this.openCard('create'); return; }
     if (!issue) return;
     if (action === 'child') { this.openCard('create', {parent: issue}); return; }
@@ -205,74 +233,120 @@ export default class Kata extends View {
       this.openCard(action, {issue});
     }
   }
+  rebuild() {
+    const s = this.state;
+    s.rows = (s.groups || []).flatMap(group => {
+      const heading = groupRows([group]).filter(row => row.kind === 'group');
+      return [...heading, ...visibleRows(group.issues, s.folded, s.selected).rows];
+    });
+  }
+  invalidate(cx) { this.generation++; this.reloadList(cx); }
+  openCollection(key, cx, activeView = null) {
+    this.detailVersion++;
+    const s = this.state; s.collection = {...key}; s.activeView = activeView; s.selected = null; s.foreign = null; s.detail = null;
+    this.invalidate(cx); cx.notify();
+  }
+  readSharedViews() {
+    try { this.state.views = readViews(shared(VIEWS_KEY)).views; this.state.viewsError = null; }
+    catch (error) { this.state.views = []; this.state.viewsError = error.message || String(error); }
+  }
+  openCollectionCard(kind, cx, previous = null) {
+    this.readSharedViews();
+    openOverlay({mod: 'kata-herdr', kind: 'dialog', modal: true, width: CARD_WIDTH, height: 0.8,
+      props: {card: kind, target: this.instance, base: this.state.collection, filters: this.state.filters, text: this.state.text, previous, names: this.state.views.map(v => v.name), projects: this.state.projects, ...this.context}});
+  }
   select(issue, cx) {
-    if (!issue || this.state.selected === issue.uid) return;
-    this.state.selected = issue.uid; this.state.detail = null; this.state.detailError = null;
+    if (!issue || (this.state.selected === issue.uid && !this.state.foreign)) return;
+    this.detailVersion++;
+    this.state.foreign = null; this.state.selected = issue.uid; this.state.detail = null; this.state.detailError = null;
     this.state.commentIndex = 0;
     this.reloadDetail(cx);
-    const index = this.state.rows.findIndex(row => row.issue.uid === issue.uid);
+    const index = this.state.rows.findIndex(row => row.issue?.uid === issue.uid);
     if (index >= 0) this.state.listScroll.scroll_to_item(index);
     cx.notify();
   }
   toggle(issue, cx) {
     const folded = this.state.folded;
     if (folded.has(issue.uid)) folded.delete(issue.uid); else folded.add(issue.uid);
-    const selected = this.rebuild();
-    if (selected !== this.state.selected) this.select(this.state.issues.find(i => i.uid === selected), cx);
+    this.rebuild();
+    const visible = this.state.rows.filter(row => row.issue).map(row => row.issue.uid);
+    if (!visible.includes(this.state.selected)) { const next = visibleRows(this.state.issues, folded, this.state.selected).selected; this.select(this.state.issues.find(i => i.uid === next), cx); }
     cx.notify();
   }
-  back(cx) { this.state.focus = 'list'; cx.notify(); }
+  reveal(issue) {
+    const byRef = new Map(this.state.issues.map(i => [i.qualified_id, i]));
+    const visited = new Set();
+    let parent = issue?.parent?.qualified_id;
+    while (parent && !visited.has(parent)) {
+      visited.add(parent);
+      const ancestor = byRef.get(parent);
+      if (!ancestor) break;
+      this.state.folded.delete(ancestor.uid);
+      parent = ancestor.parent?.qualified_id;
+    }
+    this.rebuild();
+  }
+  back(cx) {
+    if (this.state.foreign) {
+      this.detailVersion++;
+      this.state.foreign = null; this.state.detail = null; this.state.detailError = null;
+      this.reloadDetail(cx);
+    }
+    this.state.focus = 'list'; cx.notify();
+  }
   follow(ref, cx) {
-    const issue = this.state.issues.find(i => ref?.qualified_id && i.qualified_id === ref.qualified_id || typeof ref === 'string' && i.qualified_id === ref);
-    if (!issue) return;
-    reveal(this.state.issues, issue, this.state.folded); this.rebuild();
-    this.select(issue, cx); this.state.focus = 'detail'; cx.notify();
+    const qualified = ref?.qualified_id || (typeof ref === 'string' ? ref : null);
+    const issue = this.state.issues.find(i => (ref?.uid && i.uid === ref.uid) || (qualified && i.qualified_id === qualified) || (typeof ref === 'string' && !ref.includes('#') && i.short_id === ref));
+    if (issue) { this.reveal(issue); this.select(issue, cx); this.state.focus = 'detail'; cx.notify(); return; }
+    if (qualified) {
+      this.detailVersion++;
+      this.state.foreign = {qualified_id: qualified, short_id: ref?.short_id || qualified.split('#').pop()};
+      this.state.detail = null; this.state.detailError = null; this.state.focus = 'detail';
+      this.reloadDetail(cx); cx.notify();
+    }
   }
   reloadList(cx, manual = false) {
     if (this.listBusy) { if (manual) this.listQueued = true; return; }
-    this.listBusy = true;
-    const context = this.context;
-    if (!this.state.lastOk || manual) { this.state.loading = true; cx.notify(); }
+    this.listBusy = true; if (!this.state.lastOk || manual) { this.state.loading = true; cx.notify(); }
+    const generation = this.generation, context = {...this.context};
+    const current = () => generation === this.generation && JSON.stringify(context) === JSON.stringify(this.context);
     cx.spawn(async cx => {
       let changed = false;
       try {
-        const issues = await listAll(exec, context, undefined, this.page);
-        if (context !== this.context) return;
-        const listChanged = JSON.stringify(issues) !== JSON.stringify(this.state.issues);
-        if (listChanged) { this.state.issues = issues; changed = true; }
-        const selected = listChanged ? this.rebuild() : this.state.selected;
-        if (selected !== this.state.selected) {
-          this.state.selected = null; this.state.detail = null; this.state.detailError = null;
-          this.select(issues.find(i => i.uid === selected), cx); changed = true;
-        } else if (selected) this.reloadDetail(cx);
-        const project = issues[0]?.qualified_id?.split('#')[0] || '';
-        if (this.state.project !== project || this.state.error || !this.state.lastOk) changed = true;
-        this.state.project = project; this.state.lastOk = Date.now(); this.state.error = null;
-      } catch (error) {
-        if (context !== this.context) return;
-        if (this.state.selected) this.reloadDetail(cx);
-        const next = error?.kind ? error : {kind: 'other', message: String(error)};
-        if (JSON.stringify(next) !== JSON.stringify(this.state.error)) changed = true;
-        this.state.error = next;
-      } finally {
-        this.listBusy = false;
-        if (this.state.loading) { this.state.loading = false; changed = true; }
-        if (changed) cx.notify();
-        if (this.listQueued) { this.listQueued = false; this.reloadList(cx, true); }
+        const [catalog, name] = await Promise.all([run(exec, ['projects', 'list'], context), this.projectName()]);
+        if (!current()) return;
+        const projects = (catalog.projects || []).filter(p => p.active !== false);
+        const bound = projects.find(p => p.name === name) || null;
+        const collection = this.state.collection || (bound ? {view: 'project', projectUid: bound.uid} : {view: 'all-open'});
+        const filters = this.state.filters, text = this.state.text;
+        let actor = '';
+        if (filters.owner === '@me') { const identity = await run(exec, ['whoami'], context); actor = identity.actor; }
+        const result = await readCollection({readAll: query => listAll(exec, context, query), projects, collection, filters, text, actor, today: localDay(new Date())});
+        if (!current()) return;
+        const s = this.state; s.projects = projects; s.boundProject = bound; s.collection = collection;
+        s.issues = result.issues; s.groups = result.groups; s.counts = {shown: result.issues.length, total: result.total}; this.rebuild();
+        if (!s.issues.some(i => i.uid === s.selected)) {
+          s.selected = null; s.detail = null;
+          if (s.issues.length) this.select(s.rows.find(row => row.issue)?.issue, cx);
+        } else { this.reveal(s.issues.find(i => i.uid === s.selected)); this.reloadDetail(cx); }
+        s.project = result.project?.name || ''; s.lastOk = Date.now(); s.error = null;
+      } catch (error) { if (current()) this.state.error = error?.kind ? error : {kind: 'other', message: error.message || String(error)}; }
+      finally {
+        this.listBusy = false; this.state.loading = false; cx.notify();
+        if (this.listQueued) { this.listQueued = false; this.reloadList(cx); }
       }
     });
   }
   reloadDetail(cx) {
     if (this.detailBusy) { this.detailQueued = true; return; }
-    const issue = this.state.issues.find(i => i.uid === this.state.selected); if (!issue) return;
-    const target = issue.qualified_id, uid = issue.uid;
-    const context = this.context;
+    const issue = this.state.foreign || this.state.issues.find(i => i.uid === this.state.selected); if (!issue) return;
+    const target = issue.qualified_id || issue.short_id, generation = this.generation, detailVersion = this.detailVersion, context = {...this.context};
     this.detailBusy = true;
     cx.spawn(async cx => {
       let changed = false;
       try {
         const detail = await run(exec, showArgs(target), context);
-        if (context === this.context && this.state.selected === uid && this.state.issues.some(i => i.uid === uid && i.qualified_id === target)) {
+        if (generation === this.generation && detailVersion === this.detailVersion && JSON.stringify(context) === JSON.stringify(this.context) && (this.state.foreign || this.state.issues.find(i => i.uid === this.state.selected))?.qualified_id === target) {
           changed = JSON.stringify(this.state.detail) !== JSON.stringify(detail) || Boolean(this.state.detailError);
           const selectedComment = this.state.detail?.comments?.[this.state.commentIndex]?.uid;
           const index = selectedComment ? detail.comments?.findIndex(comment => comment.uid === selectedComment) : -1;
@@ -280,7 +354,7 @@ export default class Kata extends View {
           this.state.commentIndex = index >= 0 ? index : Math.max(0, Math.min(this.state.commentIndex, (detail.comments?.length || 1) - 1));
         }
       } catch (error) {
-        if (context === this.context && this.state.selected === uid) { const message = error.message || String(error); changed = this.state.detailError !== message; this.state.detailError = message; }
+        if (generation === this.generation && detailVersion === this.detailVersion && JSON.stringify(context) === JSON.stringify(this.context) && (this.state.foreign || this.state.issues.find(i => i.uid === this.state.selected))?.qualified_id === target) { const message = error.message || String(error); changed = this.state.detailError !== message; this.state.detailError = message; }
       } finally {
         this.detailBusy = false; if (changed) cx.notify();
         if (this.detailQueued) { this.detailQueued = false; this.reloadDetail(cx); }
@@ -289,6 +363,20 @@ export default class Kata extends View {
   }
   key(event, cx) {
     const key = event.keystroke, s = this.state;
+    const issue = s.foreign ? s.detail?.issue : s.issues.find(i => i.uid === s.selected);
+    if (this.searching) {
+      if (key === 'enter') { s.text = this.search.value().trim(); this.searching = false; this.handle.focus(); this.invalidate(cx); cx.stop_propagation(); }
+      else if (key === 'escape') { this.searching = false; this.handle.focus(); cx.notify(); cx.stop_propagation(); }
+      return;
+    }
+    if (menuKey(event, s, this.handlers, cx)) return;
+    if (key === '/' ) { this.searching = true; this.search.set_value(s.text); this.search.focus(); cx.notify(); return; }
+    if (key === 'shift-s') { const values = ['', 'open', 'closed']; s.filters = {...s.filters, status: values[(values.indexOf(s.filters.status) + 1) % values.length]}; this.invalidate(cx); return; }
+    if (key === 'shift-f') { this.openCollectionCard('filter', cx); return; }
+    if (key === 'shift-c') { this.handlers.clearFilters(cx); return; }
+    if (key === 'shift-p') { openMenu(s, cx, 'projects'); return; }
+    if (key === 'shift-i') { this.openCollection({view: 'inbox'}, cx); return; }
+    if (key === 'escape' && s.focus === 'list') { openMenu(s, cx); return; }
     if (event.is_held && ['n', 'shift-n', 'e', 'x', 'c', 't', 'r', 'shift-r'].includes(key)) return;
     const actions = {n:'create', 'shift-n':'child', e:'edit', x:'close', c:'comment', t:'claim', r:'reopen'};
     if (actions[key]) { this.act(actions[key], cx, null, s.focus === 'detail'); return; }
@@ -304,9 +392,10 @@ export default class Kata extends View {
       }
       cx.notify(); return;
     }
-    const index = s.rows.findIndex(row => row.issue.uid === s.selected), row = s.rows[index];
+    const index = s.rows.findIndex(row => row.issue?.uid === s.selected), row = s.rows[index];
     if (key === 'up' || key === 'k' || key === 'down' || key === 'j') {
-      const next = Math.max(0, Math.min(s.rows.length - 1, index + (key === 'up' || key === 'k' ? -1 : 1)));
+      const step = key === 'up' || key === 'k' ? -1 : 1;
+      let next = index + step; while (next >= 0 && next < s.rows.length && !s.rows[next].issue) next += step;
       this.select(s.rows[next]?.issue, cx);
     } else if (key === 'enter' && row) { s.focus = 'detail'; cx.notify(); }
     else if (row && (key === 'left' || key === 'h')) {
@@ -321,7 +410,7 @@ export default class Kata extends View {
         this.cardStatus.notice = null; this.cardStatus.remedy = null;
       }
       const status = this.cardStatus;
-      return this.card.render(status, theme(), {save: cx => this.saveCard(cx), cancel: () => { if (!this.cardStatus.busy) closeOverlay(this.cardProps.overlay); }});
+      return this.card.render(status, theme(), {save: cx => this.saveCard(cx), delete: cx => { try { setShared(VIEWS_KEY, deleteView(shared(VIEWS_KEY), this.card.previous.name)); closeOverlay(this.cardProps.overlay); } catch (error) { this.cardStatus.error = error.message || String(error); cx.notify(); } }, cancel: () => { if (!this.cardStatus.busy) closeOverlay(this.cardProps.overlay); }});
     }
     const changed = shared('kata-herdr.changed');
     if (!checking() && changed !== this.changed) {
@@ -331,17 +420,25 @@ export default class Kata extends View {
         cx.timer.after(0, cx => { this.sharedRefreshPending = false; this.reloadList(cx, true); });
       }
     }
+    this.readSharedViews();
+    const result = shared('kata-herdr.collection-result');
+    if (result?.target === this.instance && result.nonce !== this.resultNonce) {
+      this.resultNonce = result.nonce;
+      if (result.kind === 'filter') { this.state.filters = result.data.filters; this.state.text = result.data.text; this.generation++; cx.spawn(async cx => this.reloadList(cx)); }
+      else if (result.kind === 'view') { const view = result.data.view; this.state.filters = view.filters; this.state.text = view.text; this.openCollection(view.base, cx, view.name); }
+    }
     const s = this.state, t = theme(), h = this.handlers;
-    let body = h_flex().flex_1().min_h(0).min_w(0);
-    if (!s.lastOk && (s.loading || s.error) || s.lastOk && !s.issues.length) body = body.child(renderEmpty(s, t, h));
+    let body = h_flex().h_full().flex_1().min_h(0).min_w(0);
+    if (!s.lastOk && (s.loading || s.error) || s.lastOk && !s.issues.length && !s.foreign) body = body.child(renderEmpty(s, t, h));
     else {
       if (s.wide || s.focus === 'list') body = body.child(renderList(s, t, h));
       if (s.wide || s.focus === 'detail') body = body.child(renderDetail(s, t, h));
     }
     const warning = renderConnectionWarning(s, t, h);
+    const content = h_flex().flex_1().min_h(0).min_w(0).relative().when(Boolean(renderMenu(s, t, h)), el => el.child(renderMenu(s, t, h))).child(body).when(Boolean(renderMenuOverlay(s, t, h)), el => el.child(renderMenuOverlay(s, t, h)));
     return v_flex().id('kata').size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .track_focus(this.handle).on_key_down((event, cx) => this.key(event, cx))
       .on_size_change((size, cx) => { if (size.width !== s.size.width || size.height !== s.size.height) { s.size = size; s.wide = size.width >= 900; cx.notify(); } })
-      .child(renderHeader(s, t, h)).when(Boolean(warning), el => el.child(warning)).child(body).child(renderFooter(s, t, h));
+      .child(renderHeader(s, t, h)).child(renderContextBar(s, t, h)).when(this.searching, el => el.child(div().px(14).child(Input.new(this.search).h(28).w_full()))).when(Boolean(warning), el => el.child(warning)).child(content).child(renderFooter(s, t, h));
   }
 }
