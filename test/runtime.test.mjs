@@ -521,3 +521,52 @@ test('open issue preserves a changed reference after a refused validation', asyn
   assert.deepEqual(t.closed,[]); assert.equal(card.values().ref,'second#def4');
   assert.match(t.pane.cardStatus.notice,/first#abc4.*No such Issue/); assert.equal(t.pane.cardStatus.error,null);
 });
+
+test('board drag and keyboard intents preserve the moved issue and route Done to Close', async () => {
+  const calls = [], overlays = [];
+  let labels = ['needs-triage', 'bug'];
+  globalThis.herdrFixture = {exec: async (_cmd, args) => {
+    calls.push(args); if (args[0] === 'label') labels = args[1] === 'add' ? [...labels, args[3]] : labels.filter(x => x !== args[3]);
+    return {code:0, stdout: JSON.stringify({kata_api_version:1, issue:{uid:'a', qualified_id:'p#a', status:'open', labels:[...labels]}})};
+  }, setShared(){}};
+  const pane = new Kata(); pane.context = {folder:'/fixture'}; pane.generation = 0;
+  const issue = {uid:'a', qualified_id:'p#a', short_id:'a', status:'open', labels:[...labels]};
+  pane.state = {issues:[issue], selected:'a', project:'p'};
+  pane.board = {enabled:true, lane:'needs-triage', pending:new Set(), notice:null, config:{labels:['needs-triage','waiting']}, drag:null};
+  pane.handle = {focus(){}}; pane.reloadList = () => {}; pane.openCard = (kind, target) => overlays.push({kind, target});
+  let task; const cx = {notify(){}, spawn(fn) { task = fn(cx); }};
+  const h = pane.boardIntents();
+  h.drag({uid:'a', lane:'needs-triage', position:{x:0,y:0}, local:{x:0,y:0}}, cx);
+  h.move({position:{x:8,y:0}, local:{x:8,y:0}, active:true}, cx);
+  h.hover({lane:'waiting', hovered:true}, cx); h.drop({}, cx); await task;
+  assert.deepEqual(labels.sort(), ['bug','waiting']);
+  assert.deepEqual(calls.map(x => x[0]), ['show','label','label','show']);
+  pane.boardMove(pane.state.issues[0], 'waiting', ' done', cx);
+  assert.equal(overlays[0].target.issue.qualified_id, 'p#a');
+  assert.equal(overlays[0].kind, 'close');
+  pane.boardKey('>', {is_held:false}, cx);
+  assert.equal(overlays[1].target.issue.qualified_id, 'p#a');
+  h.drag({uid:'a', lane:'waiting', position:{x:0,y:0}}, cx); h.cancel({}, cx);
+  assert.equal(pane.board.drag, null);
+});
+
+test('board intent performs a real fixture move', {skip: !process.env.FIXTURE_ISSUE}, async () => {
+  const {execFileSync} = await import('node:child_process');
+  const ref = process.env.FIXTURE_ISSUE;
+  const cli = args => JSON.parse(execFileSync('kata', [...args, '--json'], {encoding:'utf8'}));
+  cli(['label','add',ref,'needs-triage']);
+  const snapshot = cli(['show',ref]).issue;
+  globalThis.herdrFixture = {exec: async (cmd, args) => ({code:0, stdout:execFileSync(cmd,args,{encoding:'utf8'})}), setShared(){}};
+  const pane = new Kata(); pane.context = {folder:process.cwd()}; pane.generation = 0;
+  pane.state = {issues:[{...snapshot, qualified_id:ref}], selected:snapshot.uid, project:ref.split('#')[0]};
+  pane.board = {enabled:true, lane:'needs-triage', pending:new Set(), notice:null, config:{labels:['needs-triage','waiting']}, drag:null};
+  pane.handle = {focus(){}}; pane.reloadList = () => {};
+  let task; const cx = {notify(){}, spawn(fn){ task=fn(cx); }};
+  const h = pane.boardIntents();
+  h.drag({uid:snapshot.uid, lane:'needs-triage', position:{x:0,y:0}},cx);
+  h.move({position:{x:5,y:0}, local:{x:5,y:0}, active:true},cx);
+  h.hover({lane:'waiting',hovered:true},cx); h.drop({},cx); await task;
+  assert.equal(pane.board.notice,null);
+  assert.deepEqual(cli(['show',ref]).issue.labels.sort(), ['bug','waiting']);
+
+});
