@@ -1,8 +1,11 @@
 // A link is data, never a command. Qualified short IDs follow Kata's
 // internal/shortid rules; project names may contain printable Unicode.
+export const KATA_LINK = /^(?:https:\/\/kata\.invalid\/|kata:\/\/)/;
+export const SHORT_ID = /^[0-9a-hjkmnp-tv-z]{4,26}$/;
 export function parseLink(link) {
   if (link?.kind !== 'url' || typeof link.url !== 'string') return null;
-  const match = /^(?:https:\/\/kata\.invalid\/|kata:\/\/)([^/?#]+)\/([^/?#]+)$/.exec(link.url);
+  if (!KATA_LINK.test(link.url)) return null;
+  const match = /^([^/?#]+)\/([^/?#]+)$/.exec(link.url.replace(KATA_LINK, ''));
   if (!match) return null;
   let project, id;
   try {
@@ -12,14 +15,14 @@ export function parseLink(link) {
   // Go's unicode.IsPrint excludes controls, format characters and separators
   // other than ASCII space. Encoded separators stay inside the project name.
   if (!project.trim() || /[\p{C}\p{Zl}\p{Zp}\p{Zs}]/u.test(project.replaceAll(' ', '')) ||
-      !/^[0-9a-hjkmnp-tv-z]{4,26}$/.test(id)) return null;
+      !SHORT_ID.test(id)) return null;
   return `${project}#${id}`;
 }
 
 export function routeLink(click, api) {
   const ref = parseLink(click?.link);
   const source = click?.source;
-  const recognized = click?.link?.kind === 'url' && /^(?:kata:\/\/|https:\/\/kata\.invalid\/)/.test(click.link.url || '');
+  const recognized = click?.link?.kind === 'url' && KATA_LINK.test(click.link.url || '');
   if (!recognized) return 'pass';
   if (!ref) { api.notify({title: 'Invalid Kata link', level: 'error'}); return 'handled'; }
   if (!source?.tab) { api.notify({title: 'Split a pane in this tab, then click again.', level: 'error'}); return 'handled'; }

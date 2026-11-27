@@ -67,7 +67,20 @@ export default class Kata extends View {
     this.changed = shared('kata-herdr.changed');
     this.reloadList(cx);
     cx.timer.every(5000, cx => this.tick(cx));
-    cx.spawn(async cx => { for (;;) { const command = await nextCommand(); if (command === 'focus') { this.handle.focus(); this.recoverContext(cx, true); } else if (command === 'refresh') this.refresh(cx); else if (command === 'agent') this.openAgentPicker(cx); else if (command === 'open-issue') { const focus = focused(); const anchor = panes().find(p => p.pane === focus?.pane && p.tab === focus?.tab); this.openIssueCard(anchor?.pane, focus?.space); } } });
+    cx.spawn(async cx => { for (;;) this.paletteCommand(await nextCommand(), cx); });
+  }
+  paletteCommand(command, cx) {
+    if (command === 'focus') { this.handle.focus(); this.recoverContext(cx, true); return; }
+    if (command === 'refresh') { this.refresh(cx); return; }
+    const focus = focused(), all = panes();
+    const copies = all.filter(p => p.mod === 'kata-herdr');
+    const focusedCopy = copies.find(p => p.pane === focus?.pane && p.tab === focus?.tab);
+    // The host broadcasts commands and does not expose a proven per-copy ID.
+    // A remembered focus command can carry another pane's current host focus.
+    const recipient = focusedCopy && copies.length === 1;
+    if (!recipient) return;
+    if (command === 'agent') this.openAgentPicker(cx);
+    else if (command === 'open-issue') this.openIssueCard(focusedCopy.pane, focus.space);
   }
   initAgentPicker(props, cx) {
     this.pickerProps = props;
@@ -110,7 +123,7 @@ export default class Kata extends View {
         const available = installedAgents({agents}).find(a => a.key === key);
         if (!available) throw new Error('This agent is no longer installed.');
         const resolved = {...latest, qualified_id: issue.qualified_id};
-        runCommand('tab.new', {name: agentTabName(resolved), ...(this.pickerProps.space ? {space: this.pickerProps.space} : {}), folder: this.pickerProps.folder, argv: available.run, task: agentTask(resolved)});
+        runCommand('tab.new', {name: agentTabName(resolved), ...(this.pickerProps.space ? {space: this.pickerProps.space} : {}), ...(this.pickerProps.folder ? {folder: this.pickerProps.folder} : {}), argv: available.run, task: agentTask(resolved)});
         closeOverlay(this.pickerProps.overlay);
       } catch (error) { s.error = error.message || String(error); }
       finally { s.busy = false; cx.notify(); }
@@ -275,6 +288,7 @@ export default class Kata extends View {
     });
   }
   openIssueCard(pane, space) {
+    if (!pane) { notify({title: 'Split a pane in this tab, then try again.', level: 'error'}); return; }
     openOverlay({mod: 'kata-herdr', kind: 'dialog', modal: true, width: CARD_WIDTH, height: 0.8, props: {card: 'open-issue', project: this.state.project, ...this.context, space, pane}});
   }
   openCard(kind, target = {}) {
@@ -427,12 +441,22 @@ export default class Kata extends View {
         const changed = JSON.stringify(s.groups) !== JSON.stringify(result.groups);
         s.issues = result.issues; s.groups = result.groups; s.counts = {shown: result.issues.length, total: result.total};
         if (changed) this.rebuild();
+        let linkedSelected = false;
         if (link && this.link === link) {
           this.link = null;
-          if (linkedProject && linked.value.issue?.short_id) this.follow({qualified_id: `${linkedProject.name}#${linked.value.issue.short_id}`}, cx);
+          if (linkedProject && linked.value.issue?.short_id) {
+            const qualified_id = `${linkedProject.name}#${linked.value.issue.short_id}`;
+            const row = s.issues.find(i => i.uid === linked.value.issue.uid);
+            this.detailVersion++;
+            if (row) { s.foreign = null; s.selected = row.uid; this.reveal(row); }
+            else s.foreign = {qualified_id, short_id: linked.value.issue.short_id};
+            s.detail = linked.value; s.detailError = null; s.commentIndex = 0; s.focus = 'detail';
+            linkedSelected = true;
+          }
           else notify({title: 'Could not open Issue', body: linked?.error?.message || 'Issue project is unavailable.', level: 'error'});
         }
-        if (s.foreign) this.reloadDetail(cx);
+        if (linkedSelected) { /* the resolving show already supplied detail */ }
+        else if (s.foreign) this.reloadDetail(cx);
         else if (!s.issues.some(i => i.uid === s.selected)) {
           s.selected = null; s.detail = null;
           if (s.issues.length) this.select(s.rows.find(row => row.issue)?.issue, cx);

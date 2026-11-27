@@ -37,7 +37,7 @@ export default class Proof extends View {
   render() { return div().child('Fixture link invocation'); }
 }
 JS
-/Applications/Herdr.app/Contents/MacOS/Herdr > "$FIXTURE_ROOT/fixture-app.log" 2>&1 &
+"${HERDR_APP_BINARY:-/Applications/Herdr.app/Contents/MacOS/Herdr}" > "$FIXTURE_ROOT/fixture-app.log" 2>&1 &
 app=$!
 trap 'kill "$app" 2>/dev/null || true; wait "$app" 2>/dev/null || true' EXIT
 for ((i=0;i<150;i++)); do
@@ -50,10 +50,9 @@ source_pane=$(herdr-app status | jq -er .focused_pane)
 herdr-app 'do' pane.split "$(jq -nc --argjson s "$space" --arg pane "$source_pane" --arg folder "$FIXTURE_REPO" --arg first "https://kata.invalid/example-project/$first" --arg second "https://kata.invalid/encoded%20project/$second" --arg result "$FIXTURE_ROOT/proof" '{pane:$pane,direction:"down",mod:"proof",props:{source:{space:$s.space,tab:$s.tab,pane:$pane,machine:null,cwd:$folder},first:$first,second:$second,result:$result}}')" >/dev/null
 for ((i=0;i<100;i++)); do [[ -s "$FIXTURE_ROOT/proof2" ]] && break; sleep .2; done
 sleep 2
-mkdir -p /tmp/kh-link-unwrapped
-herdr-app shot /tmp/kh-link-unwrapped/first.png
+herdr-app shot "$FIXTURE_ROOT/first.png"
 for ((i=0;i<100;i++)); do [[ -s "$FIXTURE_ROOT/proof13" ]] && break; sleep .2; done
-herdr-app shot /tmp/kh-link-unwrapped/second.png
+herdr-app shot "$FIXTURE_ROOT/second.png"
 jq -e '.result == "handled"' "$FIXTURE_ROOT/proof2" "$FIXTURE_ROOT/proof8" >/dev/null
 jq -s -e '.[0].panes as $first | .[2].panes as $last | ([$first[] | select(.mod == "kata-herdr")] | length) == 1 and ([$last[] | select(.mod == "kata-herdr")] | length) == 2 and ([$first[] | select(.mod == "kata-herdr") | .pane] - [$last[].pane] | length) == 0' "$FIXTURE_ROOT/proof2" "$FIXTURE_ROOT/proof8" "$FIXTURE_ROOT/proof13" >/dev/null
 jq . "$FIXTURE_ROOT/proof2" "$FIXTURE_ROOT/proof8" "$FIXTURE_ROOT/proof13"

@@ -384,10 +384,32 @@ test('linked startup loads its project, selects it, and refreshes foreign detail
   const tasks=[]; const cx={notify(){},spawn(fn){tasks.push(fn(cx));}};
   p.reloadList(cx); for(let i=0;i<tasks.length;i++) await tasks[i];
   assert.deepEqual(p.state.collection,{view:'project',projectUid:'other-uid'}); assert.equal(p.state.selected,'target'); assert.equal(p.state.focus,'detail'); assert.equal(p.link,null);
+  assert.equal(calls.filter(a=>a[0]==='show').length,1); assert.equal(p.state.detail.issue.uid,'target');
   assert.ok(calls.some(a=>a.includes('--project=other'))); assert.equal(notices.length,0);
   p.state.foreign={qualified_id:'else#abcd'}; p.state.detail={issue:{uid:'foreign'}};
   p.reloadList(cx); for(let i=0;i<tasks.length;i++) await tasks[i];
   assert.equal(p.state.foreign.qualified_id,'else#abcd'); assert.ok(calls.some(a=>a.includes('else#abcd')));
+});
+
+test('broadcast palette delivery ignores unproven stored identity and fails closed when ambiguous', () => {
+  let focus={pane:'one',tab:'t',space:'s'};
+  let hostPanes=[{pane:'one',tab:'t',mod:'kata-herdr'},{pane:'two',tab:'t',mod:'kata-herdr'}];
+  globalThis.herdrFixture={focused:()=>focus,panes:()=>hostPanes};
+  const a=new Kata(), b=new Kata(), opened=[];
+  const cx={notify(){}};
+  for (const p of [a,b]) { p.handle={focus(){},is_focused:()=>false}; p.recoverable=false; }
+  a.paletteCommand('focus',cx);
+  focus={pane:'two',tab:'t',space:'s'}; b.paletteCommand('focus',cx);
+  assert.equal(a.ownPane,'one'); assert.equal(b.ownPane,'two');
+  focus={pane:'one',tab:'t',space:'s'};
+  a.openAgentPicker=()=>opened.push('one'); b.openAgentPicker=()=>opened.push('two');
+  for (const p of [a,b]) p.paletteCommand('agent',{});
+  assert.deepEqual(opened,[]);
+  a.ownPane=null; b.ownPane=null; opened.length=0;
+  for (const p of [a,b]) p.paletteCommand('agent',{});
+  assert.deepEqual(opened,[]);
+  hostPanes=[hostPanes[0]]; a.paletteCommand('agent',{}); assert.deepEqual(opened,['one']);
+  focus={pane:'terminal',tab:'t',space:'s'}; a.paletteCommand('agent',{}); assert.deepEqual(opened,['one']);
 });
 
 test('ordinary pane schedules polling without a pane identifier', () => {
