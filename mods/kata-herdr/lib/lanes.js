@@ -59,11 +59,51 @@ export function labelArgs(action, ref, label) {
   return ['label', action, ref, label];
 }
 
-// Kata 0.24 offers neither a label-set CAS nor an atomic lane swap. Even a
-// single add/rm can race with another lane edit after the snapshot was read.
-// Refuse mutations until Kata supplies a guarded atomic operation.
 export function moveArgs(issue, from, to, lanes = DEFAULT_LANES) {
+  if (from === DONE || to === DONE) throw new Error('Done requires Close');
+  if (![NO_LANE, ...lanes].includes(from) || ![NO_LANE, ...lanes].includes(to)) throw new Error('invalid lane');
   if (laneOf(issue, lanes) !== from) throw new Error('stale source lane');
-  if (from === to) return [];
-  throw new Error('atomic lane move unsupported by Kata CLI');
+  const ref = issue.qualified_id || issue.short_id;
+  const labels = issue.labels ?? [];
+  const commands = [];
+  if (to !== NO_LANE && !labels.includes(to)) commands.push(labelArgs('add', ref, to));
+  for (const lane of lanes) {
+    if (lane !== to && labels.includes(lane)) commands.push(labelArgs('rm', ref, lane));
+  }
+  return commands;
+}
+
+// Serialize within this runtime. Kata has no atomic label swap or CAS; another
+// writer can still change labels between the read and individual writes.
+const pendingMoves = new Map();
+
+// run is the shared run(exec, args, context) boundary. Always return the
+// latest readable issue and retain both write and refresh errors for the UI.
+export function moveLane(run, exec, context, ref, from, to, lanes = DEFAULT_LANES) {
+  const key = JSON.stringify([context.machine ?? null, context.kata_home ?? null, context.folder ?? null, ref]);
+  const previous = pendingMoves.get(key) ?? Promise.resolve();
+  const current = previous.then(async () => {
+    let issue = null;
+    let error = null;
+    let refreshError = null;
+    try {
+      issue = (await run(exec, ['show', ref], context)).issue;
+      if (!issue || !Array.isArray(issue.labels)) throw new Error('invalid issue snapshot');
+      const commands = moveArgs({...issue, qualified_id: ref}, from, to, lanes);
+      for (const args of commands) await run(exec, args, context);
+    } catch (failure) {
+      error = failure;
+    }
+    try {
+      const refreshed = (await run(exec, ['show', ref], context)).issue;
+      if (!refreshed || !Array.isArray(refreshed.labels)) throw new Error('invalid issue snapshot');
+      issue = refreshed;
+    } catch (failure) {
+      refreshError = failure;
+    }
+    return {issue, error, refreshError};
+  });
+  pendingMoves.set(key, current);
+  current.finally(() => { if (pendingMoves.get(key) === current) pendingMoves.delete(key); });
+  return current;
 }
