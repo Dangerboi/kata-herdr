@@ -36,6 +36,30 @@ a save is out the buttons wait and the fields stay yours. A card keeps your
 text when kata refuses the save, and shows kata's reason above its buttons.
 Each copy of the pane re-reads after a save.
 
+Cmd-clicking a `https://kata.invalid/<project>/<id>` link in a Herdr terminal
+opens a new Kata pane beside the terminal, in that Issue's Project, with the
+Issue showing. Every click opens its own pane, and panes you already have open
+keep what they show. A terminal that is a layout block with no pane beside it
+gets a notice instead, since there is nothing in its tab to split.
+[`mods/kata-herdr/RECIPE.md`](mods/kata-herdr/RECIPE.md) has the rule to give
+your agent so it writes these links, with Project names percent-encoded.
+
+The palette has five entries:
+
+| Entry | Does | Needs |
+|---|---|---|
+| Open Kata | Opens a pane beside the focused terminal | Nothing |
+| Open Kata Inbox | Opens a pane showing the Inbox | Nothing |
+| Open Kata issue… | Asks for `project#ab12` or a pasted link, then opens that Issue in a new pane beside the one you ran it from | A Kata pane shown in the window |
+| Kata: refresh | Reads kata again | A Kata pane shown in the window |
+| Kata: start agent on selected Issue | Picks an installed coding agent and starts it in a new tab, with the Issue as its first message | A Kata pane shown in the window, with an Issue selected |
+
+The last three are handled by the Kata panes already running. Herdr 0.1.18
+sends them to every shown Kata pane and doesn't say which one is focused, so
+with two Kata panes shown you get one card or picker per pane. The agent's
+first message names the Issue and the `kata show` command to read it, quoted
+so any Project name reaches the shell whole; RECIPE.md has the exact text.
+
 Everything goes through the `kata` CLI (`kata list`, `show`, `create`, `edit`,
 `claim`, `close`, `reopen` and `comment`, with `--json`), run in the pane's
 folder. Text is passed as separate arguments, never through a shell. Before an
@@ -140,6 +164,7 @@ herdr-app check ~/.config/herdr-app/mods/kata-herdr
 | List or detail | Shift+C | Clear every filter and the search |
 | List or detail | Shift+P | Open the Menu at Projects |
 | List or detail | Shift+I | Open Inbox, the open Issues of each Project with role inbox |
+| List or detail | W or Shift+W | Start a coding agent on the selected Issue |
 | List or detail | N / Shift+N | New Issue / new child of the selected one |
 | List or detail | E | Edit title, body, owner and priority |
 | List or detail | T | Claim the selected Issue (only if nobody owns it) |
@@ -150,6 +175,7 @@ herdr-app check ~/.config/herdr-app/mods/kata-herdr
 | Card | Ctrl+S (⌘S), or Enter in a one-line field | Save |
 | Card | Esc | Cancel |
 | Edit view card | Ctrl+D twice | Delete the saved view |
+| Agent picker | ↑ ↓, then Enter / Esc | Choose an agent, then start it / close the picker |
 
 Kata asks a close to explain itself: Done needs a 40-character message and at
 least one line of evidence (`commit:<sha>`, `pr:<url>` or `test:<command>`).
