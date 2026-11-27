@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {register} from 'node:module';
 register('./host-loader.mjs', import.meta.url);
 const {default: Kata} = await import('../mods/kata-herdr/main.js');
-const {message, renderConnectionWarning} = await import('../mods/kata-herdr/view/chrome.js');
+const {message, renderConnectionWarning, collectionEmpty} = await import('../mods/kata-herdr/view/chrome.js');
 const {renderList, titleRoom} = await import('../mods/kata-herdr/view/list.js');
 const issues = [{uid:'p',qualified_id:'p#p'}, {uid:'c',qualified_id:'p#c',parent:{qualified_id:'p#p'}}];
 const cx = {notify(){}};
@@ -283,4 +283,9 @@ test('unknown unfiltered totals are explicit in counts and empty results', async
   assert.equal(countLine({counts:{shown:2,total:null}}), '2 Issues shown; total unknown');
   const empty = collectionEmpty({collection:{view:'folder'}, counts:{shown:0,total:null}, filters:{owner:'alice'}});
   assert.equal(empty.title, 'No Issues match'); assert.match(empty.detail, /total is unknown/i);
+});
+
+test('empty filtered collection names the current clear shortcut', () => {
+  const state={collection:{view:'all-open'},filters:{status:'open',owner:'',labels:[]},text:'',counts:{total:3}};
+  assert.match(collectionEmpty(state).detail,/Shift\+X clears/);
 });

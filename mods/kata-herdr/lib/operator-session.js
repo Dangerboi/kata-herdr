@@ -1,7 +1,7 @@
 // Nonvisual controller for pages/frame.js. The caller owns navigation, rendering,
 // scheduling and applying a successful staged daemon switch.
 import {parse} from './toml.js';
-import {listTokens, revokeToken, readFederation, readDaemonStatus, daemonCatalogDisplay, safeError} from './operator.js';
+import {listTokens, revokeToken, readFederation, readDaemonStatus, daemonCatalogDisplay, safeError, uncertainWrite} from './operator.js';
 
 const actions = {credentials: ['create', 'revoke'], daemons: ['switch'], federation: [], config: []};
 const fresh = page => ({status: 'loading', rows: [], cursor: 0, asOf: null, refreshing: false,
@@ -28,7 +28,13 @@ export async function kataConfigPath(exec, context = {}) {
 }
 
 const summary = (label, count, noun) => ({label, status: 'ok', summary: `${count} ${count === 1 ? noun : noun + 's'}`, detail: ''});
-const broken = label => ({label, status: 'broken', summary: 'cannot be read', detail: 'The file could not be read or parsed.'});
+const broken = (label, detail) => ({label, status: 'broken', summary: 'cannot be read', detail});
+const configFailure = error => {
+  if (error?.kind === 'invalid_config') return 'Check that Kata config is valid TOML and daemon entries are an array.';
+  if (/permission denied|eacces|eperm/i.test(String(error?.message ?? error))) return 'Permission denied. Check access to the Kata config file.';
+  return 'Could not read Kata config. Check the configured Kata home and file access.';
+};
+const viewsFailure = 'Could not read saved views. Check the saved views format and supported version.';
 const missing = label => ({label, status: 'not created', summary: 'not created', detail: 'The file does not exist yet.'});
 
 /**
@@ -50,8 +56,9 @@ export function createOperatorSession(deps, initialContext = {}) {
     const path = await kataConfigPath(exec, ctx);
     const text = await readTextFile(path, {on: ctx.machine});
     if (text === null) return {rows: [], missing: true};
-    const config = parse(text);
-    if (config.daemon !== undefined && !Array.isArray(config.daemon)) throw new Error('Invalid daemon catalog');
+    let config;
+    try { config = parse(text); } catch { throw {kind:'invalid_config'}; }
+    if (config.daemon !== undefined && !Array.isArray(config.daemon)) throw {kind:'invalid_config'};
     return {rows: daemonCatalogDisplay(config), missing: false};
   };
   async function refresh() {
@@ -70,8 +77,8 @@ export function createOperatorSession(deps, initialContext = {}) {
       } else {
         const results = await Promise.allSettled([readCatalog(ctx), readViews(ctx)]);
         const [catalog, views] = results;
-        rows = [catalog.status === 'rejected' ? broken('Kata config') : catalog.value.missing ? missing('Kata config') : summary('Kata config', catalog.value.rows.length, 'daemon'),
-          views.status === 'rejected' ? broken('Saved views') : views.value === null ? missing('Saved views') : Array.isArray(views.value) ? summary('Saved views', views.value.length, 'view') : broken('Saved views')];
+        rows = [catalog.status === 'rejected' ? broken('Kata config', configFailure(catalog.reason)) : catalog.value.missing ? missing('Kata config') : summary('Kata config', catalog.value.rows.length, 'daemon'),
+          views.status === 'rejected' ? broken('Saved views', viewsFailure) : views.value === null ? missing('Saved views') : Array.isArray(views.value) ? summary('Saved views', views.value.length, 'view') : broken('Saved views', viewsFailure)];
       }
       if (!valid(e, r)) return null;
       state = {...state, ...extra, rows, cursor: Math.max(0, Math.min(state.cursor, rows.length - 1)), status: 'ready', refreshing: false, asOf: now(), error: null}; emit();
@@ -100,8 +107,11 @@ export function createOperatorSession(deps, initialContext = {}) {
         state = {...state, notice: {tone: 'ok', text: 'Token revoked.'}}; emit();
         await refresh(); return e === epoch ? {ok: true} : {ok: false, stale: true};
       } catch (error) {
+        const uncertain = uncertainWrite(error);
+        if (uncertain) onMutation();
         if (e !== epoch) return {ok: false, stale: true};
-        state = {...state, notice: {tone: 'error', text: safeError(error).message}}; emit();
+        state = {...state, notice: {tone: 'error', text: uncertain ? 'The token may have been revoked. Check the credentials list before trying again.' : safeError(error).message}}; emit();
+        if (uncertain) await refresh();
         return {ok: false};
       }
     },

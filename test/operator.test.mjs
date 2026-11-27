@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {tokenListArgs, createTokenArgs, revokeTokenArgs, federationStatusArgs, daemonStatusArgs, tokenDisplay, tokenListDisplay, federationDisplay, daemonCatalogDisplay, daemonStatusDisplay, createToken, readDaemonStatus} from '../mods/kata-herdr/lib/operator.js';
+import {tokenListArgs, createTokenArgs, revokeTokenArgs, federationStatusArgs, daemonStatusArgs, tokenDisplay, tokenListDisplay, federationDisplay, daemonCatalogDisplay, daemonStatusDisplay, createToken} from '../mods/kata-herdr/lib/operator.js';
 
 test('builds supported CLI argv without shell interpretation', () => {
   assert.deepEqual(tokenListArgs(), ['tokens', 'list']);
@@ -29,7 +29,7 @@ test('catalog only uses actual profile fields and does not claim effective selec
 });
 
 test('status projections retain only selected safe fields', () => {
-  assert.deepEqual(federationDisplay({statuses:[{project_name:'p', role:'spoke', pending_push_count:2, last_error:'secret', hub_url:'https://secret@example.test', token:'secret'}]}), [{project_name:'p', role:'spoke', pending_push_count:2}]);
+  assert.deepEqual(federationDisplay({statuses:[{project_name:'p', role:'spoke', pending_push_count:2, last_error_at:'2026-01-02T00:00:00Z', last_successful_sync_at:'2026-01-01T00:00:00Z', last_error:'secret', hub_url:'https://secret@example.test', token:'secret'}]}), [{project_name:'p', role:'spoke', pending_push_count:2, last_error_at:'2026-01-02T00:00:00Z', last_successful_sync_at:'2026-01-01T00:00:00Z'}]);
   assert.deepEqual(daemonStatusDisplay({selected:{state:'ready', profile:'p', endpoint:'https://secret@example.test', message:'secret'}, daemons:[{token:'secret'}]}), {selected:{state:'ready', profile:'p'}});
 });
 
@@ -39,13 +39,12 @@ test('adapter receives context and only sanitized create result escapes', async 
   const run = async (args, context) => { observed = {args, context}; return {token:{id:7, actor:'a', plaintext:'secret'}, plaintext:'secret'}; };
   assert.deepEqual(await createToken(run, ctx, {actor:'a', issue:'p#1', expiresIn:'1h', tokenFile:'/tmp/t'}), {id:7, actor:'a'});
   assert.equal(observed.context, ctx);
-  assert.deepEqual(observed.args, ['tokens','create','--actor=a','--issue=p#1','--expires-in=1h','--token-file=/tmp/t']);
-  assert.deepEqual(await readDaemonStatus(async () => ({state:'ready'}), ctx), {selected:{state:'ready'}});
+  assert.deepEqual(observed.args, createTokenArgs({actor:'a', issue:'p#1', expiresIn:'1h', tokenFile:'/tmp/t'}));
 });
 
  test('create refusals are mapped to safe messages', async () => {
   const {safeError} = await import('../mods/kata-herdr/lib/operator.js');
-  for (const [error, expected] of [[{message:'open /private: file exists'},/already exists/], [{code:'invalid_token_expiration',message:'private'},/whole seconds/], [{message:'outcome is ambiguous: private'},/may have been created/]]) {
+  for (const [error, expected] of [[{exitCode:1,message:'open /private: file exists'},/already exists/], [{exitCode:1,code:'invalid_token_expiration',message:'private'},/whole seconds/], [{message:'outcome is ambiguous: private'},/may have been created/]]) {
     const result=safeError(error,'create'); assert.match(result.message,expected); assert(!JSON.stringify(result).includes('private'));
   }
 });

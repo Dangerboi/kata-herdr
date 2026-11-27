@@ -105,7 +105,7 @@ export function collectionEmpty(state) {
   if (state.counts?.total === null) return {title: 'No Issues match', detail: 'The total is unknown because an Issue exceeds the output limit. Shift+C clears the filters.'};
   const total = state.counts?.total ?? 0;
   if (total > 0 && (f.status || f.owner || (f.labels || []).length || state.text)) {
-    return {title: 'No Issues match', detail: `${total} ${total === 1 ? 'Issue' : 'Issues'} in ${title}, none pass the filters. Shift+C clears them.`};
+    return {title: 'No Issues match', detail: `${total} ${total === 1 ? 'Issue' : 'Issues'} in ${title}, none pass the filters. Shift+X clears them.`};
   }
   if (key.view === 'inbox' && !(state.projects || []).some(p => p.metadata?.role === 'inbox')) {
     return {title: 'No Project has role inbox', detail: 'Give a Project the inbox role and its open Issues collect here.'};

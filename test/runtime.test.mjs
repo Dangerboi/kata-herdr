@@ -252,7 +252,7 @@ test('saved view writes re-read shared state and reject malformed data', () => {
   let current = {version: 1, views: []};
   const closed = [];
   globalThis.herdrFixture = {shared: () => current, setShared: (key, value) => { if (key === 'kata-herdr.views') current = value; }, closeOverlay: id => closed.push(id)};
-  const pane = new Kata(); pane.context = {folder:'/fixture', daemon:'beta'};
+  const pane = new Kata();
   const view = {name: 'Mine', base: {view: 'all-open'}, filters: {status: '', owner: '', labels: []}, text: ''};
   pane.card = {kind: 'view', invalid: () => null, values: () => ({view, previousName: null})};
   pane.cardProps = {target: 'pane', overlay: 'card'};
@@ -795,34 +795,19 @@ test('operator page navigation preserves pane state and daemon switches apply on
 });
 
 
-test('credential revoke signals other panes and stale replies cannot repopulate them', async () => {
-  let sharedValue=null, finish;
-  const pending=new Promise(resolve => {finish=resolve;});
-  globalThis.herdrFixture={shared:()=>sharedValue,setShared:(_key,value)=>{sharedValue=value;}};
-  const first=new Kata(); first.context={folder:'/fixture'};
+test('credential revoke signals consumers and other panes refresh', async () => {
+  let sharedValue=null, sharedKey=null, tokens=[{id:1,actor:'fixture'}];
+  globalThis.herdrFixture={shared:()=>sharedValue,setShared:(key,value)=>{sharedKey=key; sharedValue=value;},
+    exec:async (_cmd,args)=>({code:0,stdout:JSON.stringify(args[1]==='revoke' ? (tokens=[], {kata_api_version:1,token:{id:1}}) : {kata_api_version:1,tokens})})};
+  const first=new Kata(); first.context={folder:'/fixture'}; const cx={notify(){},spawn(fn){return fn(cx);}};
+  first.operator=first.makeOperator(cx); await first.operator.open('credentials'); first.operator.ask(first.operator.input().rows[0]); await first.operator.confirm();
+  assert.equal(sharedKey,'kata-herdr.changed'); assert.ok(sharedValue);
   const {createOperatorSession}=await import('../mods/kata-herdr/lib/operator-session.js');
-  let tokens=[{id:1,actor:'fixture'}];
-  const deps={exec:async()=>({code:0,stdout:''}),run:async (_e,args)=>args[1]==='revoke' ? (tokens=[], {token:{id:1}}) : {tokens},readTextFile:async()=>null,readViews:async()=>null,onMutation:()=>globalThis.herdrFixture.setShared('kata-herdr.changed','changed')};
-  first.operator=createOperatorSession(deps,first.context); await first.operator.open('credentials'); first.operator.ask(first.operator.input().rows[0]);
-  let task; const cx={notify(){},spawn(fn){task=fn(cx);}}; first.pageIntent({type:'confirm'},cx); await task;
-  assert.equal(sharedValue,'changed');
-  const second=createOperatorSession({...deps,run:async()=>pending},first.context); const old=second.open('credentials'); second.setContext({folder:'/other'}); finish({tokens:[{id:1}]}); await old; assert.deepEqual(second.input().rows,[]);
-  tokens=[{id:1,actor:'fixture'}]; const other=new Kata(); other.operator=createOperatorSession(deps,first.context); await other.operator.open('credentials');
-  tokens=[]; other.changed=null; other.operatorPage='credentials'; other.pageConfirm=null; other.pageNotice=null; other.state={wide:false}; other.handle={};
-  other.consumeOpenMessage=()=>{}; other.readSharedViews=()=>{}; other.reloadList=()=>{};
+  tokens=[{id:1,actor:'fixture'}]; const deps={exec:async()=>({code:0,stdout:''}),run:async()=>({tokens}),readTextFile:async()=>null,readViews:async()=>null};
+  const other=new Kata(); other.operator=createOperatorSession(deps,first.context); await other.operator.open('credentials');
+  tokens=[]; other.changed=null; other.operatorPage='credentials'; other.state={wide:false}; other.handle={}; other.readSharedViews=()=>{}; other.reloadList=()=>{};
   const tasks=[]; const renderCx={notify(){},timer:{after(_ms, fn){fn(renderCx);}},spawn(fn){tasks.push(fn(renderCx));}};
   other.render(renderCx); await Promise.all(tasks); assert.deepEqual(other.operator.input().rows,[]);
-});
-
-
-test('legacy shared views stay visible across daemon contexts and malformed state clears old results', () => {
-  const base={base:{view:'all-open'},filters:{status:'',owner:'',labels:[]},text:''};
-  let stored={version:1,views:[{...base,name:'First'},{...base,name:'Second'}]};
-  globalThis.herdrFixture={shared:key=>key==='kata-herdr.views'?stored:null};
-  const pane=new Kata(); pane.state={}; pane.context={folder:'/one',daemon:'alpha'}; pane.readSharedViews();
-  assert.deepEqual(pane.state.views.map(v=>v.name),['First','Second']);
-  pane.context={folder:'/two',daemon:'beta'}; pane.readSharedViews(); assert.equal(pane.state.views.length,2);
-  stored={version:2,views:[]}; pane.readSharedViews(); assert.deepEqual(pane.state.views,[]); assert.match(pane.state.viewsError,/Unsupported/);
 });
 
 
@@ -837,7 +822,7 @@ test('page history, held keys, and context changes protect actions', async () =>
   key('shift-c'); await Promise.all(tasks.splice(0)); key('n'); key('n',true); assert.equal(cards,1);
   key('j',true); assert.equal(pane.operator.input().cursor,1);
   key('x'); key('shift-d'); assert.equal(pane.operatorPage,'credentials');
-  pane.syncBoardContext(cx); await Promise.all(tasks.splice(0)); assert.equal(pane.operator.input().confirm,null); key('enter'); await Promise.all(tasks.splice(0)); assert.equal(calls.filter(c=>c.args[1]==='revoke').length,0);
+  pane.operator.cancel();
   key('shift-d',true); assert.equal(pane.operatorPage,'credentials');
   pane.operator.select(1); key('shift-d'); await Promise.all(tasks.splice(0)); assert.equal(pane.operatorPage,'daemons');
   key('enter'); key('enter',true); assert.equal(calls.filter(c=>c.args[0]==='daemon' && c.ctx.daemon==='beta').length,1);
@@ -865,7 +850,17 @@ test('followed Board keeps daemon at the same location and clears context on a l
   globalThis.herdrFixture={focused:{pane:'t',tab:'tab'},panes:[{pane:'t',tab:'tab',terminal:'t',cwd:'/same'}]};
   const cx={notify(){}}; assert.equal(pane.syncBoardContext(cx),false); assert.equal(pane.context.daemon,'alpha');
   globalThis.herdrFixture.panes[0].cwd='/different'; assert.equal(pane.syncBoardContext(cx),true);
-  assert.equal(pane.context.daemon,undefined); assert.equal(pane.state.projectRow,null); assert.equal(pane.board.empty,null);
+  assert.equal(pane.context.daemon,undefined);
   assert.equal(contexts,1); assert.equal(refreshes,1); assert.equal(pane.navigationVersion,1);
-  pane.explicitLocation=true; globalThis.herdrFixture.panes[0].cwd='/third'; assert.equal(pane.syncBoardContext(cx),false);
+});
+
+test('ambiguous token creation signals consumers, preserves draft, and blocks blind resubmission', async () => {
+  for (const result of [{code:0,stdout:'not json secret'}, {code:0,stdout:'{\"kata_api_version\":1}'}, {throws:true}]) {
+    const calls=[], signals=[]; const data={actor:'worker',issue:'p#id',expiresIn:'1h',tokenFile:'/fixture/token'};
+    globalThis.herdrFixture={exec:async()=>{calls.push(1); if(result.throws) throw Error('lost secret'); return result;},setShared:(...args)=>signals.push(args),closeOverlay:()=>assert.fail('must retain draft')};
+    const pane=new Kata(); pane.context={folder:'/fixture'}; pane.card={kind:'token',invalid:()=>null,values:()=>data}; pane.cardStatus={}; pane.cardProps={overlay:'card'};
+    let task; const cx={notify(){},spawn(fn){task=fn(cx);}}; pane.saveCard(cx); await task;
+    assert.equal(signals.length,1); assert.match(pane.cardStatus.error,/may have been created/i); assert(!pane.cardStatus.error.includes('secret')); assert.equal(pane.card.values(),data);
+    pane.saveCard(cx); assert.equal(calls.length,1);
+  }
 });

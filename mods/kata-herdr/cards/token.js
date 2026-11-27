@@ -44,7 +44,7 @@ export class TokenCard extends Form {
   }
   render(status, t, h) {
     const issue = this.props.issue, ref = issueRef(issue);
-    return this.frame({t, h, status, title: 'New Issue token', ref: ref ? `for ${ref}` : '', primary: 'Create token',
+    return this.frame({t, h, status, primaryDisabled: Boolean(status?.outcomeUnknown), title: 'New Issue token', ref: ref ? `for ${ref}` : '', primary: 'Create token',
       notice: status?.notice || '',
       fields: [
         field(t, 'Actor', this.input('actor', t), 'Required. Who the token acts as.'),

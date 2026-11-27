@@ -1,8 +1,11 @@
+// A missing exit code means the command may have committed before its reply was lost.
+export const uncertainWrite = error => error?.kind === 'ambiguous' || (error?.exitCode == null && error?.kind !== 'missing') || error?.code === 'daemon_unavailable' || /outcome is ambiguous|could not be revoked|connection reset|broken pipe|timed? ?out/i.test(String(error?.message ?? ''));
+
 // Project known refusals onto fixed messages. Never surface CLI text or fields.
 export const safeError = (error, operation) => {
   const text = String(error?.message ?? '').toLowerCase();
   if (operation === 'create') {
-    if (/outcome is ambiguous|creation outcome is ambiguous|could not be revoked/.test(text)) return {kind:'ambiguous', message:'The token may have been created. Check the credentials list and revoke it if necessary before retrying.'};
+    if (uncertainWrite(error)) return {kind:'ambiguous', message:'The token may have been created. Close this card, check the credentials list and token file, and revoke it if necessary before creating another.'};
     if (text === 'an absolute token file path is required') return {kind:'refused', message:'Enter an absolute path for a new token file.'};
     if (error?.code === 'invalid_token_expiration') return {kind:'refused', message:'Enter a positive lifetime in whole seconds, such as 1h.'};
     if (error?.code === 'issue_subtree_tokens_unsupported') return {kind:'unsupported', message:'The selected daemon does not support issue-scoped tokens.'};
@@ -78,10 +81,12 @@ export async function listTokens(run, context) {
 }
 export async function createToken(run, context, input) {
   const response = await run(createTokenArgs(input), context);
+  if (!response?.token || !/^[1-9]\d*$/.test(String(response.token.id ?? ''))) throw {kind:'ambiguous'};
   return tokenDisplay(response.token);
 }
 export async function revokeToken(run, context, id) {
   const response = await run(revokeTokenArgs(id), context);
+  if (!response?.token || !/^[1-9]\d*$/.test(String(response.token.id ?? ''))) throw {kind:'ambiguous'};
   return tokenDisplay(response.token);
 }
 export async function readFederation(run, context) {

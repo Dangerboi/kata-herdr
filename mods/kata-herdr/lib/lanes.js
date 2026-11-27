@@ -66,39 +66,20 @@ export function moveArgs(issue, from, to, lanes = DEFAULT_LANES) {
   return commands;
 }
 
-// Serialize within this runtime. Kata has no atomic label swap or CAS; another
-// writer can still change labels between the read and individual writes.
-const pendingMoves = new Map();
-
-// run is the shared run(exec, args, context) boundary. Always return the
-// latest readable issue and retain both write and refresh errors for the UI.
-export function moveLane(run, exec, context, ref, from, to, lanes = DEFAULT_LANES, projectUid = null) {
-  const key = JSON.stringify([context.machine ?? null, context.kata_home ?? null, context.folder ?? null, context.daemon ?? null, ref]);
-  const previous = pendingMoves.get(key) ?? Promise.resolve();
-  const current = previous.then(async () => {
-    let issue = null;
-    let error = null;
-    let refreshError = null;
-    try {
-      issue = (await run(exec, showArgs(ref), context)).issue;
-      if (!issue || !Array.isArray(issue.labels)) throw new Error('invalid issue snapshot');
-      if (projectUid && issue.project_uid !== projectUid) throw new Error('stale project');
-      const commands = moveArgs({...issue, qualified_id: ref}, from, to, lanes);
-      for (const args of commands) await run(exec, args, context);
-    } catch (failure) {
-      error = failure;
-    }
-    try {
-      const refreshed = (await run(exec, showArgs(ref), context)).issue;
-      if (!refreshed || !Array.isArray(refreshed.labels)) throw new Error('invalid issue snapshot');
-      issue = refreshed;
-    } catch (failure) {
-      issue = null; refreshError = failure;
-    }
-    return {issue, error, refreshError};
-  });
-  pendingMoves.set(key, current);
-  current.finally(() => { if (pendingMoves.get(key) === current) pendingMoves.delete(key); });
-  return current;
-
+// Kata label writes are separate operations; always re-read after an error.
+export async function moveLane(run, exec, context, ref, from, to, lanes = DEFAULT_LANES, projectUid = null) {
+  let issue = null, error = null, refreshError = null;
+  try {
+    issue = (await run(exec, showArgs(ref), context)).issue;
+    if (!issue || !Array.isArray(issue.labels)) throw new Error('invalid issue snapshot');
+    if (projectUid && issue.project_uid !== projectUid) throw new Error('stale project');
+    const commands = moveArgs({...issue, qualified_id: ref}, from, to, lanes);
+    for (const args of commands) await run(exec, args, context);
+  } catch (failure) { error = failure; }
+  try {
+    const refreshed = (await run(exec, showArgs(ref), context)).issue;
+    if (!refreshed || !Array.isArray(refreshed.labels)) throw new Error('invalid issue snapshot');
+    issue = refreshed;
+  } catch (failure) { issue = null; refreshError = failure; }
+  return {issue, error, refreshError};
 }

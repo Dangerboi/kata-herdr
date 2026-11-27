@@ -23,7 +23,7 @@ import { conflictNotice, duplicateNotice, remedyLabel } from './cards/copy.js';
 const uncertain = error => error.code === 'daemon_unavailable' || error.exitCode == null && error.kind !== 'missing';
 const compatibleFilters = (filters, key) => statusValues(key).includes(filters.status) ? filters : {...filters, status: ''};
 import { createOperatorSession } from './lib/operator-session.js';
-import { createToken, safeError } from './lib/operator.js';
+import { createToken, safeError, uncertainWrite } from './lib/operator.js';
 import { pageKey } from './pages/frame.js';
 import { renderCredentials, credentialsSpec } from './pages/credentials.js';
 import { renderDaemons, daemonsSpec } from './pages/daemons.js';
@@ -272,7 +272,7 @@ export default class Kata extends View {
   }
   saveCard(cx) {
     const card = this.card, status = this.cardStatus;
-    if (status.busy || status.completed) return;
+    if (status.busy || status.completed || card.kind === 'token' && status.outcomeUnknown) return;
     status.error = null;
     const invalid = card.invalid();
     if (invalid) { status.error = invalid; cx.notify(); return; }
@@ -310,7 +310,10 @@ export default class Kata extends View {
           await createToken((args, context) => run(exec, args, context), this.context, data);
           setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
           closeOverlay(this.cardProps.overlay);
-        } catch (error) { status.error = safeError(error, 'create').message; status.busy = false; cx.notify(); }
+        } catch (error) {
+          if (uncertainWrite(error)) { status.outcomeUnknown = true; setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`); }
+          status.error = safeError(error, 'create').message; status.busy = false; cx.notify();
+        }
       }); return;
     }
     const signature = JSON.stringify(data);

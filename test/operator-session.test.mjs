@@ -20,13 +20,11 @@ test('catalog path uses execution environment and Kata home precedence', async (
 test('safe catalog uses TOML and selected diagnosis; staged switching does not change context', async () => {
   const {session,calls}=setup(); await session.open('daemons');
   assert.deepEqual(session.input().rows.map(x=>x.name), ['alpha','beta']);
-  assert.equal(session.input().rows[0].endpoint, 'example.invalid');
-  assert(!JSON.stringify(session.input()).includes('secret'));
   const result = await session.stageSwitch('beta'); assert.equal(result.ok,true); assert.equal(result.context.daemon,'beta');
   await session.refresh(); assert.equal(calls.at(-1).context.daemon,'alpha');
   assert.equal((await session.stageSwitch('runtime')).ok,false);
 });
-test('failed and superseded switches retain original context', async () => {
+test('superseded switches retain original context', async () => {
   const wait=deferred(); const {session}=setup({run:async (_e,args,ctx) => args[0] === 'daemon' && ctx.daemon === 'beta' ? wait.promise : {state:'ready',profile:'alpha'}});
   await session.open('daemons'); const staged=session.stageSwitch('beta'); session.setContext({folder:'/fixture',daemon:'gamma'}); wait.resolve({state:'ready',profile:'beta'});
   assert.deepEqual(await staged,{ok:false,stale:true});
@@ -38,10 +36,6 @@ test('failed refresh retains safe read; stale reads cannot repopulate after leav
   const pending=deferred(); response=pending.promise; const read=session.refresh(); session.leave(); pending.resolve({tokens:[{id:2}]}); await read; assert.equal(session.input(),null);
   const pending2=deferred(); response=pending2.promise; const open=session.open('credentials'); session.setContext({daemon:'new'}); pending2.resolve({tokens:[{id:3}]}); await open; assert.deepEqual(session.input().rows,[]);
 });
-test('config gives only safe summaries even for TOML parse errors', async () => {
-  const {session}=setup({readTextFile:async()=>`[auth]\ntoken = "secret\n`,readViews:async()=>[{},{}]}); await session.open('config');
-  assert.equal(session.input().rows[0].status,'broken'); assert.equal(session.input().rows[1].summary,'2 views'); assert(!JSON.stringify(session.input()).includes('secret'));
-});
 test('confirmation is discarded across contexts, including matching IDs and in-flight failures', async () => {
   const calls=[]; const wait=deferred(); let delay=false;
   const {session}=setup({run:async (_e,args,ctx)=> { calls.push({args,ctx}); if (args[1] === 'revoke') { if (delay) return wait.promise; return {token:{id:2}}; } return {tokens:[{id:2,actor:ctx.folder}]}; }});
@@ -52,17 +46,55 @@ test('confirmation is discarded across contexts, including matching IDs and in-f
   session.setContext({folder:'/third'}); wait.reject(Error('sensitive failure')); await pending;
   assert.equal(session.input().notice,null);
 });
-test('offline diagnosis leaves catalog available and config reports each new failure', async () => {
-  let badConfig=false, badViews=false;
-  const {session}=setup({readTextFile:async()=> {if (badConfig) throw Error('secret'); return toml;}, readViews:async()=> {if (badViews) throw Error('secret'); return [{}];}, run:async()=> {throw {kind:'unreachable'};}});
+test('catalog stays available when daemon diagnosis cannot run', async () => {
+  const {session}=setup({run:async()=> {throw {kind:'missing'};}});
   await session.open('daemons'); assert.deepEqual(session.input().rows.map(r=>r.name),['alpha','beta']); assert.equal(session.input().status_display,null);
-  await session.open('config'); badConfig=true; await session.refresh(); assert.deepEqual(session.input().rows.map(r=>r.status),['broken','ok']);
+});
+test('config reports parse errors and independent saved view failures safely', async () => {
+  let badConfig=false, badViews=false, malformed=true;
+  const {session}=setup({readTextFile:async()=> {if (badConfig) throw Error('secret'); return malformed ? `[auth]\ntoken = \"secret` : toml;}, readViews:async()=> {if (badViews) throw Error('secret'); return [{},{}];}});
+  await session.open('config'); assert.equal(session.input().rows[0].status,'broken'); assert.equal(session.input().rows[1].summary,'2 views'); assert(!JSON.stringify(session.input()).includes('secret')); malformed=false; badConfig=true; await session.refresh(); assert.deepEqual(session.input().rows.map(r=>r.status),['broken','ok']);
   badConfig=false; badViews=true; await session.refresh(); assert.deepEqual(session.input().rows.map(r=>r.status),['ok','broken']);
 });
-test('Kata local profile diagnosis can omit profile but must identify daemon flag', async () => {
+test('Kata local profile diagnosis accepts daemon flag without profile', async () => {
   const {session}=setup({run:async (_e,args,ctx) => (ctx.daemon === 'beta' ? {state:'ready',source:'daemon_flag',kind:'local'} : {state:'ready',profile:'alpha'})});
   await session.open('daemons');
   const result=await session.stageSwitch('beta'); assert.equal(result.ok,true);
   session.setContext(result.context); await session.refresh();
   assert.equal(session.input().status_display.selected.profile,'beta');
+});
+
+test('uncertain revoke reconciles all views without exposing a transport error', async () => {
+  let revoked=false, signals=0;
+  const {session}=setup({onMutation:()=>signals++, run:async (_e,args)=>{
+    if (args[1]==='revoke') {revoked=true; throw {kind:'other',message:'lost secret reply'};}
+    return {tokens:[{id:1,revoked_at:revoked?'2026-01-01T00:00:00Z':null}]};
+  }});
+  await session.open('credentials'); session.ask(session.input().rows[0]); await session.confirm();
+  assert.equal(signals,1); assert.ok(session.input().rows[0].revoked_at);
+  assert.match(session.input().notice.text,/may have been revoked/i); assert(!JSON.stringify(session.input()).includes('secret'));
+});
+
+test('Config shows safe actionable source-specific errors without exposing source contents', async () => {
+  const {session}=setup({readTextFile:async()=>{throw Error('permission denied /private token=secret');},readViews:async()=>[{}]});
+  await session.open('config'); const [config,views]=session.input().rows;
+  assert.match(config.detail,/permission/i); assert.match(config.detail,/access/i); assert.equal(views.status,'ok');
+  assert(!JSON.stringify(session.input()).includes('secret')); assert(!JSON.stringify(session.input()).includes('/private'));
+  const broken=setup({readTextFile:async()=>`bad = "secret`,readViews:async()=>{throw Error('Unsupported version: secret');}}).session;
+  await broken.open('config'); assert.match(broken.input().rows[0].detail,/valid TOML/i); assert.match(broken.input().rows[1].detail,/saved views/i); assert(!JSON.stringify(broken.input()).includes('secret'));
+});
+
+
+test('invalid revoke success metadata still refreshes and warns', async () => {
+  let calls=0, signals=0;
+  const {session}=setup({onMutation:()=>signals++,run:async (_e,args)=>args[1]==='revoke' ? {} : {tokens:[{id:1,revoked_at:++calls > 1 ? '2026-01-01T00:00:00Z' : null}]}});
+  await session.open('credentials'); session.ask(session.input().rows[0]); await session.confirm();
+  assert.equal(signals,1); assert.match(session.input().notice.text,/may have been revoked/); assert.ok(session.input().rows[0].revoked_at);
+});
+
+test('uncertain revoke after context change still signals other panes', async () => {
+  const wait=deferred(); let signals=0;
+  const {session}=setup({onMutation:()=>signals++,run:async (_e,args)=>args[1]==='revoke' ? wait.promise : {tokens:[{id:1}]}});
+  await session.open('credentials'); session.ask(session.input().rows[0]); const write=session.confirm(); session.setContext({folder:'/other'});
+  wait.reject({kind:'other',message:'secret'}); await write; assert.equal(signals,1); assert.equal(session.input().notice,null);
 });

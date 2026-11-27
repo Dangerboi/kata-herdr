@@ -97,12 +97,12 @@ export class Form {
    * completed keeps the draft editable for copying while disabling further saves.
    * busyLabel and word let read-only cards describe their own progress and refusals.
    */
-  frame({title, ref, fields, primary, status, h, t, hint = 'Ctrl+S saves · Esc cancels', busyLabel = 'Saving…', word = sentence}) {
+  frame({title, ref, fields, primary, status, h, t, hint = 'Ctrl+S saves · Esc cancels', busyLabel = 'Saving…', word = sentence, primaryDisabled = false}) {
     const busy = Boolean(status?.busy), done = Boolean(status?.completed), notice = status?.notice || '';
-    this.h = done ? {...h, save() {}} : h;
+    this.h = done || primaryDisabled ? {...h, save() {}} : h;
     const cancel = button('kata-card-cancel', done ? 'Done' : 'Cancel', {t, disabled: busy, tab: 90, focus: busy ? null : this.stop(90, this.buttons.cancel)}, cx => h.cancel(cx));
     const save = button('kata-card-save', busy ? busyLabel : status?.remedy || primary,
-      {t, primary: true, disabled: busy || done, tab: 91, focus: busy || done ? null : this.stop(91, this.buttons.save)}, cx => this.h.save(cx));
+      {t, primary: true, disabled: busy || done || primaryDisabled, tab: 91, focus: busy || done || primaryDisabled ? null : this.stop(91, this.buttons.save)}, cx => this.h.save(cx));
     this.stops = this.drawn.sort((a, b) => a.tab - b.tab); this.drawn = [];
     // The card's own check reads as written; anything else is Kata refusing the write.
     const error = !status?.error ? '' : status.error === this.invalid?.() ? status.error : word(status.error);

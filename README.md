@@ -209,8 +209,8 @@ back with `herdr-app do layout.switch '{"name":"main"}'`.
 | Menu, Views | F2 | Edit or delete the highlighted saved view |
 | List or detail | / | Search title, body and ID (not comments); Enter applies, Esc cancels |
 | List or detail | Shift+S | Cycle the Status filter through what this Collection can show |
-| List or detail | Shift+F | Open the Filter card (status, owner, labels, search) |
-| List or detail | Shift+C | Clear every filter and the search |
+| List or detail | Shift+G | Open the Filter card (status, owner, labels, search) |
+| List or detail | Shift+X | Clear every filter and the search |
 | List or detail | Shift+P | Open the Menu at Projects |
 | List or detail | Shift+I | Open Inbox, the open Issues of each Project with role inbox |
 | List or detail | W or Shift+W | Start a coding agent on the selected Issue |
