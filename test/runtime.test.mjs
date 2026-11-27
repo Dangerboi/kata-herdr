@@ -427,10 +427,10 @@ test('broadcast palette delivery ignores unproven stored identity and fails clos
 
 test('linked detail survives a failed catalog or project list and keeps retry available', async () => {
   for (const failed of ['projects','list']) {
-    let fail=true;
+    let fail=true, shows=0;
     globalThis.herdrFixture={notify(){},exec:async (_cmd,args)=>{
       if (args[0]===failed && fail) return {code:1,stderr:'fixture list failure'};
-      if (args[0]==='show') return ok({uid:'chosen',short_id:'abc4',project_uid:'u',status:'open',title:'Chosen issue'});
+      if (args[0]==='show') { shows++; return ok({uid:'chosen',short_id:'abc4',project_uid:'u',status:'open',title:'Chosen issue'}); }
       const value=args[0]==='projects'?{projects:[{uid:'u',name:'other'}]}:{issues:[{uid:'chosen',short_id:'abc4',qualified_id:'other#abc4',project_uid:'u',status:'open'}],complete:true};
       return {code:0,stdout:JSON.stringify({kata_api_version:1,...value})};
     }};
@@ -439,7 +439,7 @@ test('linked detail survives a failed catalog or project list and keeps retry av
     const tasks=[]; const cx={notify(){},spawn(fn){tasks.push(fn(cx));}};
     p.reloadList(cx); for(let i=0;i<tasks.length;i++) await tasks[i];
     assert.equal(p.state.detail?.issue?.uid,'chosen'); assert.equal(p.state.foreign?.qualified_id,'other#abc4');
-    assert.equal(p.state.focus,'detail'); assert.ok(p.state.error); assert.equal(p.link,null);
+    assert.equal(p.state.focus,'detail'); assert.ok(p.state.error); assert.equal(p.link,null); assert.equal(shows,1);
     const rendered = () => {
       const text=[];
       globalThis.__element=()=>new Proxy({}, {get:(_,key)=>(...args)=>{ if(key==='child' && typeof args[0]==='string') text.push(args[0]); const el=globalThis.__element(); if(key==='when' && args[0]) args[1](el); return el; }});

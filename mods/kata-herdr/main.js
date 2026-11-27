@@ -408,6 +408,7 @@ export default class Kata extends View {
     const generation = this.generation, context = {...this.context};
     const current = () => generation === this.generation && JSON.stringify(context) === JSON.stringify(this.context);
     cx.spawn(async cx => {
+      let resolvedLinkVersion = null;
       try {
         const link = this.link;
         const [catalogRead, linked] = link
@@ -417,7 +418,7 @@ export default class Kata extends View {
         let linkedSelected = false;
         if (link && this.link === link && linked?.value?.issue?.short_id && linked.value.issue.project_uid) {
           const issue = linked.value.issue;
-          this.link = null; this.detailVersion++;
+          this.link = null; this.detailVersion++; resolvedLinkVersion = this.detailVersion;
           this.state.foreign = {qualified_id: link, short_id: issue.short_id, linkedUid: issue.uid, projectUid: issue.project_uid};
           this.state.detail = linked.value; this.state.detailError = null; this.state.commentIndex = 0; this.state.focus = 'detail';
           this.state.collection = {view: 'project', projectUid: issue.project_uid};
@@ -481,7 +482,7 @@ export default class Kata extends View {
           this.state.error = error?.kind ? error : {kind: 'other', message: error.message || String(error)};
           if (error?.code === 'daemon_api_too_old' && ['today','upcoming','deadlines'].includes(this.state.collection?.view)) {
             Object.assign(this.state, {issues:[], groups:[], rows:[], selected:null, detail:null, lastOk:null});
-          } else this.reloadDetail(cx);
+          } else if (resolvedLinkVersion === null || resolvedLinkVersion !== this.detailVersion) this.reloadDetail(cx);
         }
       }
       finally {
