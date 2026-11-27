@@ -106,7 +106,7 @@ export function createOperatorSession(deps, initialContext = {}) {
       }
     },
     async stageSwitch(name) {
-      if (page !== 'daemons' || !state.rows.some(row => row.name === name)) return {ok: false, error: {kind: 'refused', message: 'Select a configured daemon.'}};
+      if (page !== 'daemons' || !state.rows.some(row => row.name === name)) return {ok: false};
       const e = epoch, r = ++switchRequest, next = {...context, daemon: name};
       const current = () => e === epoch && r === switchRequest && page === 'daemons';
       try {
@@ -115,7 +115,7 @@ export function createOperatorSession(deps, initialContext = {}) {
         const selected = status.selected;
         const matches = selected?.profile ? selected.profile === name : selected?.source === 'daemon_flag';
         if (selected?.state !== 'ready' || !matches) { state = {...state, notice: {tone: 'error', text: 'The selected daemon is not ready.'}}; emit(); return {ok: false}; }
-        return {ok: true, context: next, status_display: status};
+        return {ok: true, context: next};
       } catch (error) { if (!current()) return {ok: false, stale: true}; state = {...state, notice: {tone: 'error', text: safeError(error).message}}; emit(); return {ok: false}; }
     },
   };

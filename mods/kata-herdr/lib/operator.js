@@ -49,7 +49,7 @@ export function tokenDisplay(token) {
 }
 export const tokenListDisplay = response => (response.tokens ?? []).map(tokenDisplay);
 
-const federationFields = ['project_id', 'project_uid', 'project_name', 'role', 'enabled', 'push_enabled', 'bound_actor', 'hub_project_id', 'hub_project_uid', 'capabilities', 'credential_status', 'provider_status', 'credential_expires_at', 'pending_push_count', 'enrollment_count', 'live_claim_count', 'pending_claim_count', 'active_quarantine_count', 'unresolved_violation_count', 'recent_violation_count', 'last_sync_at', 'last_successful_sync_at', 'last_pull_started_at', 'last_pull_success_at', 'last_push_started_at', 'last_push_success_at', 'last_error_at', 'has_sync_error', 'last_reset_at'];
+const federationFields = ['project_uid', 'project_name', 'role', 'enabled', 'push_enabled', 'bound_actor', 'hub_project_id', 'hub_project_uid', 'capabilities', 'credential_status', 'provider_status', 'credential_expires_at', 'pending_push_count', 'enrollment_count', 'live_claim_count', 'pending_claim_count', 'active_quarantine_count', 'unresolved_violation_count', 'recent_violation_count', 'last_sync_at', 'last_successful_sync_at', 'last_pull_started_at', 'last_pull_success_at', 'last_push_started_at', 'last_push_success_at', 'last_error_at', 'last_reset_at'];
 export const federationDisplay = response => (response.statuses ?? []).map(row => pick(row, federationFields));
 
 // Accept parsed TOML from the runtime's config reader. This is a catalog, not
@@ -70,7 +70,7 @@ export function daemonCatalogDisplay(config) {
 // CLI diagnosis is the authority for the effective selected target. Omit
 // endpoint, error text and arbitrary config sources, which may carry secrets.
 export function daemonStatusDisplay(response) {
-  return {selected: response.selected ? pick(response.selected, ['state', 'source', 'kind', 'profile', 'observed_instance_uid', 'project', 'project_uid', 'writable', 'binary_version', 'runtime_version']) : null};
+  return {selected: response.selected ? pick(response.selected, ['state', 'source', 'kind', 'profile', 'project', 'writable', 'binary_version', 'runtime_version']) : null};
 }
 
 export async function listTokens(run, context) {

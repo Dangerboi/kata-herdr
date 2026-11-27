@@ -8,7 +8,7 @@
 //     asOf:       number | null   ms of the last successful read,
 //     refreshing: boolean         a read is in flight (rows may still show),
 //     wide:       boolean         list beside details instead of stacked,
-//     error:      {kind: 'denied'|'unsupported'|'refused'|'missing'|'unreachable'|'other', message} | null,
+//     error:      {kind: 'denied'|'unsupported'|'missing'|'unreachable'|'other', message} | null,
 //                 operator-session's result.error. message is its fixed, vetted sentence and the only error
 //                 text drawn (never CLI output or the kind); denied, unsupported and missing use this frame's copy,
 //     actions:    string[]        actions the runtime offers here, e.g. ['create', 'revoke']; others never render,
@@ -81,7 +81,6 @@ export function stateLine(input, spec) {
     switch (error.kind) {
       case 'denied': return {title: 'Permission denied', detail: `This connection may not read ${what}.`, tone: 'error'};
       case 'unsupported': return {title: 'Not supported', detail: `The installed kata does not report ${what}.`, tone: 'warn'};
-      case 'refused': return {title: 'Not shown', detail: said || `${spec.title} was refused before reading.`, tone: 'warn'};
       case 'missing': return {title: "kata isn't installed", detail: "Install kata and make sure it's on PATH.", tone: 'error'};
       case 'unreachable': return {title: 'Cannot reach kata', detail: said, tone: 'error', retry: true};
       default: return {title: `Cannot read ${what}`, detail: said, tone: 'error', retry: true};
