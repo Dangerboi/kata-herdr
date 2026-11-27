@@ -50,13 +50,17 @@ The palette has five entries:
 |---|---|---|
 | Open Kata | Opens a pane beside the focused terminal | Nothing |
 | Open Kata Inbox | Opens a pane showing the Inbox | Nothing |
-| Open Kata issue… | Asks for `project#ab12` or a pasted link, then opens that Issue in a new pane beside the one you ran it from | A Kata pane shown in the window |
+| Open Kata issue… | Asks for `project#ab12` or a pasted link, then opens that Issue in a new pane beside the Kata pane | The only Kata pane, focused |
 | Kata: refresh | Reads kata again | A Kata pane shown in the window |
-| Kata: start agent on selected Issue | Picks an installed coding agent and starts it in a new tab, with the Issue as its first message | A Kata pane shown in the window, with an Issue selected |
+| Kata: start agent on selected Issue | Picks an installed coding agent and starts it in a new tab, with the Issue as its first message | The only Kata pane, focused, with an Issue selected |
 
-The last three are handled by the Kata panes already running. Herdr 0.1.18
-sends them to every shown Kata pane and doesn't say which one is focused, so
-with two Kata panes shown you get one card or picker per pane. The agent's
+The last three are handled by the Kata panes already running, and Herdr 0.1.18
+sends them to every shown Kata pane. Refresh is harmless in each. Open Kata
+issue… and the agent command act on one Issue, so a pane takes them only when
+Herdr reports it as the focused pane and it is the only Kata pane Herdr lists.
+Otherwise nothing opens: with two Kata panes, or with a terminal focused, the
+command does nothing in any of them. To start an agent then, press W or Shift+W
+in the Kata pane you mean; it only reaches that pane. The agent's
 first message names the Issue and the `kata show` command to read it, quoted
 so any Project name reaches the shell whole; RECIPE.md has the exact text.
 
@@ -193,7 +197,9 @@ needs 0.27.0.
 a throwaway kata home and repo with `scripts/fixture.sh` and runs
 `herdr-app check` against them. The fixture never touches your own kata data
 or Herdr home. Hosted CI runs the Node tests; native Herdr checks run locally.
-The tests and fixtures call the pane's and the cards' handlers directly; they do
-not send real clicks or keys. Pointer and keyboard delivery (typing, Tab and
-Shift+Tab across fields, options and buttons, Enter, Ctrl+S, Esc) is not
-covered by any automated check and needs a manual pass in a real Herdr window.
+It also runs `scripts/link-fixture.sh`, which calls the mod's link handler with
+two links in that throwaway Herdr and checks that each opens a fresh Kata pane
+and the first pane stays. The tests and fixtures call handlers directly; they do
+not send real clicks or keys. Pointer and keyboard delivery, including Cmd-click,
+palette commands, card controls and the agent picker's Start, needs a manual
+pass in a throwaway Herdr home.

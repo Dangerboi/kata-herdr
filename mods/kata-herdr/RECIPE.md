@@ -46,8 +46,18 @@ What the picker shows when it can't start:
 
 ## Opening an Issue by reference
 
-**Open Kata issue…** in the palette asks for a reference (`#ab12`, `project#ab12`, or a pasted `https://kata.invalid/…` link). On **Open** or Enter it reads the Issue once, then opens it in a new Kata pane beside the pane you ran the palette from, exactly as a link click does. The pane you were in keeps its Project, filters and selection. If Kata can't find the Issue, the card says why and keeps what you typed. If you ran it from a layout terminal with no pane in its tab, Open says "Split a pane in this tab, then try again."
+**Open Kata issue…** in the palette asks for a reference: `#ab12` or `ab12` in the Kata pane's Project, `project#ab12`, a 26-character Issue ULID, or a pasted `https://kata.invalid/…` link. A short id is lowercase, as Kata writes it. Text that Kata wouldn't take as a reference is refused before anything is read. On **Open** or Enter it reads the Issue once, then opens it in a new Kata pane beside the Kata pane you ran the palette from, exactly as a link click does. The pane you were in keeps its Project, filters and selection. If Kata can't find the Issue, the card says why and keeps what you typed.
 
 ## Which palette entries need a Kata pane
 
-**Open Kata** and **Open Kata Inbox** open a new pane, so they work from any terminal. **Open Kata issue…**, **Kata: refresh** and **Kata: start agent on selected Issue** are handled by Kata panes that are already running, so they do nothing unless a Kata pane is shown in the window. Herdr 0.1.18 sends these commands to every shown Kata pane and does not say which one is focused, so with two Kata panes shown, Open Kata issue… and the agent command open one card or picker per pane. Cancel the extra ones, or keep one Kata pane shown.
+**Open Kata** and **Open Kata Inbox** open a new pane, so they work from any terminal. **Kata: refresh** is handled by every Kata pane shown in the window and does nothing if none is shown.
+
+**Open Kata issue…** and **Kata: start agent on selected Issue** act on one Issue, but Herdr 0.1.18 sends them to every shown Kata pane without saying which one should take them. So a Kata pane takes them only when Herdr reports it as the focused pane and it is the only Kata pane Herdr lists. In every other case nothing opens and no notice appears:
+
+| You ran it with | What happens | What to do |
+|---|---|---|
+| The only Kata pane focused | The card or picker opens over it | — |
+| A terminal focused | Nothing | Click into the Kata pane, then run it again |
+| Two or more Kata panes | Nothing, in any of them | Start an agent with `W` or Shift+W in the Kata pane you mean; for Open Kata issue…, close the extra Kata panes |
+
+`W` and Shift+W only reach the Kata pane you press them in.
