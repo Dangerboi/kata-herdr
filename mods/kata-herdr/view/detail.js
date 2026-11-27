@@ -150,10 +150,10 @@ function linkList(links, state, t, handlers) {
 export function renderDetail(state, t, handlers) {
   const width = state.wide ? Math.floor(state.size.width * 0.54) : state.size.width;
   const column = v_flex().id('kata-detail').flex_1().h_full().min_w(0).min_h(0);
-  if (!state.selected) return column.child(centered('Select an Issue.', t));
-  const listed = (state.issues || []).find(i => i.uid === state.selected);
+  if (!state.selected && !state.foreign) return column.child(centered('Select an Issue.', t));
+  const listed = state.foreign || (state.issues || []).find(i => i.uid === state.selected);
   const ref = shortRef(listed) || 'Issue';
-  const detail = state.detail?.issue?.uid === state.selected ? state.detail : null;
+  const detail = state.foreign ? state.detail : state.detail?.issue?.uid === state.selected ? state.detail : null;
   if (!detail) {
     if (state.detailError) return column.child(centered(`Cannot read ${ref}: ${String(state.detailError).split('\n')[0]}.`, t));
     return column.child(centered(`Loading ${ref}…`, t));

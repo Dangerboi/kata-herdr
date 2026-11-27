@@ -9,6 +9,7 @@ const {default: Kata} = await import('../mods/kata-herdr/main.js');
 const {openCard, cardProps} = await import('../mods/kata-herdr/cards/index.js');
 const {agentTask} = await import('../mods/kata-herdr/view/agent-picker.js');
 const {renderConnectionWarning} = await import('../mods/kata-herdr/view/chrome.js');
+const {renderDetail} = await import('../mods/kata-herdr/view/detail.js');
 const ok = issue => ({code:0, stdout:JSON.stringify({kata_api_version:1,issue})});
 const refusal = (code, message, candidates) => ({code:1,stderr:JSON.stringify({error:{code,message,data:{candidates}}})});
 function setup(card, exec) {
@@ -429,7 +430,7 @@ test('linked detail survives a failed catalog or project list and keeps retry av
     let fail=true;
     globalThis.herdrFixture={notify(){},exec:async (_cmd,args)=>{
       if (args[0]===failed && fail) return {code:1,stderr:'fixture list failure'};
-      if (args[0]==='show') return ok({uid:'chosen',short_id:'abc4',project_uid:'u',status:'open'});
+      if (args[0]==='show') return ok({uid:'chosen',short_id:'abc4',project_uid:'u',status:'open',title:'Chosen issue'});
       const value=args[0]==='projects'?{projects:[{uid:'u',name:'other'}]}:{issues:[{uid:'chosen',short_id:'abc4',qualified_id:'other#abc4',project_uid:'u',status:'open'}],complete:true};
       return {code:0,stdout:JSON.stringify({kata_api_version:1,...value})};
     }};
@@ -439,6 +440,13 @@ test('linked detail survives a failed catalog or project list and keeps retry av
     p.reloadList(cx); for(let i=0;i<tasks.length;i++) await tasks[i];
     assert.equal(p.state.detail?.issue?.uid,'chosen'); assert.equal(p.state.foreign?.qualified_id,'other#abc4');
     assert.equal(p.state.focus,'detail'); assert.ok(p.state.error); assert.equal(p.link,null);
+    const rendered = () => {
+      const text=[];
+      globalThis.__element=()=>new Proxy({}, {get:(_,key)=>(...args)=>{ if(key==='child' && typeof args[0]==='string') text.push(args[0]); const el=globalThis.__element(); if(key==='when' && args[0]) args[1](el); return el; }});
+      try { renderDetail({...p.state, size:{width:800}, tab:'comments'}, {}, {}); } finally { delete globalThis.__element; }
+      return text;
+    };
+    assert.ok(rendered().includes('Chosen issue'));
     const labels=[]; let retry;
     globalThis.__element=()=>new Proxy({}, {get:(_,key)=>(...args)=>{ if(key==='child' && typeof args[0]==='string') labels.push(args[0]); if(key==='on_click') retry=args[0]; const el=globalThis.__element(); if(key==='when' && args[0]) args[1](el); return el; }});
     let retries=0; renderConnectionWarning(p.state,{blocked:'',border:''},{refresh:()=>retries++});
@@ -446,5 +454,27 @@ test('linked detail survives a failed catalog or project list and keeps retry av
     assert.ok(labels.some(label=>label.includes('Issue list'))); retry(null,cx); assert.equal(retries,1);
     fail=false; p.reloadList(cx,true); for(let i=0;i<tasks.length;i++) await tasks[i];
     assert.equal(p.state.error,null); assert.equal(p.state.detail.issue.uid,'chosen');
+    assert.ok(rendered().includes('Chosen issue'));
   }
+});
+
+
+test('linked selection scrolls its virtual row into view and Back does not reread it', async () => {
+  const calls=[], scrolled=[];
+  const rows=Array.from({length:80},(_,i)=>({uid:`id${i}`,short_id:`a${String(i).padStart(3,'0')}`,qualified_id:`other#a${String(i).padStart(3,'0')}`,project_uid:'u',status:'open',title:`Issue ${i}`}));
+  const target=rows[75];
+  globalThis.herdrFixture={notify(){},exec:async (_cmd,args)=>{
+    calls.push(args);
+    if (args[0]==='show') return ok(target);
+    const value=args[0]==='projects'?{projects:[{uid:'u',name:'other'}]}:{issues:rows,complete:true};
+    return {code:0,stdout:JSON.stringify({kata_api_version:1,...value})};
+  }};
+  const p=new Kata(); p.context={folder:'/fixture'}; p.link=target.qualified_id; p.generation=0; p.detailVersion=0;
+  p.state={issues:[],groups:[],rows:[],selected:null,foreign:null,detail:null,detailError:null,folded:new Set(),filters:{status:'',owner:'',labels:[]},text:'',collection:{view:'folder'},lastOk:null,listScroll:{scroll_to_item:i=>scrolled.push(i)},commentIndex:0};
+  const tasks=[]; const cx={notify(){},spawn(fn){tasks.push(fn(cx));}};
+  p.reloadList(cx); for(let i=0;i<tasks.length;i++) await tasks[i];
+  const index=p.state.rows.findIndex(row=>row.issue?.uid===target.uid);
+  assert.ok(index>0); assert.deepEqual(scrolled,[index]);
+  p.back(cx); assert.equal(p.state.focus,'list'); assert.equal(p.state.selected,target.uid);
+  assert.equal(calls.filter(a=>a[0]==='show').length,1);
 });

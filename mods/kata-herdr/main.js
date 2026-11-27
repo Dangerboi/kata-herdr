@@ -364,9 +364,12 @@ export default class Kata extends View {
     this.state.foreign = null; this.state.selected = issue.uid; this.state.detail = null; this.state.detailError = null;
     this.state.commentIndex = 0;
     this.reloadDetail(cx);
+    this.scrollToIssue(issue);
+    cx.notify();
+  }
+  scrollToIssue(issue) {
     const index = this.state.rows.findIndex(row => row.issue?.uid === issue.uid);
     if (index >= 0) this.state.listScroll.scroll_to_item(index);
-    cx.notify();
   }
   toggle(issue, cx) {
     const folded = this.state.folded;
@@ -459,7 +462,7 @@ export default class Kata extends View {
         if (changed) this.rebuild();
         if (linkedSelected && linkedProject) {
           const row = s.issues.find(i => i.uid === linked.value.issue.uid);
-          if (row) { s.foreign = null; s.selected = row.uid; this.reveal(row); }
+          if (row) { s.foreign = null; s.selected = row.uid; this.reveal(row); this.scrollToIssue(row); }
         } else if (link && this.link === link) {
           this.link = null;
           notify({title: 'Could not open Issue', body: linked?.error?.message || 'Issue project is unavailable.', level: 'error'});
