@@ -17,6 +17,44 @@ function setup(card, exec) {
   return {pane,calls,closed,notices,changes,save:async()=>{pane.saveCard(cx); await task;}};
 }
 const cardCx={focus_handle:()=>({focus(){},release(){}}),timer:{after(){}}};
+test('a create changed in flight asks before creating another issue', async () => {
+  const card=openCard(cardProps('create',{}),cardCx), type=text=>card.texts.get('title').state.set_value(text);
+  let finish, posts=0; const issue={qualified_id:'p#new',short_id:'new'};
+  const t=setup(card,()=>++posts===1 ? new Promise(r=>finish=r) : Promise.resolve(ok(issue)));
+  type('first'); const pending=t.save(); type('later'); finish(ok(issue)); await pending;
+  assert.equal(card.values().title,'later'); assert.match(t.pane.cardStatus.notice,/created/i);
+  await t.save(); assert.equal(posts,1); assert.match(t.pane.cardStatus.remedy,/new issue/i);
+  type('later again'); await t.save(); assert.equal(posts,1);
+  await t.save(); assert.equal(posts,2); assert.deepEqual(t.closed,['o']);
+});
+test('a changed create draft first replays an uncertain earlier create', async () => {
+  const card=openCard(cardProps('create',{}),cardCx), type=text=>card.texts.get('title').state.set_value(text);
+  let attempts=0; const t=setup(card,async()=>{if (++attempts===1) throw Error('lost response'); return ok({short_id:'new'});});
+  type('first'); await t.save(); type('later'); await t.save();
+  assert.deepEqual(t.calls[1],t.calls[0]); assert.deepEqual(t.closed,[]);
+  assert.match(t.pane.cardStatus.notice,/created/i); await t.save(); assert.equal(attempts,2);
+});
+test('a close changed in flight remains available for copying without another close', async () => {
+  const issue={qualified_id:'p#id',short_id:'id',revision:1,content_revision:1};
+  const card=openCard(cardProps('close',{issue}),cardCx);
+  card.reason='wontfix'; const type=text=>card.texts.get('message').state.set_value(text);
+  let finish, started; const writing=new Promise(r=>started=r);
+  const t=setup(card,args=>args[0]==='show' ? Promise.resolve(ok(issue)) : new Promise(r=>{finish=()=>r(ok({...issue,status:'closed'})); started();}));
+  type('first explanation'); const pending=t.save(); await writing; type('later explanation'); finish(); await pending;
+  assert.equal(card.values().message,'later explanation'); assert.equal(t.pane.cardStatus.completed,true);
+  assert.match(t.pane.cardStatus.notice,/closed/i); assert.deepEqual(t.closed,[]);
+  await t.save(); type('another explanation'); await t.save(); assert.equal(t.calls.filter(args=>args[0]==='close').length,1);
+});
+test('a changed close draft first replays the uncertain close exactly', async () => {
+  const issue={qualified_id:'p#id',short_id:'id',revision:1,content_revision:1};
+  const card=openCard(cardProps('close',{issue}),cardCx); card.reason='wontfix';
+  const type=text=>card.texts.get('message').state.set_value(text); let attempts=0;
+  const t=setup(card,async args=>{if (args[0]==='show') return ok(issue); if (++attempts===1) throw Error('lost'); return ok({...issue,status:'closed'});});
+  type('first explanation'); await t.save(); type('later explanation'); await t.save();
+  const writes=t.calls.filter(args=>args[0]==='close'); assert.deepEqual(writes[1],writes[0]);
+  assert.equal(card.values().message,'later explanation'); assert.equal(t.pane.cardStatus.completed,true);
+  await t.save(); assert.equal(attempts,2);
+});
 test('retained edit can revert to the opening text after its pending save', async () => {
   const issue={qualified_id:'p#id',short_id:'id',title:'old',body:'original',owner:'',priority:1};
   const card=openCard(cardProps('edit',{issue}),cardCx), type=text=>card.texts.get('body').state.set_value(text);

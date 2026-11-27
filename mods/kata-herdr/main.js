@@ -88,11 +88,18 @@ export default class Kata extends View {
   }
   saveCard(cx) {
     const card = this.card, status = this.cardStatus;
-    if (status.busy) return;
+    if (status.busy || status.completed) return;
     status.error = null;
     const invalid = card.invalid();
     if (invalid) { status.error = invalid; cx.notify(); return; }
     const data = card.values(), signature = JSON.stringify(data);
+    if (this.createdIssue && this.createdIssue !== signature) {
+      this.createdIssue = signature;
+      status.notice = 'The earlier Issue was created. Create a new Issue with this draft?';
+      status.remedy = 'Create new Issue'; this.noticeSignature = signature;
+      cx.notify(); return;
+    }
+    this.createdIssue = null;
     if (this.sentComment && this.sentComment !== signature) {
       this.sentComment = signature;
       status.notice = 'The earlier comment was sent. Post this draft as a new comment?';
@@ -101,7 +108,7 @@ export default class Kata extends View {
     }
     this.sentComment = null;
     const guard = card.kind === 'edit' || card.kind === 'close' ? card.guard() : null;
-    const replay = this.pendingRequest?.signature === signature ? this.pendingRequest : null;
+    const replay = this.pendingRequest && (this.pendingRequest.signature === signature || card.kind === 'create' || card.kind === 'close') ? this.pendingRequest : null;
     const duplicate = this.duplicate?.signature === signature;
     if (!duplicate) this.duplicate = null;
     status.notice = null; status.remedy = null; status.busy = true; cx.notify();
@@ -127,8 +134,18 @@ export default class Kata extends View {
         }
         const result = await this.commit(card.kind, request.args, request.context, request.issue, request.reply);
         this.pendingRequest = null; this.duplicate = null;
-        if (JSON.stringify(card.values()) === signature) closeOverlay(this.cardProps.overlay);
+        if (JSON.stringify(card.values()) === request.signature) closeOverlay(this.cardProps.overlay);
         else if (card.kind === 'edit') card.accept(data, result.issue);
+        else if (card.kind === 'create') {
+          this.createdIssue = true;
+          status.notice = `${successTitle('create', result.issue)}. Your changed draft is still here.`;
+          this.noticeSignature = JSON.stringify(card.values());
+        }
+        else if (card.kind === 'close') {
+          status.completed = true;
+          this.noticeSignature = null;
+          status.notice = 'Issue closed. Your later text is here to copy; it was not saved.';
+        }
         else if (card.kind === 'comment') {
           this.sentComment = true;
           status.notice = 'Comment sent. Your changed draft is still here.';
