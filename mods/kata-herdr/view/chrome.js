@@ -14,7 +14,7 @@ export const shortRef = item => item?.short_id ? `#${item.short_id}` : '';
 
 /** A small rounded label (Project name, issue labels). */
 export function chip(text, t, max = 0) {
-  const el = div().flex_none().h(18).px(6).flex().items_center().rounded_full().bg(t.raised).text_size(11).text_color(t.muted)
+  const el = div().flex_none().h(18).px(6).flex().items_center().rounded_full().bg(t.raised).border_1().border_color(t.border).text_size(11).text_color(t.muted)
     .whitespace_nowrap().overflow_hidden().text_ellipsis().child(String(text));
   return max ? el.max_w(max) : el;
 }
@@ -30,7 +30,7 @@ export function renderHeader(state, t, handlers) {
     .child(div().flex_1().min_w(0))
     .when(state.issues.length > 0, el => el.child(div().flex_none().text_size(12).text_color(t.dim).child(`${open} open · ${closed} closed`)))
     .child(div().id('kata-refresh').size(24).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer()
-      .text_color(t.muted).hover(s => s.text_color(t.foreground).bg(t.hover))
+      .text_size(16).text_color(t.muted).hover(s => s.text_color(t.foreground).bg(t.hover))
       .on_click((_e, cx) => handlers.refresh(cx))
       .child(state.loading ? div().frames(SPINNER, 90).child(SPINNER[0]) : div().child('↻')));
 }

@@ -3,7 +3,8 @@ import { div } from 'gpui-kit';
 import { v_flex, h_flex, v_virtual_list, Scrollbar } from 'gpui-base';
 import { age, priorityTone, dateBadge } from '../lib/format.js';
 
-const ROW_H = 28, COLUMNS_H = 26, INDENT = 16, GAP = 6, EDGE = 28;
+const ROW_H = 28, COLUMNS_H = 26, INDENT = 16, GAP = 6, EDGE = 28, ROWS_TOP = 4;
+const TRANSPARENT = '#00000000';
 // Sized to their content (#xxxx ids, P0-P4, "Children"/"1/3", "Updated"/"23h ago") so the Title column keeps the rest.
 const W = {fold: 12, id: 48, priority: 22, children: 48, owner: 96, updated: 52};
 // The list is 46% of the pane beside the detail; Owner needs a pane at least this wide to leave the Title room.
@@ -61,6 +62,8 @@ function row(entry, state, cols, room, t) {
   const showDate = Boolean(date) && room - entry.depth * INDENT - GAP - date.length * DATE_CHAR >= TITLE_MIN;
   const fold = entry.hasChildren ? (state.folded.has(issue.uid) ? '▸' : '▾') : '';
   return h_flex().h(ROW_H).flex_none().mx(6).pl(8 + entry.depth * INDENT).pr(8).gap(GAP).items_center().rounded(6).cursor_pointer()
+    // A 1 px edge on every row keeps content still; only the selected row's is drawn, so it reads in light themes.
+    .border_1().border_color(selected ? t.border : TRANSPARENT)
     .when(selected, el => el.bg(state.focus === 'list' ? t.selected : t.hover))
     .when(!selected, el => el.hover(s => s.bg(t.hover)))
     .child(div().w(W.fold).flex_none().text_size(10).text_color(t.dim).child(fold))
@@ -96,5 +99,6 @@ export function renderList(state, t, handlers) {
   if (state.listScroll) list = list.track_scroll(state.listScroll);
   return column.child(header(cols, t))
     // The rows take whatever the column leaves below the column header: a definite box from layout, no measured pixels.
-    .child(div().relative().w_full().flex_1().min_h(0).child(list).child(Scrollbar.vertical('kata-rows').absolute().inset_0()));
+    // ROWS_TOP keeps the first (often selected) row off the column rule.
+    .child(div().relative().w_full().flex_1().min_h(0).mt(ROWS_TOP).child(list).child(Scrollbar.vertical('kata-rows').absolute().inset_0()));
 }
