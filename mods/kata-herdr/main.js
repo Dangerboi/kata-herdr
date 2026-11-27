@@ -1,7 +1,7 @@
 import { View } from 'gpui-kit';
 import { h_flex, v_flex, VirtualListScrollHandle } from 'gpui-base';
-import { checking, exec, focused, nextCommand, panes, props as herdrProps, readTextFile, spaces, theme } from 'herdr';
-import { resolveFolder, canRecover, recoveredFolder, parentFolder } from './lib/folder.js';
+import { checking, exec, focused, nextCommand, panes, props as herdrProps, spaces, theme } from 'herdr';
+import { resolveFolder, canRecover, recoveredFolder } from './lib/folder.js';
 import { run, listAll, showArgs } from './lib/kata.js';
 import { visibleRows, reveal } from './lib/tree.js';
 import { renderList } from './view/list.js';
@@ -101,8 +101,7 @@ export default class Kata extends View {
           this.state.selected = null; this.state.detail = null; this.state.detailError = null;
           this.select(issues.find(i => i.uid === selected), cx); changed = true;
         } else if (selected) this.reloadDetail(cx);
-        const project = issues[0]?.qualified_id?.split('#')[0] || await this.projectName(context);
-        if (context !== this.context) return;
+        const project = issues[0]?.qualified_id?.split('#')[0] || '';
         if (this.state.project !== project || this.state.error || !this.state.lastOk) changed = true;
         this.state.project = project; this.state.lastOk = Date.now(); this.state.error = null;
       } catch (error) {
@@ -117,17 +116,6 @@ export default class Kata extends View {
         if (this.listQueued) { this.listQueued = false; this.reloadList(cx, true); }
       }
     });
-  }
-  async projectName(context = this.context) {
-    let path = context.folder;
-    while (path) {
-      const separator = path.endsWith('/') || path.endsWith('\\') ? '' : path.includes('\\') ? '\\' : '/';
-      const text = await readTextFile(`${path}${separator}.kata.toml`, {on: context.machine});
-      if (text) { const match = text.match(/\[project\][\s\S]*?\bname\s*=\s*["']([^"']+)/); if (match) return match[1]; }
-      const parent = parentFolder(path);
-      if (parent === path) break; path = parent;
-    }
-    return '';
   }
   reloadDetail(cx) {
     if (this.detailBusy) { this.detailQueued = true; return; }

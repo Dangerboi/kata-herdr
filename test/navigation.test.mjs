@@ -128,12 +128,17 @@ test('manual refresh queues a new read and drops old context results', async () 
   delete globalThis.__kataExec; delete globalThis.__focus; delete globalThis.__panes;
 });
 
-test('empty project label walks Windows ancestors', async () => {
-  const paths = []; globalThis.__readTextFile = async path => { paths.push(path); return path === 'C:\\repo\\.kata.toml' ? '[project]\nname = "sample"' : ''; };
-  const pane = new Kata(); pane.context = {folder:'C:\\repo\\nested',machine:'box'};
-  assert.equal(await pane.projectName(), 'sample');
-  assert.deepEqual(paths, ['C:\\repo\\nested\\.kata.toml','C:\\repo\\.kata.toml']);
-  delete globalThis.__readTextFile;
+test('empty bound project with a quoted name uses generic empty copy', async () => {
+  const pane = new Kata(); pane.context = {folder:'/repo', machine:'box'}; pane.page = {limit:0};
+  pane.state = {issues:[], rows:[], selected:null, folded:new Set(), detail:null, detailError:null, lastOk:null, error:null, project:'', listScroll:{scroll_to_item(){}}};
+  globalThis.__readTextFile = async () => `[project]\nname = "O'Reilly"`;
+  globalThis.__kataExec = async () => ({code:0, stdout:JSON.stringify({kata_api_version:1, issues:[], complete:true})});
+  let task; const context = {notify(){}, spawn(fn){ task = fn(this); }};
+  try {
+    pane.reloadList(context); await task;
+    assert.equal(pane.state.project, '');
+    assert.deepEqual(message(pane.state), {title:'No Issues', detail:'Create one with kata create.'});
+  } finally { delete globalThis.__readTextFile; delete globalThis.__kataExec; }
 });
 
 test('refresh during a read fetches newer data after it finishes', async () => {
