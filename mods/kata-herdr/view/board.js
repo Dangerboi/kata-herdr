@@ -70,10 +70,10 @@ export function boardColumns(issues, config, today) {
     if (issue.status === 'closed') continue;
     open.get(laneOf(issue, labels))?.push(issue);
   }
-  const closed = done(issues ?? [], today, config?.done_days ?? 14, config?.done_cards ?? 20);
-  const totalClosed = (issues ?? []).filter(i => i.status === 'closed').length;
+  const eligible = done(issues ?? [], today, config?.done_days ?? 14, Infinity);
+  const closed = eligible.slice(0, config?.done_cards ?? 20);
   return [...keys.map(key => ({key, name: laneName(key), tone: laneTone(key), issues: open.get(key), total: open.get(key).length})),
-    {key: DONE, name: laneName(DONE), tone: laneTone(DONE), issues: closed, total: totalClosed}];
+    {key: DONE, name: laneName(DONE), tone: laneTone(DONE), issues: closed, total: eligible.length}];
 }
 
 const call = (intents, name, ...args) => { const fn = intents?.[name]; if (typeof fn === 'function') fn(...args); };

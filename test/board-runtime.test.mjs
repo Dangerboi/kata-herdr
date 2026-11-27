@@ -6,7 +6,7 @@ const herdr = new URL('./stubs/herdr.mjs', import.meta.url).href;
 registerHooks({resolve: (specifier, context, next) => specifier === 'herdr' ? {url:herdr, shortCircuit:true} :
   specifier === 'gpui-kit' || specifier === 'gpui-base' ? {url:gpui, shortCircuit:true} : next(specifier, context)});
 const {default: Kata} = await import('../mods/kata-herdr/main.js');
-const {renderBoard} = await import('../mods/kata-herdr/view/board.js');
+const {renderBoard, boardColumns} = await import('../mods/kata-herdr/view/board.js');
 
 function find(node, id) {
   if (!node || typeof node !== 'object') return null;
@@ -14,6 +14,23 @@ function find(node, id) {
   for (const child of node.nodes ?? []) { const found = find(child, id); if (found) return found; }
   return null;
 }
+
+function content(node) {
+  if (typeof node === 'string') return [node];
+  return (node?.nodes ?? []).flatMap(content);
+}
+
+test('Done count includes only eligible cards before applying its cap', () => {
+  const closed = (uid, closed_at) => ({uid,short_id:uid,status:'closed',closed_at});
+  const issues = [closed('new','2026-01-20T12:00:00Z'), closed('edge','2026-01-06T12:00:00Z'), closed('old','2026-01-01T12:00:00Z'), closed('bad','invalid')];
+  for (const [cap, expected] of [[1,'1 of 2'], [3,'2']]) {
+    const columns = boardColumns(issues,{labels:[],done_days:14,done_cards:cap},'2026-01-20');
+    const board = renderBoard({columns,selected:null,width:1200},{},{});
+    assert.ok(content(find(board,'lane-head-done')).includes(expected));
+    assert.deepEqual(columns.at(-1).issues.map(i => i.uid), cap === 1 ? ['new'] : ['new','edge']);
+    assert.equal(columns.at(-1).total,2);
+  }
+});
 
 for (const target of ['card-a', 'lane-head-waiting', 'lane-head-needs-triage']) {
   test(`rendered ${target} click routes subsequent keys to the board`, () => {
