@@ -63,21 +63,30 @@ test('comment card replies to the chosen comment', () => {
   assert.deepEqual(card.values(), {ref: 'p#ab12', body: '-reply\n雪', reply: 'c1'});
 });
 
-test('Tab walks the drawn text fields in tab order and leaves other stops to the window', () => {
+test('Tab walks every drawn stop in tab order, both ways, and skips what is hidden or disabled', () => {
+  // One window: a field or a handle takes the keyboard from whatever held it.
+  let holder = null;
+  const take = (name, blur) => { holder?.blur?.(); holder = {name, blur}; };
+  const cx = {focus_handle: () => { const h = {focus: () => take(h.name), is_focused: () => holder?.name === h.name, release() {}}; return h; }, timer: {after() {}}};
   const card = openCard(cardProps('close', {issue: {qualified_id: 'p#ab12', short_id: 'ab12'}}), cx);
-  const moved = [];
-  for (const [name, {state}] of card.texts) state.focus = () => { moved.push(name); state.handlers.focus({}, {notify() {}}); };
+  card.buttons.cancel.name = 'cancel'; card.buttons.save.name = 'save';
+  card.choices.get('reason').handles.forEach((h, i) => { h.name = `reason${i}`; });
+  for (const [name, {state}] of card.texts) state.focus = () => {
+    take(name, () => state.handlers.blur({}, {notify() {}})); state.handlers.focus({}, {notify() {}});
+  };
   const t = new Proxy({}, {get: () => '#000'}), h = {save() {}, cancel() {}};
   const press = keystroke => { let stopped = false; card.key({keystroke}, {stop_propagation: () => { stopped = true; }}); return stopped; };
+  const walk = (keys) => keys.map(k => (assert.equal(press(k), true), holder.name));
   card.render(null, t, h);
-  assert.equal(press('tab'), false, 'no field holds the keyboard: the window moves it');
+  assert.deepEqual(walk(['tab']), ['reason0'], 'nothing holds the keyboard: Tab starts at the first stop');
   card.texts.get('message').state.focus();
-  assert.equal(press('tab'), true); assert.equal(press('tab'), true); assert.equal(press('shift-tab'), true);
-  assert.deepEqual(moved, ['message', 'evidence', 'message', 'evidence']);
+  assert.deepEqual(walk(['tab', 'tab', 'tab', 'tab', 'tab', 'tab']), ['evidence', 'cancel', 'save', 'reason0', 'reason1', 'reason2']);
+  assert.deepEqual(walk(['shift-tab', 'shift-tab', 'shift-tab', 'shift-tab']), ['reason1', 'reason0', 'save', 'cancel']);
   card.reason = 'duplicate'; card.render(null, t, h);
-  card.texts.get('message').state.focus(); moved.length = 0;
-  press('tab'); press('tab'); press('shift-tab');
-  assert.deepEqual(moved, ['duplicate', 'message', 'duplicate'], 'only drawn fields: duplicate (4), message (5); evidence is hidden');
-  card.texts.get('duplicate').state.handlers.blur({}, {notify() {}});
-  assert.equal(press('shift-tab'), false);
+  card.choices.get('reason').handles[2].focus();
+  assert.deepEqual(walk(['tab', 'tab', 'tab', 'shift-tab']), ['duplicate', 'message', 'cancel', 'message'], 'evidence is hidden');
+  card.render({busy: true}, t, h);
+  assert.deepEqual(walk(['tab', 'tab']), ['reason0', 'reason1'], 'Cancel and Save are disabled while saving');
+  holder = null; card.render(null, t, h);
+  assert.deepEqual(walk(['shift-tab']), ['save'], 'nothing holds the keyboard: Shift+Tab starts at the last stop');
 });

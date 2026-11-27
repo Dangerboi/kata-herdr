@@ -13,9 +13,11 @@ export class Form {
     this.issue = this.props.issue || {};
     this.handle = cx.focus_handle();
     this.texts = new Map();   // name -> {state, multi, tab}
-    this.focused = null;
-    this.drawn = [];          // the text fields this render drew, filled by input()
-    this.stops = [];          // as of the last render: those fields in their `tab` order, for Tab
+    this.choices = new Map(); // name -> {id, options, tab, handles}: segmented controls, one handle per option
+    this.buttons = {cancel: cx.focus_handle(), save: cx.focus_handle()};
+    this.focused = null;      // the text field holding the keyboard, from its focus and blur events
+    this.drawn = [];          // the tab stops this render drew: {tab, focus(), has()}
+    this.stops = [];          // as of the last render: those stops in `tab` order, for Tab
     this.refocus = null;      // focusFirst's one delayed retry, until a field takes the keyboard
     this.h = null;            // the runtime's {save, cancel}, refreshed on every render
   }
@@ -30,6 +32,10 @@ export class Form {
     this.texts.set(name, {state, multi: Boolean(rows), tab});
     return state;
   }
+  /** One retained segmented control, created only from init; option `i` is tab stop `tab + i`. */
+  choice(name, id, options, tab, cx) {
+    this.choices.set(name, {id, options, tab, handles: options.map(() => cx.focus_handle())});
+  }
   value(name) { return this.texts.get(name)?.state.value() ?? ''; }
   /** Puts the keyboard in the first field once the dialog is mounted. */
   focusFirst(cx, name = this.texts.keys().next().value) {
@@ -41,12 +47,19 @@ export class Form {
   settle() { this.refocus?.cancel(); this.refocus = null; }
   /** The keys a fresh Save compares between `shown` and the Issue as it is now; none by default. */
   guard() { return []; }
-  release() { this.settle(); for (const {state} of this.texts.values()) state.release(); this.texts.clear(); this.handle?.release(); }
+  release() {
+    this.settle();
+    for (const {state} of this.texts.values()) state.release();
+    for (const {handles} of this.choices.values()) for (const handle of handles) handle.release();
+    for (const handle of Object.values(this.buttons)) handle.release();
+    this.texts.clear(); this.choices.clear(); this.handle?.release();
+  }
 
   /**
-   * Ctrl/Cmd+S saves; Esc cancels. Base's Input and Textarea own their focus and take no tab_index,
-   * so while a text field holds the keyboard, Tab and Shift+Tab move it to the next or previous
-   * field drawn, in `tab` order. From a button or an option, Tab is the window's, over their tab_index.
+   * Ctrl/Cmd+S saves; Esc cancels. Tab and Shift+Tab walk every stop drawn, in `tab` order and
+   * wrapping: text fields, each segmented option, then Cancel and Save while enabled. Base's Input
+   * and Textarea own their focus and take no tab_index, so the card moves the keyboard itself:
+   * a field through its state, an option or a button through the handle it tracks.
    */
   key(event, cx) {
     const key = event.keystroke;
@@ -54,18 +67,21 @@ export class Form {
     else if (key === 'escape') { cx.stop_propagation(); this.h?.cancel(cx); }
     else if ((key === 'tab' || key === 'shift-tab') && this.step(key === 'tab' ? 1 : -1)) cx.stop_propagation();
   }
-  /** Moves the keyboard `by` fields from the focused one, wrapping; false when no field has it. */
+  /** Moves the keyboard `by` stops from the one holding it, wrapping; from none, to the first or last. */
   step(by) {
-    const names = this.stops, at = names.indexOf(this.focused);
-    if (at < 0) return false;
-    this.texts.get(names[(at + by + names.length) % names.length])?.state.focus();
+    const stops = this.stops; if (!stops.length) return false;
+    // A handle answers for itself; a field only through its events, so a focused handle wins.
+    const at = stops.findIndex(s => s.handle?.is_focused()), from = at >= 0 ? at : stops.findIndex(s => s.has());
+    this.settle();
+    stops[from < 0 ? (by > 0 ? 0 : stops.length - 1) : (from + by + stops.length) % stops.length].focus();
     return true;
   }
+  stop(tab, handle) { this.drawn.push({tab, handle, focus: () => handle.focus(), has: () => handle.is_focused()}); return handle; }
 
   /** A text field's native frame. Stays editable while a save is out: the runtime sends what it read at Save. */
   input(name, t) {
-    const {state, multi} = this.texts.get(name), focused = this.focused === name;
-    this.drawn.push(name);
+    const {state, multi, tab} = this.texts.get(name), focused = this.focused === name;
+    this.drawn.push({tab, focus: () => state.focus(), has: () => this.focused === name});
     return (multi ? Textarea.new(state) : Input.new(state).h(32).items_center())
       .w_full().px(10).when(multi, el => el.py(8)).rounded(6).border_1().border_color(focused ? t.accent : t.input)
       .bg(t.background).text_size(13).text_color(t.foreground);
@@ -78,11 +94,14 @@ export class Form {
    */
   frame({title, ref, fields, primary, status, h, t, hint = 'Ctrl+S saves · Esc cancels'}) {
     this.h = h;
-    this.stops = this.drawn.sort((a, b) => this.texts.get(a).tab - this.texts.get(b).tab); this.drawn = [];
     const busy = Boolean(status?.busy), notice = status?.notice || '';
+    // Disabled while a save is out, so Tab passes over them.
+    const cancel = button('kata-card-cancel', 'Cancel', {t, disabled: busy, tab: 90, focus: busy ? null : this.stop(90, this.buttons.cancel)}, cx => h.cancel(cx));
+    const save = button('kata-card-save', busy ? 'Saving…' : status?.remedy || primary,
+      {t, primary: true, disabled: busy, tab: 91, focus: busy ? null : this.stop(91, this.buttons.save)}, cx => h.save(cx));
+    this.stops = this.drawn.sort((a, b) => a.tab - b.tab); this.drawn = [];
     // The card's own check reads as written; anything else is Kata refusing the write.
     const error = !status?.error ? '' : status.error === this.invalid?.() ? status.error : sentence(status.error);
-    const label = busy ? 'Saving…' : status?.remedy || primary;
     return v_flex().id('kata-card').track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .size_full().min_h(0).bg(t.popover).text_color(t.foreground).text_size(13)
       .child(h_flex().flex_none().px(16).pt(16).gap(8).items_center()
@@ -98,8 +117,13 @@ export class Form {
         .when(Boolean(error), el => el.child(div().text_size(12).text_color(t.blocked).child(error)))))
       .child(h_flex().h(FOOTER_H).flex_none().px(16).gap(8).items_center().border_t(1).border_color(t.border)
         .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(busy ? 'Saving…' : hint))
-        .child(button('kata-card-cancel', 'Cancel', {t, disabled: busy, tab: 90}, cx => h.cancel(cx)))
-        .child(button('kata-card-save', label, {t, primary: true, disabled: busy, tab: 91}, cx => h.save(cx))));
+        .child(cancel).child(save));
+  }
+
+  /** A segmented control registered with choice(); each option is a tab stop and shows when it holds the keyboard. */
+  segmented(name, selected, t, pick) {
+    const {id, options, tab, handles} = this.choices.get(name);
+    return segmented(id, options, selected, t, tab, pick, options.map((_o, i) => this.stop(tab + i, handles[i])));
   }
 }
 
@@ -111,20 +135,22 @@ export function field(t, label, control, hint = '') {
     .when(Boolean(hint), el => el.child(div().text_size(11).text_color(t.dim).child(hint)));
 }
 
-/** A native button; disabled while a request is out. */
-export function button(id, text, {t, primary = false, disabled = false, tab = 0}, action) {
-  return Button.new(id).disabled(disabled).tab_index(tab).h(30).px(14).flex().items_center().rounded(6).text_size(12.5).font_medium()
+/** A native button; disabled while a request is out. `focus`, when given, is the handle it tracks. */
+export function button(id, text, {t, primary = false, disabled = false, tab = 0, focus = null}, action) {
+  return Button.new(id).disabled(disabled).tab_index(tab).when(Boolean(focus), el => el.track_focus(focus).focus(s => s.border_color(t.accent)))
+    .h(30).px(14).flex().items_center().rounded(6).text_size(12.5).font_medium()
     .border_1().border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised).text_color(primary ? t.solid_foreground : t.foreground)
     .when(disabled, el => el.opacity(0.5)).when(!disabled, el => el.cursor_pointer().hover(s => s.opacity(0.88)))
     .on_click((_e, cx) => { if (!disabled) action(cx); }).child(text);
 }
 
 /** One choice from a few, as a native radio group drawn as a segmented control. Each option is a tab stop from `tab`. */
-export function segmented(id, options, selected, t, tab, pick) {
+function segmented(id, options, selected, t, tab, pick, handles) {
   return RadioGroup.new(id).axis('horizontal').accessibility_label(id).flex().flex_row().flex_none().self_start().gap(2).p(2).rounded(7).bg(t.raised)
     .children(options.map((option, index) => {
       const on = option.value === selected;
       return Radio.new(`${id}-${index}`).checked(on).tab_index(tab + index).set_position(index + 1, options.length)
+        .track_focus(handles[index]).focus(s => s.text_color(t.accent))
         .h(26).min_w(36).px(10).flex().items_center().justify_center().rounded(5).text_size(12)
         .when(on, el => el.bg(t.background).text_color(t.foreground).font_medium())
         .when(!on, el => el.text_color(t.muted).cursor_pointer().hover(s => s.text_color(t.foreground)))

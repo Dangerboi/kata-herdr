@@ -3,7 +3,7 @@
 // compare `shown` on the keys of this patch; on a difference it moves only those keys of `shown`
 // and shows a notice, and the next Save applies the kept text. A write landing between that read
 // and the edit still wins silently: a small window, accepted until Kata offers a guard.
-import { Form, field, segmented } from './form.js';
+import { Form, field } from './form.js';
 import { PRIORITIES } from './copy.js';
 
 const norm = p => p === null || p === undefined || p === '' ? null : Number(p);
@@ -23,6 +23,7 @@ export class EditCard extends Form {
     this.text('title', {placeholder: 'Title', value: this.original.title, submits: true, tab: 1}, cx);
     this.text('body', {placeholder: 'Details, steps, links (Markdown)', value: this.original.body, rows: 8, tab: 2}, cx);
     this.text('owner', {placeholder: 'Unassigned', value: this.original.owner, submits: true, tab: 3}, cx);
+    this.choice('priority', 'kata-edit-priority', PRIORITIES, 4, cx);
     this.focusFirst(cx, 'title');
   }
   /** Only the fields that changed, so an untouched field cannot undo someone else's edit. */
@@ -48,7 +49,7 @@ export class EditCard extends Form {
         field(t, 'Title', this.input('title', t)),
         field(t, 'Body', this.input('body', t).h(168), 'Markdown.'),
         field(t, 'Owner', this.input('owner', t), 'Who is working on it.'),
-        field(t, 'Priority', segmented('kata-edit-priority', PRIORITIES, this.priority, t, 4, p => { this.priority = p; }),
+        field(t, 'Priority', this.segmented('priority', this.priority, t, p => { this.priority = p; }),
           '0 is most urgent. — clears it.'),
       ]});
   }

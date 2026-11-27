@@ -2,7 +2,7 @@
 // once and compare `shown` (revision and content_revision, from the list row); on a difference
 // it moves `shown` and shows a notice, and the next Save closes with --if-match on the revision
 // it just read. Kata checks the message's length itself, after normalizing it.
-import { Form, field, segmented } from './form.js';
+import { Form, field } from './form.js';
 import { REASONS, reason, refValue, evidenceLines } from './copy.js';
 
 export class CloseCard extends Form {
@@ -14,6 +14,7 @@ export class CloseCard extends Form {
     this.text('message', {placeholder: 'Scope and verification', rows: 4, tab: 5}, cx);
     this.text('evidence', {placeholder: 'commit:abc1234', rows: 2, tab: 6}, cx);
     this.text('duplicate', {placeholder: '#ab12', submits: true, tab: 4}, cx);
+    this.choice('reason', 'kata-close-reason', REASONS, 1, cx);
     this.focusFirst(cx, 'message');
   }
   values() {
@@ -30,7 +31,7 @@ export class CloseCard extends Form {
   }
   render(status, t, h) {
     const r = reason(this.reason), ref = this.issue.short_id ? `#${this.issue.short_id}` : '';
-    const fields = [field(t, 'Reason', segmented('kata-close-reason', REASONS, this.reason, t, 1, v => { this.reason = v; }))];
+    const fields = [field(t, 'Reason', this.segmented('reason', this.reason, t, v => { this.reason = v; }))];
     if (this.reason === 'duplicate') fields.push(field(t, 'Duplicate of', this.input('duplicate', t), 'The Issue that stays open, such as #ab12.'));
     fields.push(field(t, 'Message', this.input('message', t).h(96), r.hint));
     if (this.reason === 'done') fields.push(field(t, 'Evidence', this.input('evidence', t).h(60),

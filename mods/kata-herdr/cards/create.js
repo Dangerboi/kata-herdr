@@ -1,5 +1,5 @@
 // New Issue: title, Markdown body, priority, labels and parent (prefilled by Shift+N).
-import { Form, field, segmented } from './form.js';
+import { Form, field } from './form.js';
 import { PRIORITIES, refValue, splitLabels } from './copy.js';
 
 export class CreateCard extends Form {
@@ -10,6 +10,7 @@ export class CreateCard extends Form {
     const parent = this.props.parent;
     this.text('title', {placeholder: 'What needs doing', submits: true, tab: 1}, cx);
     this.text('body', {placeholder: 'Details, steps, links (Markdown)', rows: 6, tab: 2}, cx);
+    this.choice('priority', 'kata-create-priority', PRIORITIES, 3, cx);
     this.text('labels', {placeholder: 'bug, ui', submits: true, tab: 10}, cx);
     // Qualified, so a child of an Issue in another project is created there, under the right parent.
     this.text('parent', {placeholder: '#ab12', value: parent?.qualified_id || (parent?.short_id ? `#${parent.short_id}` : ''), submits: true, tab: 11}, cx);
@@ -30,7 +31,7 @@ export class CreateCard extends Form {
       primary: 'Create', fields: [
         field(t, 'Title', this.input('title', t), 'Required. Enter creates it.'),
         field(t, 'Body', this.input('body', t).h(132), 'Markdown. Optional.'),
-        field(t, 'Priority', segmented('kata-create-priority', PRIORITIES, this.priority, t, 3, p => { this.priority = p; }),
+        field(t, 'Priority', this.segmented('priority', this.priority, t, p => { this.priority = p; }),
           '0 is most urgent. — uses the project default.'),
         field(t, 'Labels', this.input('labels', t), 'Comma-separated.'),
         field(t, 'Parent', this.input('parent', t), parent ? 'Clear it to make a top-level Issue.' : 'An Issue ID such as #ab12. Optional.'),
