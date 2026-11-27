@@ -254,6 +254,7 @@ export default class Kata extends View {
     this.detailVersion++;
     this.unboundContext = false;
     const s = this.state; s.collection = {...key};
+    if (s.activeView && !activeView) { s.filters = {status: '', owner: '', labels: []}; s.text = ''; }
     s.filters = compatibleFilters(s.filters, key);
     s.activeView = activeView; s.selected = null; s.foreign = null; s.detail = null; s.detailError = null; s.issues = []; s.rows = []; s.groups = []; s.counts = {shown: 0, total: 0};
     this.invalidate(cx); cx.notify();
@@ -261,6 +262,8 @@ export default class Kata extends View {
   readSharedViews() {
     try { this.state.views = readViews(shared(VIEWS_KEY)).views; this.state.viewsError = null; }
     catch (error) { this.state.views = []; this.state.viewsError = error.message || String(error); }
+    const s = this.state, saved = s.views.find(view => view.name === s.activeView);
+    if (s.activeView && (!saved || saved.base.view !== s.collection.view || saved.base.projectUid !== s.collection.projectUid || JSON.stringify(saved.filters) !== JSON.stringify(s.filters) || saved.text !== s.text)) s.activeView = null;
   }
   openCollectionCard(kind, cx, previous = null) {
     this.readSharedViews();
@@ -355,8 +358,9 @@ export default class Kata extends View {
         s.issues = result.issues; s.groups = result.groups; s.counts = {shown: result.issues.length, total: result.total};
         if (changed) this.rebuild();
         if (!s.issues.some(i => i.uid === s.selected)) {
-          s.selected = null; s.detail = null;
-          if (s.issues.length) this.select(s.rows.find(row => row.issue)?.issue, cx);
+          s.selected = null;
+          if (s.foreign) this.reloadDetail(cx);
+          else { s.detail = null; if (s.issues.length) this.select(s.rows.find(row => row.issue)?.issue, cx); }
         } else { if (changed && !s.rows.some(row => row.issue?.uid === s.selected)) this.reveal(s.issues.find(i => i.uid === s.selected)); this.reloadDetail(cx); }
         s.project = result.project?.name || (collection.view === 'folder' ? s.folderProject?.name : '') || ''; s.lastOk = Date.now(); s.error = null;
       } catch (error) {

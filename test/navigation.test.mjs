@@ -215,6 +215,19 @@ test('unchanged list retains its tree while detail is polled; changed rows rebui
   delete globalThis.__kataExec;
 });
 
+test('refresh keeps and reloads foreign detail when the filtered selection disappears', async () => {
+  const pane = new Kata(); pane.context = {}; pane.generation = 1; pane.detailVersion = 1;
+  const detail = {issue:{uid:'foreign',qualified_id:'other#id',title:'Foreign'}};
+  pane.state = {collection:{view:'all-open'},filters:{status:'',owner:'',labels:[]},text:'',issues:[issues[0]],groups:[{id:'folder',issues:[issues[0]]}],rows:[{issue:issues[0]}],selected:'p',foreign:{qualified_id:'other#id'},folded:new Set(),detail,lastOk:1,listScroll:{scroll_to_item(){}}};
+  let refreshed = 0, task;
+  pane.reloadDetail = () => { refreshed++; };
+  globalThis.__kataExec = async (_cmd,args) => ({code:0,stdout:JSON.stringify(args[0] === 'projects' ? {kata_api_version:1,projects:[]} : {kata_api_version:1,issues:[],complete:true})});
+  const context = {notify(){},spawn(fn){task=fn(this);}};
+  pane.reloadList(context); await task;
+  assert.equal(pane.state.selected,null); assert.equal(pane.state.detail,detail); assert.equal(refreshed,1);
+  delete globalThis.__kataExec;
+});
+
 test('oversized list gets specific messages', () => {
   const error = {kind:'other', limit:true, message:'single issue exceeds limit\nextra'};
   assert.deepEqual(message({error, lastOk:null}), {title:'Issue list too large', detail:'single issue exceeds limit', retry:true});

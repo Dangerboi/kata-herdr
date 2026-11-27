@@ -297,10 +297,38 @@ test('tweaking a saved view clears its active name', () => {
   pane.invalidate({}); assert.equal(pane.state.activeView, null);
 });
 
+test('shared saved-view changes clear a stale active name but retain the current filters', () => {
+  const filters = {status:'', owner:'alice', labels:['bug']};
+  const original = {name:'Mine',base:{view:'all-open'},filters,text:'first'};
+  let current = {version:1,views:[original]};
+  globalThis.herdrFixture = {shared:()=>current};
+  const pane = new Kata(); pane.state = {activeView:'Mine',collection:{view:'all-open'},filters,text:'first'};
+  pane.readSharedViews(); assert.equal(pane.state.activeView,'Mine');
+  for (const changed of [{...original,text:'second'}, {...original,base:{view:'today'}}, {...original,filters:{...filters,owner:'bob'}}, {...original,name:'Renamed'}, null]) {
+    pane.state.activeView = 'Mine'; current = {version:1,views:changed ? [changed] : []};
+    pane.readSharedViews();
+    assert.equal(pane.state.activeView,null); assert.deepEqual(pane.state.filters,filters); assert.equal(pane.state.text,'first');
+  }
+});
+
 test('foreign detail navigation retains the qualified parent reference', () => {
   const pane = new Kata(), opened = [];
   pane.state = {foreign:{qualified_id:'other#1234'}, detail:{issue:{uid:'parent', short_id:'1234',project_uid:'foreign'}}, issues:[]};
   pane.openCard = (...args) => opened.push(args);
   pane.act('child', {});
   assert.equal(opened[0][1].parent.qualified_id, 'other#1234');
+});
+
+test('leaving an active saved view resets its filters, while ad-hoc and saved view choices persist', () => {
+  const pane = new Kata(); pane.generation = 0; pane.reloadList = () => {};
+  const filters = {status:'', owner:'alice', labels:['bug']};
+  pane.state = {activeView:'Mine', views:[], collection:{view:'all-open'}, filters, text:'first'};
+  pane.openCollection({view:'project', projectUid:'p'}, {notify(){}});
+  assert.deepEqual(pane.state.filters, {status:'', owner:'', labels:[]}); assert.equal(pane.state.text, '');
+  pane.state.filters = filters; pane.state.text = 'ad-hoc';
+  pane.openCollection({view:'inbox'}, {notify(){}});
+  assert.deepEqual(pane.state.filters, filters); assert.equal(pane.state.text, 'ad-hoc');
+  pane.state.activeView = 'Mine'; pane.state.filters = filters; pane.state.text = 'other view';
+  pane.openCollection({view:'all-open'}, {notify(){}}, 'Other');
+  assert.deepEqual(pane.state.filters, filters); assert.equal(pane.state.text, 'other view');
 });
