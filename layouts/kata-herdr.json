@@ -212,8 +212,10 @@
                     "color": "border"
                   },
                   "content": {
-                    "mod": "kata-herdr-worker",
-                    "props": {}
+                    "mod": "kata-herdr",
+                    "props": {
+                      "view": "worker"
+                    }
                   }
                 }
               ],
