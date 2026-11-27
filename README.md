@@ -87,10 +87,12 @@ terminal's folder is available. Focus the Kata pane or use Refresh after the
 terminal has loaded to switch to its folder, even if the space has a Project. There is
 no reliable per-copy startup identity for automatic discovery in that state.
 
-If the folder has no kata Project, the pane says so and keeps checking every
-5 seconds, so it picks up a `kata init` without reopening. Refresh (↻ or
-Ctrl+R) checks at once; while the pane is still on the startup space folder,
-the first Refresh after the terminal loads switches to the terminal's folder.
+If the folder has no kata Project, the pane shows All Open in its place and
+checks the folder again every 5 seconds, so after a `kata init` it switches to
+the folder's Project without reopening. Refresh (↻ or Ctrl+R) checks at once;
+while the pane is still on the startup space folder, the first Refresh after
+the terminal loads switches to the terminal's folder. Opening any Collection or
+saved view from the Menu, All Open included, stops the checking.
 
 ## Install
 
