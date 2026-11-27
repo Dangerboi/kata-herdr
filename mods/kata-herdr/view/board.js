@@ -27,8 +27,9 @@
 //
 //   intents (every handler gets cx last; any may be omitted):
 //     drag({uid, lane, position, local}, cx)   left press on a card; position is window px
-//     move({position, local, pressed}, cx)     pointer moved anywhere over the Board root;
-//                                               pressed = event.pressed_button ?? null (no left = cancel)
+//     move({position, local}, cx)              pointer moved anywhere over the Board root (Herdr 0.1.18
+//                                               MouseMoveEvent: {position, local_position, bounds, modifiers};
+//                                               it names no button, so a move never cancels)
 //     hover({lane, hovered}, cx)               pointer entered/left a Lane column or narrow Lane chip
 //     drop({position, local, lane}, cx)        left release over the Board root; lane = board.drag?.over as of the last
 //                                               render; the runtime's own drag.over (Lane hovers fire before the root's release) is authoritative
@@ -37,8 +38,13 @@
 //     open(issue, cx)                           card double-clicked
 //     choose(laneKey, cx)                       Lane header or narrow chip clicked
 //
-//   The runtime decides everything else: the 4 px slop (window coordinates), Esc and released-button
-//   cancel, reset on a new press, no-op on the source Lane, Done opening the Close card, and the
+//   Drag lifecycle (0.1.18 press/move/release): left press on a card starts, Board moves track,
+//   Lane hovers pick the destination, left release on the Board drops, and leaving the Board
+//   (hover false) or Esc cancels. A release outside the Board is never reported; leaving it
+//   has already cancelled by then.
+//
+//   The runtime decides everything else: the 4 px slop (window coordinates), Esc cancel,
+//   reset on a new press, no-op on the source Lane, Done opening the Close card, and the
 //   Kata writes themselves (label add, then label rm of the old Lane labels).
 import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
@@ -225,7 +231,7 @@ export function renderBoard(board, t, intents) {
   const lifted = floating(board, t);
   return v_flex().id('board').relative().flex_1().size_full().min_h(0).min_w(0).bg(t.canvas || t.background)
     .when(Boolean(board.drag?.active), el => el.cursor_grabbing())
-    .on_mouse_move((e, cx) => call(intents, 'move', {position: point(e.position), local: point(e.local_position), pressed: e.pressed_button ?? null}, cx))
+    .on_mouse_move((e, cx) => call(intents, 'move', {position: point(e.position), local: point(e.local_position)}, cx))
     .on_mouse_up('left', (e, cx) => call(intents, 'drop', {position: point(e.position), local: point(e.local_position), lane: board.drag?.over ?? null}, cx))
     .on_hover((hovered, cx) => { if (!hovered) call(intents, 'cancel', {reason: 'leave'}, cx); })
     .when(Boolean(board.notice), el => el.child(div().flex_none().px(14).py(5).text_size(12).text_color(t.blocked)
