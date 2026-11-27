@@ -2,7 +2,8 @@
 // Kata has recorded about cron runs. It reports only those visible facts. A
 // labeled live terminal is not proof of herdr-kata's PID lock, its project or
 // its holds, and Kata has no "held" run status, so neither is claimed here.
-// Standalone: imports only Herdr's own modules, never another mod's files.
+// Standalone: Herdr stages each mod independently; cross-mod imports are not a supported dependency.
+// Keep this response version guard aligned with kata-herdr/lib/kata.js.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, terminals, spaces, theme, props, checking, openOverlay, closeOverlay } from "herdr";
@@ -69,7 +70,8 @@ export function runSummary(result) {
     }
     return { state: "error", error: error || firstLine(result.stderr) || `kata exited ${result.code}` };
   }
-  if (!body || !Array.isArray(body.runs)) return { state: "error", error: "kata returned no run list" };
+  if (body?.kata_api_version !== 1) return { state: "error", error: `Unsupported kata JSON version: ${body?.kata_api_version ?? "missing"}` };
+  if (!Array.isArray(body.runs)) return { state: "error", error: "kata returned no run list" };
   const counts = Object.fromEntries(RUN_STATUSES.map((s) => [s, 0]));
   let other = 0;
   for (const run of body.runs) {

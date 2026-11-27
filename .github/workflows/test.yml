@@ -9,3 +9,5 @@ jobs:
         with:
           node-version: 22
       - run: npm test
+      - run: node --check mods/kata-herdr-worker/main.js
+      - run: node -e 'JSON.parse(require("fs").readFileSync("layouts/kata-herdr.json", "utf8"))'

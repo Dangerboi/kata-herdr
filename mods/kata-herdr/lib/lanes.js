@@ -1,3 +1,4 @@
+import { localDay } from './collections.js';
 // Pure board rules. Lane keys match tern-kata; neither sentinel is a Kata label.
 export const NO_LANE = '';
 export const DONE = ' done';
@@ -48,7 +49,7 @@ export function done(issues, today, days = 14, max = 20) {
     if (issue.status !== 'closed' || !issue.closed_at) return false;
     const closed = new Date(issue.closed_at);
     if (!Number.isFinite(closed.getTime())) return false;
-    const day = `${closed.getFullYear()}-${String(closed.getMonth() + 1).padStart(2, '0')}-${String(closed.getDate()).padStart(2, '0')}`;
+    const day = localDay(closed);
     return day >= cutoff;
   }).slice().sort((a, b) => Date.parse(b.closed_at) - Date.parse(a.closed_at)).slice(0, max);
 }

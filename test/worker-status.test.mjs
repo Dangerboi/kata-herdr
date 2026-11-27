@@ -13,7 +13,7 @@ const worker = {address: 't1', name: 'herdr-kata-0badc0de', labels: {'kata.worke
 const shell = {address: 't2', labels: {'herdr.space': 's1', 'herdr.tab': 'a'}, state: 'live'};
 const run = (n, status) => ({id: n, uid: `01M8F4C00000000000000000${String(n).padStart(2, '0')}`, project_id: 2, status, executor_label: 'fixture-executor', workflow_name: 'fixture-wf'});
 const mixed = {kata_api_version: 1, runs: ['cancelled', 'failed', 'succeeded', 'unknown', 'running', 'running'].map((s, i) => run(6 - i, s))};
-const ok = body => ({code: 0, stdout: JSON.stringify(body), stderr: ''});
+const ok = body => ({code: 0, stdout: JSON.stringify({kata_api_version: 1, ...body}), stderr: ''});
 
 test('worker terminals: empty, labeled live, finished, other machines, bad labels', () => {
   assert.equal(workerTerminals([]).state, 'none');
@@ -47,6 +47,8 @@ test('run summaries: counts, empty, paging and errors stay distinct', () => {
   assert.equal(runSummary({code: 0, stdout: 'not json', stderr: ''}).state, 'error');
   assert.equal(runSummary({code: 0, stdout: '{"kata_api_version":1}', stderr: ''}).state, 'error');
   assert.equal(runSummary(null).state, 'error');
+  assert.match(runSummary(ok({kata_api_version: 2, runs: []})).error, /Unsupported/);
+  assert.match(runSummary({code:0, stdout:'{"runs":[]}'}).error, /missing/);
 });
 
 test('copy reports visible facts only', () => {

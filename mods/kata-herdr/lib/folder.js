@@ -1,6 +1,7 @@
 const prefix = address => typeof address === 'string' && address.includes('/') ? address.split('/')[0] : null;
 
 export function resolveFolder(props, focused, panes, spaces) {
+  if (Object.hasOwn(props, 'folder') || Object.hasOwn(props, 'machine')) return {folder: props.folder || '', machine: props.machine ?? null};
   const space = spaces.find(s => s.id === focused?.space) || spaces.find(s => s.active);
   const terminal = panes.find(p => p.pane === focused?.pane && p.terminal) || panes.find(p => p.tab === focused?.tab && p.terminal && p.cwd);
   const source = focused?.cwd ? focused : terminal;

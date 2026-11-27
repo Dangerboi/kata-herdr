@@ -531,7 +531,7 @@ test('board drag and keyboard intents preserve the moved issue and route Done to
   }, setShared(){}};
   const pane = new Kata(); pane.context = {folder:'/fixture'}; pane.generation = 0;
   const issue = {uid:'a', qualified_id:'p#a', short_id:'a', status:'open', labels:[...labels]};
-  pane.state = {issues:[issue], selected:'a', project:'p'};
+  pane.state = {issues:[issue], selected:'a', project:'p', collection:{view:'project'}, lastOk:1};
   pane.board = {enabled:true, lane:'needs-triage', pending:new Set(), notice:null, config:{labels:['needs-triage','waiting']}, drag:null};
   pane.handle = {focus(){}}; pane.reloadList = () => {}; pane.openCard = (kind, target) => overlays.push({kind, target});
   let task; const cx = {notify(){}, spawn(fn) { task = fn(cx); }};
@@ -558,7 +558,7 @@ test('board intent performs a real fixture move', {skip: !process.env.FIXTURE_IS
   const snapshot = cli(['show',ref]).issue;
   globalThis.herdrFixture = {exec: async (cmd, args) => ({code:0, stdout:execFileSync(cmd,args,{encoding:'utf8'})}), setShared(){}};
   const pane = new Kata(); pane.context = {folder:process.cwd()}; pane.generation = 0;
-  pane.state = {issues:[{...snapshot, qualified_id:ref}], selected:snapshot.uid, project:ref.split('#')[0]};
+  pane.state = {issues:[{...snapshot, qualified_id:ref}], selected:snapshot.uid, project:ref.split('#')[0], collection:{view:'project'}, lastOk:1};
   pane.board = {enabled:true, lane:'needs-triage', pending:new Set(), notice:null, config:{labels:['needs-triage','waiting']}, drag:null};
   pane.handle = {focus(){}}; pane.reloadList = () => {};
   let task; const cx = {notify(){}, spawn(fn){ task=fn(cx); }};
@@ -569,4 +569,69 @@ test('board intent performs a real fixture move', {skip: !process.env.FIXTURE_IS
   assert.equal(pane.board.notice,null);
   assert.deepEqual(cli(['show',ref]).issue.labels.sort(), ['bug','waiting']);
 
+});
+
+test('empty board lane clears every action target and fallback keys follow the list', () => {
+  const pane = new Kata(), calls = [];
+  const a = {uid:'a', qualified_id:'p#a', status:'open', labels:['waiting']};
+  pane.state = {issues:[a], rows:[{issue:a}], selected:'a', project:'p', collection:{view:'project'}, lastOk:1, focus:'list', filters:{status:'',owner:'',labels:[]}};
+  pane.board = {enabled:true, lane:'waiting', config:{labels:['waiting']}, pending:new Set()};
+  pane.handle = {focus(){}}; pane.detailVersion = 0; pane.openCard = (...x) => calls.push(x); pane.quickWrite = (...x) => calls.push(x);
+  const cx = {notify(){}};
+  pane.boardIntents().choose('', cx);
+  for (const key of ['>', 'enter', 'e', 'x', 'c', 't', 'r', 'shift-n']) pane.key({keystroke:key}, cx);
+  assert.equal(pane.state.selected, null); assert.deepEqual(calls, []);
+  pane.state.collection = {view:'inbox'}; pane.state.project = ''; pane.state.selected = 'a';
+  pane.key({keystroke:'enter'}, cx); assert.equal(pane.state.focus, 'detail');
+});
+
+test('move follows authoritative lane after success and partial failure; invalid rules never write', async () => {
+  let labels = ['waiting'], fail = false, calls = [];
+  globalThis.herdrFixture = {exec: async (_cmd,args) => {
+    calls.push(args); if (args[0] === 'label') {
+      if (args[1] === 'rm' && fail) return {code:1,stderr:'remove failed'};
+      labels = args[1] === 'add' ? [...labels,args[3]] : labels.filter(x => x !== args[3]);
+    }
+    return {code:0,stdout:JSON.stringify({kata_api_version:1,issue:{uid:'a',qualified_id:'p#a',status:'open',labels:[...labels]}})};
+  }, setShared(){}};
+  const pane = new Kata(), issue = {uid:'a',qualified_id:'p#a',status:'open',labels};
+  pane.context = {folder:'/fixture'}; pane.generation = 0; pane.detailVersion = 0;
+  pane.state = {issues:[issue],rows:[{issue}],selected:'a',project:'p',collection:{view:'project'},lastOk:1};
+  pane.board = {enabled:true,lane:'waiting',pending:new Set(),config:{labels:['waiting','next']}};
+  pane.reloadList = () => {}; pane.reloadDetail = () => {};
+  let task; const cx = {notify(){},spawn(fn){ task=fn(cx); }};
+  pane.boardMove(issue,'waiting','next',cx); await task;
+  assert.equal(pane.board.lane,'next'); assert.equal(pane.state.selected,'a');
+  labels = ['waiting']; pane.state.issues[0].labels = labels; pane.board.lane = 'waiting'; fail = true;
+  pane.boardMove(pane.state.issues[0],'waiting','next',cx); await task;
+  assert.equal(pane.board.lane,'waiting'); assert.match(pane.board.notice,/Move failed/);
+  calls = []; pane.board.config.error = 'invalid'; pane.boardMove(pane.state.issues[0],'waiting','next',cx);
+  assert.deepEqual(calls,[]); assert.match(pane.board.notice,/invalid/);
+});
+
+test('metadata failure keeps project rows and previous lanes but refuses writes', async () => {
+  const issue = {uid:'a', project_uid:'p1', qualified_id:'p#a', status:'open', labels:['custom']};
+  globalThis.herdrFixture = {exec: async (_cmd,args) => {
+    if (args[0] === 'projects' && args[1] === 'show') return {code:1,stderr:'offline'};
+    const body = args[0] === 'projects' ? {projects:[{uid:'p1',name:'p'}]} : {issues:[issue],complete:true};
+    return {code:0,stdout:JSON.stringify({kata_api_version:1,...body})};
+  }};
+  const pane = new Kata(); pane.context = {folder:'/fixture'}; pane.generation=0; pane.detailVersion=0;
+  pane.state = {project:'p',collection:{view:'project',projectUid:'p1'},filters:{status:'',owner:'',labels:[]},text:'',issues:[],rows:[],selected:null,folded:new Set()};
+  pane.board = {enabled:true,lane:'custom',pending:new Set(),config:{labels:['custom'],done_days:14,done_cards:20,error:null}};
+  pane.projectName = async () => 'p'; pane.select = issue => {pane.state.selected=issue.uid;};
+  let task; const cx = {notify(){},spawn(fn){task=fn(cx);}};
+  pane.reloadList(cx); await task;
+  assert.equal(pane.state.issues[0].uid,'a'); assert.equal(pane.state.error,null);
+  assert.deepEqual(pane.board.config.labels,['custom']); assert.match(pane.board.configNotice,/offline/);
+  pane.boardMove(issue,'custom','',cx); assert.match(pane.board.notice,/offline/);
+});
+
+test('layout context preserves explicit folder and follows focused terminal as a location pair', () => {
+  globalThis.herdrFixture = {focused:{pane:'board',tab:'tab',space:'space'}, panes:[{pane:'terminal',tab:'tab',terminal:true,cwd:'/terminal',machine:'remote'}], spaces:[{id:'space',active:true,folder:'/space',machine:null}]};
+  const pane = new Kata(); pane.explicitLocation = true; pane.context = {folder:'/explicit',machine:null,kata_home:undefined};
+  assert.equal(pane.syncBoardContext({notify(){}}),false); assert.equal(pane.context.folder,'/explicit');
+  pane.explicitLocation = false; pane.generation=0; pane.detailVersion=0; pane.state={}; pane.board={};
+  assert.equal(pane.syncBoardContext({notify(){}}),true);
+  assert.equal(pane.context.folder,'/terminal'); assert.equal(pane.context.machine,'remote');
 });
