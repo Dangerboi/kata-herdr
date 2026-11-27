@@ -1,6 +1,6 @@
 import { View, div } from 'gpui-kit';
 import { h_flex, v_flex, VirtualListScrollHandle, Input, InputState } from 'gpui-base';
-import { checking, closeOverlay, exec, focused, nextCommand, notify, openOverlay, panes, knownAgents, run as runCommand, props as herdrProps, setShared, shared, spaces, terminals, theme } from 'herdr';
+import { checking, closeOverlay, exec, focused, nextCommand, notify, openOverlay, panes, knownAgents, run as runCommand, props as herdrProps, readTextFile, setShared, shared, spaces, terminals, theme } from 'herdr';
 import { resolveFolder, canRecover, recoveredFolder } from './lib/folder.js';
 import { run, listAll, showArgs, requirePlanningDates } from './lib/kata.js';
 import { visibleRows, nest, flatten, reveal } from './lib/tree.js';
@@ -43,7 +43,7 @@ export default class Kata extends View {
     this.space = props.space ?? initialFocus?.space;
     this.recoverable = canRecover(props, initialFocus, initialPanes);
     this.ownPane = null;
-    this.context = {...location, kata_home: props.kata_home};
+    this.context = {...location, kata_home: props.kata_home, ...(props.daemon ? {daemon: props.daemon} : {})};
     this.explicitLocation = Object.hasOwn(props, 'folder') || Object.hasOwn(props, 'machine');
     this.layoutBoard = props.view === 'board';
     this.board = {enabled: this.layoutBoard, empty: null, drag: null, pending: new Set(), notice: null};
@@ -233,7 +233,9 @@ export default class Kata extends View {
     if (!focus?.pane || !(addressed || this.handle.is_focused() || this.ownPane === focus.pane)) return;
     const location = recoveredFolder(this.props, focus, panes(), spaces());
     if (!location || location.folder === this.context.folder && location.machine === this.context.machine) return;
+    const collection = this.state.collection, filters = this.state.filters, text = this.state.text;
     this.resetContext({...location, kata_home: this.context.kata_home});
+    if (!this.unboundContext) Object.assign(this.state, {collection, filters, text});
     if (this.operatorPage) this.operator?.refresh();
     if (this.unboundContext) { this.state.collection = {view: 'folder'}; this.unboundContext = false; }
     this.recoverable = false;
@@ -244,6 +246,7 @@ export default class Kata extends View {
   }
   refresh(cx) { if (!this.recoverContext(cx)) this.reloadList(cx, true); }
   tick(cx) {
+    if (this.operatorPage === 'credentials' && this.handle.is_focused?.() && Date.now() - (this.lastCredentialRead || 0) >= 30000) { this.lastCredentialRead = Date.now(); cx.spawn(async () => this.operator.refresh()); }
     if (this.layoutBoard) { this.syncBoardContext(cx); this.reloadList(cx, true); return; }
     const minute = Math.floor(Date.now() / 60000);
     if (minute !== this.minute) { this.minute = minute; cx.notify(); }
@@ -289,7 +292,7 @@ export default class Kata extends View {
       cx.spawn(async cx => {
         try {
           await run(exec, showArgs(data.ref), this.context);
-          runCommand('pane.split', {pane: this.cardProps.pane, direction: 'right', mod: 'kata-herdr', props: {...(this.context.folder ? {folder: this.context.folder} : {}), machine: this.context.machine, space: this.cardProps.space, issue: data.ref}});
+          runCommand('pane.split', {pane: this.cardProps.pane, direction: 'right', mod: 'kata-herdr', props: {...(this.context.folder ? {folder: this.context.folder} : {}), machine: this.context.machine, ...(this.context.daemon ? {daemon: this.context.daemon} : {}), space: this.cardProps.space, issue: data.ref}});
           if (changed()) status.notice = 'Issue opened. Your changed reference is ready to open.';
           else closeOverlay(this.cardProps.overlay);
         } catch (error) {
@@ -526,7 +529,7 @@ export default class Kata extends View {
     this.context = next; this.operator?.setContext(next); this.generation++; this.detailVersion++; this.navigationVersion = (this.navigationVersion || 0) + 1;
     this.pages = {}; this.returnState = null;
     Object.assign(this.state, {collection: null, activeView: null, views: [], viewsError: null, projects: [], folderProject: null, projectRow: null, filters: {status:'', owner:'', labels:[]}, text:'', issues: [], groups: [], rows: [], selected: null, folded: new Set(), detail: null, detailError: null, foreign: null, lastOk: null, error: null, project: ''});
-    Object.assign(this.board, {empty: null, drag: null, notice: null});
+    if (this.board) Object.assign(this.board, {empty: null, drag: null, notice: null});
   }
   reloadList(cx, manual = false) {
     if (this.listBusy) { if (manual) this.listQueued = true; return; }
@@ -722,9 +725,9 @@ export default class Kata extends View {
       else if (!input.confirm && !event.is_held) { const page = {'shift-c':'credentials', 'shift-d':'daemons', 'shift-f':'federation', 'shift-k':'config'}[key]; if (page) { this.openPage(page, cx); cx.stop_propagation?.(); } }
       return;
     }
+    if (s.menu?.open) { menuKey(event, s, this.handlers, cx); return; }
     const page = {'shift-c':'credentials', 'shift-d':'daemons', 'shift-f':'federation', 'shift-k':'config'}[key];
     if (page && !event.is_held) { this.openPage(page, cx); return; }
-    if (s.menu?.open) { menuKey(event, s, this.handlers, cx); return; }
     if ((key === 'b' || key === '5') && !event.is_held) { this.board.enabled = !this.boardVisible(); if (this.board.enabled && s.collection?.view !== 'project' && s.folderProject) this.openCollection({view:'project', projectUid:s.folderProject.uid}, cx); else this.reloadList(cx, true); s.focus = 'list'; cx.notify(); return; }
     if (this.boardVisible() && s.focus === 'list' && this.boardKey(key, event, cx)) return;
     if ((key === 'w' || key === 'shift-w') && !event.is_held) { this.openAgentPicker(cx); return; }

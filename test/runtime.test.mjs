@@ -779,19 +779,19 @@ test('operator page navigation preserves pane state and daemon switches apply on
   const pane = new Kata();
   pane.context = {folder:'/fixture', daemon:'old'}; pane.generation = 0; pane.detailVersion = 0; pane.navigationVersion = 0;
   pane.state = {issues:[{uid:'i'}], rows:[{issue:{uid:'i'}}], selected:'i', collection:{view:'all-open'}, filters:{status:'',owner:'',labels:[]}, text:'', projects:[], views:[]};
-  pane.board = {config:{labels:['old']}, lane:'old', drag:{}, notice:'old'};
+  pane.state.projectRow = {uid:'old'}; pane.board = {empty:'old', drag:{}, notice:'old'};
   pane.handle = {focus(){}}; pane.reloadList = () => {};
   let finish; const staged = new Promise(resolve => {finish = resolve;});
   pane.operator = {stageSwitch: () => staged, setContext(ctx) { this.context = ctx; }, refresh(){}, leave(){}, input:()=>({rows:[],cursor:0})};
   const tasks=[]; const cx={notify(){},spawn(fn){ tasks.push(fn(cx)); }};
-  pane.pages = []; pane.page = 'daemons'; pane.pageAction('switch', {name:'bad'}, cx);
+  pane.operatorPages = []; pane.operatorPage = 'daemons'; pane.pageAction('switch', {name:'bad'}, cx);
   finish({ok:false,error:{message:'unreachable'}}); await tasks.pop();
   assert.equal(pane.context.daemon,'old'); assert.equal(pane.state.selected,'i');
   pane.operator.stageSwitch = async () => ({ok:true,context:{folder:'/fixture',daemon:'new'}});
   pane.pageAction('switch',{name:'new'},cx); await tasks.pop();
   assert.equal(pane.context.daemon,'new'); assert.equal(pane.state.selected,null); assert.deepEqual(pane.state.issues,[]);
-  assert.notDeepEqual(pane.board.config, {labels:['old']}); assert.equal(pane.board.drag,null); assert.equal(pane.board.notice,null);
-  pane.closePage(cx); assert.equal(pane.page,null);
+  assert.equal(pane.state.projectRow, null); assert.equal(pane.board.empty,null); assert.equal(pane.board.drag,null); assert.equal(pane.board.notice,null);
+  pane.closePage(cx); assert.equal(pane.operatorPage,null);
 });
 
 
@@ -808,9 +808,9 @@ test('credential revoke signals other panes and stale replies cannot repopulate 
   assert.equal(sharedValue,'changed');
   const second=createOperatorSession({...deps,run:async()=>pending},first.context); const old=second.open('credentials'); second.setContext({folder:'/other'}); finish({tokens:[{id:1}]}); await old; assert.deepEqual(second.input().rows,[]);
   tokens=[{id:1,actor:'fixture'}]; const other=new Kata(); other.operator=createOperatorSession(deps,first.context); await other.operator.open('credentials');
-  tokens=[]; other.changed=null; other.page='credentials'; other.pageConfirm=null; other.pageNotice=null; other.state={wide:false}; other.handle={};
+  tokens=[]; other.changed=null; other.operatorPage='credentials'; other.pageConfirm=null; other.pageNotice=null; other.state={wide:false}; other.handle={};
   other.consumeOpenMessage=()=>{}; other.readSharedViews=()=>{}; other.reloadList=()=>{};
-  const tasks=[]; const renderCx={notify(){},spawn(fn){tasks.push(fn(renderCx));}};
+  const tasks=[]; const renderCx={notify(){},timer:{after(_ms, fn){fn(renderCx);}},spawn(fn){tasks.push(fn(renderCx));}};
   other.render(renderCx); await Promise.all(tasks); assert.deepEqual(other.operator.input().rows,[]);
 });
 
@@ -831,19 +831,19 @@ test('page history, held keys, and context changes protect actions', async () =>
   const calls=[]; let finishSwitch;
   const deps={exec:async()=>({code:0,stdout:'/fixture'}),readTextFile:async()=>"[[daemon]]\nname='beta'\nlocal=true",readViews:async()=>null,
     run:async (_e,args,ctx)=>{calls.push({args,ctx}); if(args[0]==='tokens') return {tokens:[{id:2},{id:3}]}; if(args[0]==='daemon' && ctx.daemon==='beta') return new Promise(r=>finishSwitch=r); return {state:'ready',profile:'alpha'};}};
-  const pane=new Kata(); pane.context={folder:'/a',daemon:'alpha'}; pane.board={}; pane.state={issues:[],selected:null}; pane.pages=[]; pane.page=null; pane.handle={focus(){}}; pane.operator=createOperatorSession(deps,pane.context); pane.reloadList=()=>{};
+  const pane=new Kata(); pane.context={folder:'/a',daemon:'alpha'}; pane.board={}; pane.state={issues:[],selected:null}; pane.operatorPages=[]; pane.operatorPage=null; pane.handle={focus(){}}; pane.operator=createOperatorSession(deps,pane.context); pane.reloadList=()=>{};
   const tasks=[]; const cx={notify(){},stop_propagation(){},spawn(fn){tasks.push(fn(cx));}}; let cards=0; pane.openCard=()=>cards++;
   const key=(keystroke,is_held=false)=>pane.key({keystroke,is_held},cx);
   key('shift-c'); await Promise.all(tasks.splice(0)); key('n'); key('n',true); assert.equal(cards,1);
   key('j',true); assert.equal(pane.operator.input().cursor,1);
-  key('x'); key('shift-d'); assert.equal(pane.page,'credentials');
+  key('x'); key('shift-d'); assert.equal(pane.operatorPage,'credentials');
   pane.syncBoardContext(cx); await Promise.all(tasks.splice(0)); assert.equal(pane.operator.input().confirm,null); key('enter'); await Promise.all(tasks.splice(0)); assert.equal(calls.filter(c=>c.args[1]==='revoke').length,0);
-  key('shift-d',true); assert.equal(pane.page,'credentials');
-  pane.operator.select(1); key('shift-d'); await Promise.all(tasks.splice(0)); assert.equal(pane.page,'daemons');
+  key('shift-d',true); assert.equal(pane.operatorPage,'credentials');
+  pane.operator.select(1); key('shift-d'); await Promise.all(tasks.splice(0)); assert.equal(pane.operatorPage,'daemons');
   key('enter'); key('enter',true); assert.equal(calls.filter(c=>c.args[0]==='daemon' && c.ctx.daemon==='beta').length,1);
   pane.context={folder:'/changed'}; finishSwitch({state:'ready',profile:'beta'}); await Promise.all(tasks.splice(0)); assert.equal(pane.context.folder,'/changed');
-  key('escape'); await Promise.all(tasks.splice(0)); assert.equal(pane.page,'credentials'); assert.equal(pane.operator.input().cursor,1);
-  key('escape'); assert.equal(pane.page,null);
+  key('escape'); await Promise.all(tasks.splice(0)); assert.equal(pane.operatorPage,'credentials'); assert.equal(pane.operator.input().cursor,1);
+  key('escape'); assert.equal(pane.operatorPage,null);
 });
 
 test('token card creates once and retains draft on safe refusal', async () => {
@@ -854,4 +854,18 @@ test('token card creates once and retains draft on safe refusal', async () => {
   let task; const cx={notify(){},spawn(fn){task=fn(cx);}};
   pane.saveCard(cx); await task; assert.match(pane.cardStatus.error,/already exists/); assert.equal(pane.card.values(),data); assert.equal(closed.length,0);
   fail=false; pane.saveCard(cx); await task; assert.equal(calls.length,2); assert(calls.every(a=>a[0]==='tokens' && a[1]==='create')); assert.equal(signals[0][0],'kata-herdr.changed'); assert.deepEqual(closed,['card']);
+});
+
+
+test('followed Board keeps daemon at the same location and clears context on a location change', () => {
+  const pane = new Kata(); pane.context = {folder:'/same', machine:null, daemon:'alpha'}; pane.layoutBoard=true; pane.explicitLocation=false;
+  pane.board={empty:'old',drag:{},notice:'old'}; pane.state={projectRow:{uid:'old'}, collection:{view:'project',projectUid:'old'}};
+  pane.generation=0; pane.detailVersion=0; pane.operatorPage='credentials'; let contexts=0, refreshes=0;
+  pane.operator={setContext(){contexts++;},refresh(){refreshes++;}};
+  globalThis.herdrFixture={focused:{pane:'t',tab:'tab'},panes:[{pane:'t',tab:'tab',terminal:'t',cwd:'/same'}]};
+  const cx={notify(){}}; assert.equal(pane.syncBoardContext(cx),false); assert.equal(pane.context.daemon,'alpha');
+  globalThis.herdrFixture.panes[0].cwd='/different'; assert.equal(pane.syncBoardContext(cx),true);
+  assert.equal(pane.context.daemon,undefined); assert.equal(pane.state.projectRow,null); assert.equal(pane.board.empty,null);
+  assert.equal(contexts,1); assert.equal(refreshes,1); assert.equal(pane.navigationVersion,1);
+  pane.explicitLocation=true; globalThis.herdrFixture.panes[0].cwd='/third'; assert.equal(pane.syncBoardContext(cx),false);
 });
