@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-node --test "$root/test/"
+node --test "$root"/test/*.test.mjs
 "$root/scripts/fixture.sh" bash -c '
   set -euo pipefail
   kata projects list --json | jq -e ".projects | type == \"array\"" >/dev/null
