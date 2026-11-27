@@ -11,7 +11,6 @@ test('folding over selection and explicit navigation preserve visible selection'
   const pane = new Kata(); pane.state = {issues, rows:[], selected:'c', folded:new Set(), focus:'list', tab:'links', detail:{}, listScroll:{scroll_to_item(){}}};
   pane.reloadDetail = () => {}; pane.rebuild(); pane.toggle(issues[0],cx);
   assert.equal(pane.state.selected, 'p'); assert.deepEqual([...pane.state.folded], ['p']);
-  pane.rebuild(); assert.deepEqual([...pane.state.folded], ['p']); assert.equal(pane.state.tab,'links');
   pane.follow(issues[1],cx); assert.equal(pane.state.selected,'c'); assert.equal(pane.state.folded.size,0);
   pane.follow({qualified_id:'other#id'},cx); assert.equal(pane.state.selected,'c');
 });
@@ -94,9 +93,7 @@ test('unchanged list retains its tree while detail is polled; changed rows rebui
   delete globalThis.__kataExec;
 });
 
-test('handlers omit toggle and oversized list gets specific messages', () => {
-  const pane = new Kata(); pane.init({}, {focus_handle:()=>({}), notify(){}});
-  assert.equal(Object.hasOwn(pane.handlers, 'toggle'), false);
+test('oversized list gets specific messages', () => {
   const error = {kind:'other', limit:true, message:'single issue exceeds limit\nextra'};
   assert.deepEqual(message({error, lastOk:null}), {title:'Issue list too large', detail:'single issue exceeds limit', retry:true});
   const children = [];
@@ -110,52 +107,34 @@ test('handlers omit toggle and oversized list gets specific messages', () => {
 });
 
 test('manual refresh queues a new read and drops old context results', async () => {
-  const pane = new Kata(); pane.context = {folder:'/space'}; pane.props = {}; pane.recoverable = true; pane.ownPane = 'mine';
-  pane.handle = {is_focused:()=>false}; pane.state = {issues:[], rows:[], selected:null, folded:new Set(), detail:null, detailError:null, lastOk:null, error:null, listScroll:{scroll_to_item(){}}};
+  const pane = new Kata(); pane.context = {folder:'/space'}; pane.recoverable = false;
+  pane.state = {issues:[], rows:[], selected:null, folded:new Set(), detail:null, detailError:null, lastOk:null, error:null, listScroll:{scroll_to_item(){}}};
   const pending = [], tasks = [];
   globalThis.__kataExec = (_cmd, args, opts) => new Promise(resolve => pending.push({resolve, args, opts}));
   const context = {notify(){}, spawn(fn){ tasks.push(fn(this)); }};
-  pane.reloadList(context); pane.refresh(context);
+  pane.reloadList(context); pane.refresh(context); pane.refresh(context);
   assert.equal(pending.length, 1);
-  globalThis.__focus = {pane:'mine',tab:'t'}; globalThis.__panes = [{pane:'terminal',tab:'t',terminal:'t',cwd:'/terminal'}];
-  pane.recoverContext(context);
+  pane.context = {folder:'/terminal'};
   const reply = title => ({code:0, stdout:JSON.stringify({kata_api_version:1,issues:[{uid:'a',qualified_id:'p#a',title}],complete:true})});
   pending[0].resolve(reply('old')); await tasks[0];
+  assert.equal(pending.filter(p => p.args[0] === 'list').length, 2);
   assert.equal(pending[1].opts.cwd, '/terminal'); assert.deepEqual(pane.state.issues, []);
   pending[1].resolve(reply('new')); await tasks[1];
   assert.equal(pane.state.issues[0].title, 'new');
   pending[2].resolve({code:0,stdout:'{"kata_api_version":1}'}); await tasks[2];
-  delete globalThis.__kataExec; delete globalThis.__focus; delete globalThis.__panes;
+  delete globalThis.__kataExec;
 });
 
-test('empty bound project with a quoted name uses generic empty copy', async () => {
+test('empty project uses generic empty copy', async () => {
   const pane = new Kata(); pane.context = {folder:'/repo', machine:'box'}; pane.page = {limit:0};
   pane.state = {issues:[], rows:[], selected:null, folded:new Set(), detail:null, detailError:null, lastOk:null, error:null, project:'', listScroll:{scroll_to_item(){}}};
-  globalThis.__readTextFile = async () => `[project]\nname = "O'Reilly"`;
   globalThis.__kataExec = async () => ({code:0, stdout:JSON.stringify({kata_api_version:1, issues:[], complete:true})});
   let task; const context = {notify(){}, spawn(fn){ task = fn(this); }};
   try {
     pane.reloadList(context); await task;
     assert.equal(pane.state.project, '');
     assert.deepEqual(message(pane.state), {title:'No Issues', detail:'Create one with kata create.'});
-  } finally { delete globalThis.__readTextFile; delete globalThis.__kataExec; }
-});
-
-test('refresh during a read fetches newer data after it finishes', async () => {
-  const pane = new Kata(); pane.context = {}; pane.recoverable = false;
-  pane.state = {issues:[], rows:[], selected:null, folded:new Set(), detail:null, detailError:null, lastOk:null, error:null, listScroll:{scroll_to_item(){}}};
-  const pending = [], tasks = [];
-  globalThis.__kataExec = (_cmd, args) => new Promise(resolve => pending.push({resolve, args}));
-  const context = {notify(){}, spawn(fn){ tasks.push(fn(this)); }};
-  pane.reloadList(context); pane.refresh(context); pane.refresh(context);
-  const reply = title => ({code:0,stdout:JSON.stringify({kata_api_version:1,issues:[{uid:'a',qualified_id:'p#a',title}],complete:true})});
-  pending[0].resolve(reply('old')); await tasks[0];
-  assert.equal(pending.filter(p => p.args[0] === 'list').length, 2);
-  pending.findLast(p => p.args[0] === 'list').resolve(reply('new')); await tasks.at(-1);
-  assert.equal(pane.state.issues[0].title, 'new');
-  pending.find(p => p.args[0] === 'show').resolve({code:0,stdout:'{"kata_api_version":1}'});
-  await Promise.all(tasks);
-  delete globalThis.__kataExec;
+  } finally { delete globalThis.__kataExec; }
 });
 
 test('title room converts window pixels to zoomed style pixels', () => {

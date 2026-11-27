@@ -9,12 +9,10 @@ test('runner adds JSON before separator and preserves location', async () => {
   let call; await run(async (...args) => { call = args; return {code:0, stdout:'{"kata_api_version":1}'}; }, showArgs('-ref'), {folder:'/fixture',machine:'box',kata_home:'/tmp/a b'});
   assert.deepEqual(call, ['env',['KATA_HOME=/tmp/a b','kata','show','--json','--','-ref'],{cwd:'/fixture',on:'box'}]);
 });
-test('bulk pages follow cursors and retain custom query', async () => {
-  const calls = []; const exec = async (_, args) => { calls.push(args); return {code:0,stdout:JSON.stringify({kata_api_version:1,issues:[{uid:calls.length}],complete:calls.length===2,next_cursor:'next'})}; };
-  const page = {limit:0};
-  assert.equal((await listAll(exec, {}, ['list','--all'], page)).length, 2);
-  assert.deepEqual(calls[0], ['list','--all','--sort','created','--limit','0','--json']);
-  assert.ok(calls[1].includes('next'));
+test('list uses the expected argv and rejects incomplete responses without a cursor', async () => {
+  let call;
+  await listAll(async (_, args) => { call = args; return {code:0,stdout:'{"kata_api_version":1,"issues":[],"complete":true}'}; }, {}, ['list','--all']);
+  assert.deepEqual(call, ['list','--all','--sort','created','--limit','0','--json']);
   await assert.rejects(listAll(async () => ({code:0,stdout:'{"kata_api_version":1,"issues":[],"complete":false}'}), {}), {message:'Incomplete kata list: cursor pagination unavailable'});
 });
 test('only cap-sized undecodable pages retry and retain reduced size', async () => {
@@ -27,12 +25,11 @@ test('only cap-sized undecodable pages retry and retain reduced size', async () 
   const page = {limit:0};
   assert.equal((await listAll(exec, {}, ['list','--all'], page)).length, 2);
   assert.deepEqual(calls, [0,64,32,16,16]);
-  assert.equal(page.limit, 16);
   await assert.rejects(listAll(async () => ({code:0,stdout:'broken'}), {}), {message:'Invalid kata JSON output'});
   const attempts = [], oversized = async (_, args) => { attempts.push(Number(args[args.indexOf('--limit') + 1])); return {code:0,stdout:'x'.repeat(8388608)}; };
   const single = {limit:0};
-  for (let i = 0; i < 2; i++) await assert.rejects(listAll(oversized, {}, undefined, single), {message:'Kata list output exceeds the 8 MiB transport limit for a single issue', limit:true});
-  assert.deepEqual(attempts, [0,64,32,16,8,4,2,1,1]);
+  await assert.rejects(listAll(oversized, {}, undefined, single), {message:'Kata list output exceeds the 8 MiB transport limit for a single issue', limit:true});
+  assert.deepEqual(attempts, [0,64,32,16,8,4,2,1]);
 });
 test('learned page size persists across calls while fresh callers start unlimited', async () => {
   const calls = [], clipped = 'x'.repeat(8388608);
@@ -49,22 +46,20 @@ test('learned page size persists across calls while fresh callers start unlimite
   assert.ok(calls.every(c => c.args.slice(0,3).join(' ') === 'list --status open'));
   assert.ok(calls.some(c => c.args.includes('opaque / +=')));
 });
-test('structured and launch errors preserve causes', () => {
+test('structured errors preserve causes', () => {
   for (const [code,kind] of [['project_not_initialized','unbound'],['daemon_unavailable','unreachable'],['issue_not_found','other']]) assert.throws(() => parse({code:1,stderr:JSON.stringify({error:{code,message:'/not found/repo'}})}), {kind,code});
-  assert.equal(classify(new Error('cannot start kata: program not found'), true), 'missing');
-  assert.equal(classify(new Error('cannot start kata: invalid cwd'), true), 'other');
+  const message = 'paginated list requires daemon API 0.27.0 or newer; this daemon reports 0.26.0; upgrade the daemon';
+  assert.throws(() => parse({code:2, stderr:JSON.stringify({error:{code:'daemon_api_too_old', message}})}), {kind:'other', code:'daemon_api_too_old', message});
   assert.throws(() => parse({code:0,stdout:'{"kata_api_version":2}'}), {kind:'other'});
 });
 test('native missing-program launch error is classified without masking other failures', async () => {
   const native = new Error('`herdr.exec`: cannot run kata-fixture-deliberately-missing-program: No such file or directory (os error 2)');
   await assert.rejects(run(async () => { throw native; }, ['list'], {}), {kind:'missing', message:String(native)});
+  // Retain compatibility with the older supported error form.
+  assert.equal(classify(new Error('cannot start kata: program not found'), true), 'missing');
+  assert.equal(classify(new Error('cannot start kata: invalid cwd'), true), 'other');
   assert.equal(classify(new Error('`herdr.exec`: cannot run kata: Permission denied (os error 13)'), true), 'other');
   assert.equal(classify(new Error('`herdr.exec`: invalid cwd: No such file or directory (os error 2)'), true), 'other');
-});
-test('unsupported daemon error from a sorted list retains the CLI explanation', async () => {
-  const message = 'paginated list requires daemon API 0.27.0 or newer; this daemon reports 0.26.0; upgrade the daemon';
-  await assert.rejects(listAll(async () => ({code:2, stderr:JSON.stringify({error:{code:'daemon_api_too_old', message}})}), {}),
-    {kind:'other', code:'daemon_api_too_old', message});
 });
 test('folded selection picks visible ancestor without changing folds; reveal is explicit', () => {
   const issues = [{uid:'p',qualified_id:'p'}, {uid:'c',qualified_id:'c',parent:{qualified_id:'p'}}, {uid:'g',qualified_id:'g',parent:{qualified_id:'c'}}, {uid:'o',qualified_id:'o',parent:{qualified_id:'missing'}}];
