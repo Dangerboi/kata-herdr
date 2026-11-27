@@ -146,19 +146,31 @@ function centered(line, t, spec, handlers) {
     .when(Boolean(line.retry), el => el.child(div().mt(6).child(button(`${spec.id}-retry`, 'Retry', t, cx => handlers.refresh(cx), true))));
 }
 
+const ROW_H = 28, ROW_GAP = 2, LIST_PAD = 6, COLUMNS_H = 30;
+
 function list(spec, input, cursor, t, handlers) {
   const rows = input.rows;
-  return v_flex().id(`${spec.id}-list`).min_h(0).min_w(0).p(6).gap(2).overflow_y_scrollbar()
+  // The column owns the width, height and border; the column headings and the rows box are w_full, so a row's cells
+  // divide the list's width rather than collapsing to their content (which wrapped headings a letter a line).
+  // The scroller fills a box of definite height: beside the details that is the column's full height; stacked above
+  // them it is the rows' own height, capped at 45% of the body. A content-sized column would leave the scroller no height.
+  const natural = rows.length * (ROW_H + ROW_GAP) + 2 * LIST_PAD + (spec.columns ? COLUMNS_H : 0);
+  const column = v_flex().id(`${spec.id}-list`).min_h(0).min_w(0)
     .when(input.wide, el => el.w('42%').flex_none().h_full().border_r(1).border_color(t.border))
-    .when(!input.wide, el => el.flex_none().max_h('45%').border_b(1).border_color(t.border))
-    .when(Boolean(spec.columns), el => el.child(spec.columns(t)))
+    .when(!input.wide, el => el.w_full().flex_none().h(natural).max_h('45%').border_b(1).border_color(t.border));
+  const scroller = v_flex().id(`${spec.id}-rows`).size_full().min_h(0).min_w(0).px(LIST_PAD).pb(LIST_PAD).gap(ROW_GAP)
+    .when(!spec.columns, el => el.pt(LIST_PAD))
     .children(rows.map((row, index) => {
       const selected = index === cursor;
-      return h_flex().id(`${spec.id}-row-${index}`).min_h(28).flex_none().px(8).gap(8).items_center().rounded(6).cursor_pointer()
+      return h_flex().id(`${spec.id}-row-${index}`).w_full().min_w(0).min_h(ROW_H).flex_none().px(8).gap(8).items_center().rounded(6).cursor_pointer()
         .when(selected, el => el.bg(t.selected)).when(!selected, el => el.hover(s => s.bg(t.hover)))
         .on_click((_e, cx) => handlers.select(index, cx))
         .child(spec.row(row, t, selected));
-    }));
+    }))
+    .overflow_y_scrollbar();
+  return column
+    .when(Boolean(spec.columns), el => el.child(div().flex_none().w_full().min_w(0).px(LIST_PAD).pt(LIST_PAD).pb(2).child(spec.columns(t))))
+    .child(div().relative().w_full().flex_1().min_h(0).child(scroller));
 }
 
 function details(spec, input, row, t, handlers) {

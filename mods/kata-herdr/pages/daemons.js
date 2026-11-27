@@ -10,10 +10,13 @@ export function daemonState(entry, status) {
   return entry.active ? 'default' : '';
 }
 
-const W = {name: '34%', endpoint: '34%', auth: 56};
-const columns = t => h_flex().h(22).flex_none().px(8).gap(8).items_center().text_size(11).text_color(t.dim)
-  .child(div().w(W.name).flex_none().child('Name')).child(div().w(W.endpoint).flex_none().child('Endpoint'))
-  .child(div().w(W.auth).flex_none().child('Auth')).child(div().flex_1().min_w(0).child('State'));
+// Auth and State hold one short word each, so they are fixed; Name and Endpoint share the rest of the list.
+// Pixel and flex widths only: a percentage cell inside a row sized to its content resolves to nothing.
+const W = {auth: 44, state: 56};
+const cell = el => el.whitespace_nowrap().overflow_hidden();
+const columns = t => h_flex().w_full().min_w(0).h(22).flex_none().px(8).gap(8).items_center().text_size(11).text_color(t.dim)
+  .child(cell(div().flex_1().min_w(0).child('Name'))).child(cell(div().flex_1().min_w(0).child('Endpoint')))
+  .child(cell(div().w(W.auth).flex_none().child('Auth'))).child(cell(div().w(W.state).flex_none().child('State')));
 
 export function daemonsSpec(status) {
   return {
@@ -27,10 +30,10 @@ export function daemonsSpec(status) {
     row(entry, t) {
       const state = daemonState(entry, status);
       return h_flex().flex_1().min_w(0).gap(8).items_center().text_size(12)
-        .child(div().w(W.name).flex_none().truncate().child(plain(entry.name)))
-        .child(div().w(W.endpoint).flex_none().truncate().text_color(entry.endpoint ? t.muted : t.dim).child(entry.endpoint || EMPTY))
-        .child(div().w(W.auth).flex_none().text_color(t.muted).child(entry.hasToken ? 'token' : 'none'))
-        .child(div().flex_1().min_w(0).truncate().text_color(state === 'current' ? tone(t, 'ok') : t.dim).child(state));
+        .child(div().flex_1().min_w(0).truncate().child(plain(entry.name)))
+        .child(div().flex_1().min_w(0).truncate().text_color(entry.endpoint ? t.muted : t.dim).child(entry.endpoint || EMPTY))
+        .child(cell(div().w(W.auth).flex_none().text_color(t.muted).child(entry.hasToken ? 'token' : 'none')))
+        .child(div().w(W.state).flex_none().truncate().text_color(state === 'current' ? tone(t, 'ok') : t.dim).child(state));
     },
     details(entry, t) {
       const state = daemonState(entry, status);
