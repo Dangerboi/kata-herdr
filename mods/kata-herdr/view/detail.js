@@ -11,13 +11,18 @@ function centered(text, t) {
     .child(div().text_size(12).text_color(t.dim).text_center().child(text));
 }
 
-/** A clickable `#ab12` that jumps to another Issue in this Project. */
-function refLink(id, peer, t, handlers, state) {
-  const local = state.issues.some(i => i.qualified_id === peer?.qualified_id);
-  if (!local) return div().flex_none().text_color(t.dim).child(peer?.qualified_id || shortRef(peer));
-  const label = shortRef(peer);
-  return div().id(id).flex_none().text_color(t.accent).cursor_pointer().hover(s => s.underline())
-    .on_click((_e, cx) => handlers.follow(peer, cx)).child(label);
+/** The loaded list row a Parent, Child or Link peer names, matched by `qualified_id`; null when it is outside the list. */
+function loaded(peer, state) {
+  if (!peer) return null;
+  return (state.issues || []).find(i => peer.qualified_id ? i.qualified_id === peer.qualified_id : (peer.uid && i.uid === peer.uid)) || null;
+}
+
+/** A peer in the loaded list is a clickable `#ab12`; any other peer is dim, inert `other#ab12` text. */
+function peerRef(id, peer, state, t, handlers) {
+  const local = loaded(peer, state);
+  if (local) return div().id(id).flex_none().text_color(t.accent).cursor_pointer().hover(s => s.underline())
+    .on_click((_e, cx) => handlers.follow(local, cx)).child(shortRef(local) || shortRef(peer));
+  return div().flex_none().max_w(200).truncate().text_color(t.dim).child(peer?.qualified_id || shortRef(peer) || 'unknown');
 }
 
 function fact(label, value, t) {
@@ -36,13 +41,13 @@ function facts(detail, state, t, handlers, width) {
   out.push(fact('Priority', issue.priority === null || issue.priority === undefined
     ? tone(t.dim).child('none') : tone(t[priorityTone(issue.priority)]).child(`P${issue.priority}`), t));
   out.push(fact('Owner', issue.owner ? tone(t.foreground).child(issue.owner) : tone(t.muted).child('unassigned'), t));
-  // Daemons before 0.24 send labels only at the top level, as {label, author, created_at} rows.
-  const labels = Array.isArray(issue.labels) ? issue.labels : (detail.labels || []).map(row => row?.label).filter(Boolean);
+  // `kata show --json` sends labels at the top level as {label, author, created_at} rows, on 0.24 and older daemons.
+  const labels = (detail.labels || []).map(row => row?.label).filter(Boolean);
   out.push(fact('Labels', labels.length
     ? h_flex().flex_wrap().gap(4).children(labels.map(label => chip(label, t)))
     : tone(t.dim).child('none'), t));
   if (detail.parent) out.push(fact('Parent', h_flex().gap(6).min_w(0)
-    .child(refLink('kata-parent', detail.parent, t, handlers, state))
+    .child(peerRef('kata-parent', detail.parent, state, t, handlers))
     .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(detail.parent.title || '')), t));
   if (children.length) out.push(fact('Children', `${children.filter(c => c.status !== 'closed').length} of ${children.length} open`, t));
   if (issue.scheduled_on_date) out.push(fact('Scheduled', issue.scheduled_on_date, t));
@@ -65,11 +70,12 @@ function childrenTable(children, state, t, handlers) {
       .child(head(56, 'ID')).child(head(56, 'Status')).child(div().flex_1().min_w(0).child('Title'))
       .child(head(96, 'Owner')).child(head(64, 'Updated', true)))
     .children(children.map(child => {
-      const closed = child.status === 'closed';
-      const local = state.issues.some(i => i.qualified_id === child.qualified_id);
-      return h_flex().id(`kata-child-${child.uid}`).h(26).px(6).gap(8).items_center().rounded(6).text_size(12)
-        .when(local, el => el.cursor_pointer().hover(s => s.bg(t.hover)).on_click((_e, cx) => handlers.follow(child, cx)))
-        .child(div().w(56).flex_none().text_size(11).text_color(t.dim).child(local ? shortRef(child) : child.qualified_id || shortRef(child)))
+      const closed = child.status === 'closed', local = loaded(child, state);
+      const row = h_flex().id(`kata-child-${child.uid}`).h(26).px(6).gap(8).items_center().rounded(6).text_size(12);
+      return (local ? row.cursor_pointer().hover(s => s.bg(t.hover)).on_click((_e, cx) => handlers.follow(local, cx)) : row)
+        .child(local
+          ? div().w(56).flex_none().text_size(11).text_color(t.dim).child(shortRef(child))
+          : div().min_w(56).max_w(160).flex_none().truncate().text_size(11).text_color(t.dim).child(child.qualified_id || shortRef(child)))
         .child(div().w(56).flex_none().text_color(closed ? t.muted : t.foreground).child(child.status || ''))
         .child(div().flex_1().min_w(0).truncate().text_color(closed ? t.muted : t.foreground).child(child.title || ''))
         .child(div().w(96).flex_none().truncate().text_color(child.owner ? t.muted : t.dim).child(child.owner || '—'))
@@ -112,12 +118,12 @@ function commentList(detail, t) {
 function linkList(links, state, t, handlers) {
   if (!links.length) return div().text_size(12).text_color(t.dim).child('No links.');
   return v_flex().flex_none().gap(2).children(links.map(link => {
-    const known = state.issues.find(i => i.uid === link.peer?.uid);
+    const known = loaded(link.peer, state);
     return h_flex().h(26).gap(8).items_center().text_size(12)
       .child(div().w(80).flex_none().text_color(t.dim).child(link.type))
-      .child(refLink(`kata-link-${link.id}`, link.peer, t, handlers, state))
+      .child(peerRef(`kata-link-${link.id}`, link.peer, state, t, handlers))
       .child(div().flex_1().min_w(0).truncate().text_color(link.peer?.status === 'closed' ? t.muted : t.foreground)
-        .child(known?.title || link.peer?.qualified_id || ''))
+        .child(known?.title || link.peer?.title || ''))
       .when(link.peer?.status === 'closed', el => el.child(div().flex_none().text_size(11).text_color(t.dim).child('closed')));
   }));
 }
@@ -126,9 +132,9 @@ export function renderDetail(state, t, handlers) {
   const width = state.wide ? Math.floor(state.size.width * 0.54) : state.size.width;
   const column = v_flex().id('kata-detail').flex_1().h_full().min_w(0).min_h(0);
   if (!state.selected) return column.child(centered('Select an Issue.', t));
-  const listed = state.issues.find(i => i.uid === state.selected);
+  const listed = (state.issues || []).find(i => i.uid === state.selected);
   const ref = shortRef(listed) || 'Issue';
-  const detail = (state.detail?.issue?.uid === state.selected) ? state.detail : null;
+  const detail = state.detail?.issue?.uid === state.selected ? state.detail : null;
   if (!detail) {
     if (state.detailError) return column.child(centered(`Cannot read ${ref}: ${String(state.detailError).split('\n')[0]}.`, t));
     return column.child(centered(`Loading ${ref}…`, t));
