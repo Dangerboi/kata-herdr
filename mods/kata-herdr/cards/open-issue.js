@@ -2,11 +2,10 @@
 // once with `kata show`, then splits a new Kata pane beside the pane the palette ran in, with
 // that Issue showing. This pane is never switched. The card only reads text.
 //   props    {card: 'open-issue', project?, ref?}   project: the pane's current Project name
-//   values() {ref}   the forms `kata show` accepts: `#ab12` or `ab12` → `project#ab12` with
-//                    props.project (a bare id needs a Project); `project#ab12` stays whole; a
-//                    26-character ULID stays bare; a pasted kata.invalid link becomes `project#ab12`.
-//   invalid()        null, or why there is nothing to open. Text Kata would refuse as a ref
-//                    is refused here, before the `kata show` it would cost.
+//   values() {ref}   `#ab12` or `ab12` → `project#ab12` with props.project; a pasted kata.invalid
+//                    link becomes `project#ab12`; anything else (project#ab12, a ULID, a bare id
+//                    with no Project) goes to `kata show` as typed, and kata decides.
+//   invalid()        null, or why there is nothing to open: empty text or a link naming no Issue.
 //   render(status, t, h)   status as in cards/form.js; a refusal keeps what was typed.
 import { Form, field } from './form.js';
 import { refValue } from './copy.js';
@@ -28,10 +27,7 @@ export class OpenIssueCard extends Form {
     const text = this.value('ref').trim();
     if (openRef(text, this.project)) return null;
     if (KATA_LINK.test(text)) return 'That link names no Kata Issue. Copy it again, or type project#ab12.';
-    if (!refValue(text) || !this.project && SHORT_ID.test(refValue(text))) {
-      return this.project ? 'Enter an Issue, such as #ab12 or project#ab12.' : 'Enter an Issue with its Project, such as project#ab12.';
-    }
-    return `That isn't a Kata Issue reference. Use ${this.project ? '#ab12, ' : ''}project#ab12 or a pasted link.`;
+    return this.project ? 'Enter an Issue, such as #ab12 or project#ab12.' : 'Enter an Issue with its Project, such as project#ab12.';
   }
   render(status, t, h) {
     const hint = this.project
@@ -48,16 +44,17 @@ export function openRef(text, project = '') {
   const raw = String(text || '').trim();
   if (KATA_LINK.test(raw)) return parseLink({kind: 'url', url: raw}) || '';
   const ref = refValue(raw);
-  if (ULID.test(ref)) return ref;
-  const cut = ref.lastIndexOf('#');
-  if (cut >= 0) return cut > 0 && SHORT_ID.test(ref.slice(cut + 1)) ? ref : '';
-  return SHORT_ID.test(ref) && project ? `${project}#${ref}` : '';
+  // A lowercase ULID also matches SHORT_ID, so test it first; kata resolves it in the folder's Project.
+  if (!ref || ULID.test(ref)) return ref;
+  return project && !ref.includes('#') && SHORT_ID.test(ref) ? `${project}#${ref}` : ref;
 }
 
 /** Kata's refusal as one line: `kata: error: issue not found` → `Cannot open web#ab12: issue not found.` */
 export function openRefusal(message, ref = '') {
   const raw = String(message || '').split('\n')[0].trim();
-  const text = raw.replace(/^(kata:\s*)?error:\s*/i, '').replace(/[.\s]+$/, '');
+  let text = raw.replace(/^(kata:\s*)?error:\s*/i, '').replace(/:\s*shortid:\s*invalid ref$/i, '').replace(/[.\s]+$/, '');
+  // Kata quotes the ref it refused (`"web#x" is not a valid issue ref`); the sentence names it already.
+  if (ref && text.startsWith(`${JSON.stringify(ref)} `)) text = text.slice(JSON.stringify(ref).length + 1).replace(/^is\s+/, '');
   if (!text) return ref ? `Cannot open ${ref}.` : 'Cannot open that Issue.';
   return `Cannot open ${ref || 'that Issue'}: ${text}.`;
 }

@@ -46,7 +46,7 @@ What the picker shows when it can't start:
 
 ## Opening an Issue by reference
 
-**Open Kata issue…** in the palette asks for a reference: `#ab12` or `ab12` in the Kata pane's Project, `project#ab12`, a 26-character Issue ULID, or a pasted `https://kata.invalid/…` link. A short id is lowercase, as Kata writes it. Text that Kata wouldn't take as a reference is refused before anything is read. On **Open** or Enter it reads the Issue once, then opens it in a new Kata pane beside the Kata pane you ran the palette from, exactly as a link click does. The pane you were in keeps its Project, filters and selection. If Kata can't find the Issue, the card says why and keeps what you typed.
+**Open Kata issue…** in the palette asks for a reference: `#ab12` or `ab12` in the Kata pane's Project, `project#ab12`, a 26-character Issue ULID, or a pasted `https://kata.invalid/…` link. A short id is lowercase, as Kata writes it. A ULID, or a bare id when the pane has no Project, is looked up in the Project of the pane's folder. Kata checks the reference: if it refuses one, such as `ABC4` or a legacy number like `12`, the card says why and keeps what you typed. On **Open** or Enter it reads the Issue once, then opens it in a new Kata pane beside the Kata pane you ran the palette from, exactly as a link click does. The pane you were in keeps its Project, filters and selection. If Kata can't find the Issue, the card says why and keeps what you typed.
 
 ## Which palette entries need a Kata pane
 
