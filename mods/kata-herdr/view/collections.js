@@ -193,6 +193,7 @@ export function contextChips(s) {
 export function countLine(s) {
   const {shown = 0, total = 0} = s.counts ?? {};
   const noun = n => n === 1 ? 'Issue' : 'Issues';
+  if (total === null) return `${shown} ${noun(shown)} shown; total unknown`;
   return shown === total ? `${total} ${noun(total)}` : `${shown} of ${total} ${noun(total)}`;
 }
 

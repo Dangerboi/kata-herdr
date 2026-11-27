@@ -181,10 +181,10 @@ test('clicking a detail tab directs keyboard navigation to detail', () => {
 });
 
 test('list failures continue refreshing the selected readable detail', async () => {
-  const pane = new Kata(); pane.context = {}; pane.page = {limit:1};
-  pane.state = {issues, rows:[], selected:'p', folded:new Set(), detail:{comments:['before']}, detailError:null, lastOk:42, error:null, project:'p', listScroll:{scroll_to_item(){}}};
+  const pane = new Kata(); pane.context = {}; pane.pages = {'["list","--status","all"]':{limit:1}};
+  pane.state = {collection:{view:'folder'}, filters:{status:'',owner:'',labels:[]}, text:'', issues, rows:[], selected:'p', folded:new Set(), detail:{comments:['before']}, detailError:null, lastOk:42, error:null, project:'p', listScroll:{scroll_to_item(){}}};
   let shows = 0;
-  globalThis.__kataExec = async (_cmd, args) => args[0] === 'list'
+  globalThis.__kataExec = async (_cmd, args) => args[0] === 'projects' ? {code:0,stdout:'{"kata_api_version":1,"projects":[]}'} : args[0] === 'list'
     ? {code:0, stdout:'x'.repeat(8388608)}
     : {code:0, stdout:JSON.stringify({kata_api_version:1, issue:issues[0], comments:[`after${++shows}`]})};
   const tasks = []; const context = {notify(){}, spawn(fn){ tasks.push(fn(this)); }};
@@ -275,4 +275,12 @@ test('title room converts window pixels to zoomed style pixels', () => {
   const unzoomed = room(937 / 1.2);
   globalThis.__settings = {zoom:1.2};
   try { assert.equal(room(937), unzoomed); } finally { delete globalThis.__settings; }
+});
+
+test('unknown unfiltered totals are explicit in counts and empty results', async () => {
+  const {countLine} = await import('../mods/kata-herdr/view/collections.js');
+  const {collectionEmpty} = await import('../mods/kata-herdr/view/chrome.js');
+  assert.equal(countLine({counts:{shown:2,total:null}}), '2 Issues shown; total unknown');
+  const empty = collectionEmpty({collection:{view:'folder'}, counts:{shown:0,total:null}, filters:{owner:'alice'}});
+  assert.equal(empty.title, 'No Issues match'); assert.match(empty.detail, /total is unknown/i);
 });

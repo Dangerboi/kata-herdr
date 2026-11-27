@@ -85,9 +85,18 @@ export async function readCollection({readAll, projects, collection, filters, te
   if (view === 'project' && !project) return {project: null, issues: [], groups: [], total: 0};
   const status = view === 'project' || view === 'folder' ? 'all' : view === 'logbook' ? 'closed' : 'open';
   const query = ['list', ...(project ? [`--project=${project.name}`] : view === 'folder' ? [] : ['--all']), '--status', status];
-  const rows = await readAll(query);
+  let rows, totalKnown = true;
+  try { rows = await readAll(query); }
+  catch (error) {
+    const owner = filters.owner === '@me' ? actor : filters.owner;
+    if (!error?.limit || !['folder', 'project'].includes(view) || (!owner && !filters.status)) throw error;
+    const narrowed = [...query];
+    if (filters.status) narrowed[narrowed.indexOf('--status') + 1] = filters.status;
+    if (owner) narrowed.push(`--owner=${owner}`);
+    rows = await readAll(narrowed); totalKnown = false;
+  }
   const inbox = inboxProjectIds(projects);
   const memberRows = rows.map(row => project ? {...row, project_name: project.name} : row).filter(row => members(collection, row, inbox, today));
   const issues = apply(memberRows, filters, text, actor);
-  return {project, issues, groups: groupIssues(collection, issues, today), total: memberRows.length};
+  return {project, issues, groups: groupIssues(collection, issues, today), total: totalKnown ? memberRows.length : null};
 }

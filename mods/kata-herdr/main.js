@@ -368,7 +368,7 @@ export default class Kata extends View {
           this.state.error = error?.kind ? error : {kind: 'other', message: error.message || String(error)};
           if (error?.code === 'daemon_api_too_old' && ['today','upcoming','deadlines'].includes(this.state.collection?.view)) {
             Object.assign(this.state, {issues:[], groups:[], rows:[], selected:null, detail:null, lastOk:null});
-          }
+          } else this.reloadDetail(cx);
         }
       }
       finally {
@@ -383,6 +383,7 @@ export default class Kata extends View {
     const target = issue.qualified_id || issue.short_id, generation = this.generation, detailVersion = this.detailVersion, context = {...this.context};
     this.detailBusy = true;
     cx.spawn(async cx => {
+      let changed = false;
       try {
         const detail = await run(exec, showArgs(target), context);
         if (generation === this.generation && detailVersion === this.detailVersion && JSON.stringify(context) === JSON.stringify(this.context) && (this.state.foreign || this.state.issues.find(i => i.uid === this.state.selected))?.qualified_id === target) {
@@ -408,7 +409,7 @@ export default class Kata extends View {
       else if (key === 'escape') { this.searching = false; this.handle.focus(); cx.notify(); cx.stop_propagation(); }
       return;
     }
-    if (s.menu.open) { menuKey(event, s, this.handlers, cx); return; }
+    if (s.menu?.open) { menuKey(event, s, this.handlers, cx); return; }
     if (key === '/' ) { this.searching = true; this.search.set_value(s.text); this.search.focus(); cx.notify(); return; }
     if (key === 'shift-s') { const values = statusValues(s.collection); s.filters = {...s.filters, status: values[(values.indexOf(s.filters.status) + 1) % values.length]}; this.invalidate(cx); return; }
     if (key === 'shift-f') { this.openCollectionCard('filter', cx); return; }

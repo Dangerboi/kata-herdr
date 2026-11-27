@@ -100,6 +100,7 @@ export function collectionEmpty(state) {
       ? {title: 'This view’s Project is gone', detail: 'Its Project was removed or archived. In the Menu’s Views, F2 edits or deletes it.'}
       : {title: 'Project gone', detail: 'It was removed or archived. Esc opens the Menu.'};
   }
+  if (state.counts?.total === null) return {title: 'No Issues match', detail: 'The total is unknown because an Issue exceeds the output limit. Shift+C clears the filters.'};
   const total = state.counts?.total ?? 0;
   if (total > 0 && (f.status || f.owner || (f.labels || []).length || state.text)) {
     return {title: 'No Issues match', detail: `${total} ${total === 1 ? 'Issue' : 'Issues'} in ${title}, none pass the filters. Shift+C clears them.`};

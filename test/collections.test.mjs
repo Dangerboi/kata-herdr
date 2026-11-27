@@ -91,3 +91,35 @@ test('saved views validate before every write and reject unknown schema', () => 
   state = saveView(state, { ...view, name: 'Renamed' }, 'My work');
   assert.deepEqual(deleteView(state, 'renamed'), { version: 1, views: [] });
 });
+
+test('owner-filtered Project excludes an oversized unrelated issue after transport cap', async () => {
+  const {listAll} = await import('../mods/kata-herdr/lib/kata.js');
+  const calls = [], page = {limit:1};
+  const exec = async (_command, args) => {
+    calls.push(args);
+    if (!args.includes('--owner=alice')) return {code:0, stdout:'x'.repeat(8388608)};
+    const cursor = args.includes('--cursor');
+    return {code:0, stdout:JSON.stringify({kata_api_version:1, issues:[issue({uid:cursor?'second':'first',owner:'alice',title:'Match'})], complete:cursor, ...(!cursor && {next_cursor:'next'})})};
+  };
+  const result = await readCollection({readAll:query => listAll(exec, {}, query, page), projects:[{uid:'p1',name:'app'}], collection:{view:'project',projectUid:'p1'}, filters:{...filters,owner:'@me'}, actor:'alice', today:day});
+  assert.deepEqual(result.issues.map(i => i.uid), ['first','second']);
+  assert.equal(result.total,null); assert.equal(calls.length,3); assert.ok(calls[2].includes('--cursor'));
+});
+
+test('cap fallback is bounded to useful Project or folder filters and preserves failures', async () => {
+  const limit = {kind:'other',limit:true,message:'oversized'}, calls = [];
+  const opts = {projects:[{uid:'p1',name:'app'}], collection:{view:'folder'}, filters:{...filters,status:'closed'}, today:day};
+  const result = await readCollection({...opts, readAll:async query => { calls.push(query); if (calls.length === 1) throw limit; return [issue({status:'closed'})]; }});
+  assert.deepEqual(calls, [['list','--status','all'], ['list','--status','closed']]);
+  assert.equal(result.total,null); assert.equal(result.issues.length,1);
+  for (const override of [{collection:{view:'all-open'}}, {filters}, {filters:{...filters,owner:'@me'}, actor:''}]) {
+    let count = 0;
+    await assert.rejects(readCollection({...opts,...override,readAll:async()=>{count++; throw limit;}}), error => error === limit);
+    assert.equal(count,1);
+  }
+  const other = {kind:'other',message:'offline'};
+  await assert.rejects(readCollection({...opts,readAll:async()=>{throw other;}}), error => error === other);
+  let count = 0;
+  await assert.rejects(readCollection({...opts,readAll:async()=>{count++; throw limit;}}), error => error === limit);
+  assert.equal(count,2);
+});

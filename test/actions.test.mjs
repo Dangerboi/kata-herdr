@@ -10,7 +10,7 @@ test('write arguments preserve literal text and protect dash-leading positional 
   assert.deepEqual(actionArgs('comment', {ref:'p#123', body:'-hello\n雪', reply:'-comment', idempotencyKey:'same'}),
     ['comment','--body=-hello\n雪','--reply=-comment','--idempotency-key=same','--','p#123']);
   const child = actionArgs('create', {title:'child', parent:'foreign#id', forceNew:true, idempotencyKey:'k'});
-  assert.ok(child.includes('--project=foreign')); assert.ok(child.includes('--force-new'));
+  assert.ok(child.includes('--parent=foreign#id')); assert.ok(child.includes('--force-new'));
 });
 
 test('claim and close retain guards and duplicate evidence', () => {

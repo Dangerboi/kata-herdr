@@ -73,8 +73,11 @@ the middle of a UTF-8 character; a clipped JSON response is retried in pages
 of 64, halving as needed, and the page size that fits is remembered for as
 long as the pane stays on that folder, so a Project over 8 MiB costs one read
 per page on each refresh. `kata list` has no compact output, so one Issue over
-8 MiB makes the list unreadable here: the pane says the Issue list is too large
-and keeps showing the last list it read.
+8 MiB can make the list unreadable here: the pane says the Issue list is too
+large and keeps showing the last list it read. If a Project or folder has an
+owner or status filter, the pane retries that read with those filters at Kata
+after a single Issue hits the limit. It shows matching Issues if they fit, and
+marks the unfiltered total as unknown. Other filters still run in the pane.
 Browsing requires Kata daemon API 0.27.0 or later. Every list read, including
 the first unlimited one, asks for `--sort created`, and kata refuses that sort
 on older daemons. The pane then shows kata's own message (for example
