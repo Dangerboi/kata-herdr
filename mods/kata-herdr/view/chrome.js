@@ -20,6 +20,9 @@ export function chip(text, t, max = 0) {
   return max ? el.max_w(max) : el;
 }
 
+/** The top bar's Project chip: the Project read, or "This folder" for a bound folder whose Project has no Issues yet. */
+const projectChip = state => state.project || (state.collection?.view === 'folder' && state.lastOk ? 'This folder' : '');
+
 export function renderHeader(state, t, handlers) {
   const open = state.issues.filter(i => i.status !== 'closed').length, closed = state.issues.length - open;
   const narrowDetail = !state.wide && state.focus === 'detail';
@@ -30,7 +33,7 @@ export function renderHeader(state, t, handlers) {
       .cursor_pointer().text_size(12).text_color(t.muted).hover(s => s.text_color(t.foreground).bg(t.hover))
       .on_click((_e, cx) => handlers.openMenu(cx)).child('☰ Menu')))
     .child(div().flex_none().font_semibold().child('Kata'))
-    .when(Boolean(state.project), el => el.child(chip(state.project, t, 200)))
+    .when(Boolean(projectChip(state)), el => el.child(chip(projectChip(state), t, 200)))
     .child(div().flex_1().min_w(0))
     .when(state.issues.length > 0, el => el.child(div().flex_none().text_size(12).text_color(t.dim).child(`${open} open · ${closed} closed`)))
     .child(div().id('kata-refresh').size(24).flex_none().flex().items_center().justify_center().rounded(6).cursor_pointer()
@@ -87,7 +90,8 @@ const EMPTY = {
   deadlines: 'No deadlines', 'all-open': 'No open Issues', logbook: 'No closed Issues',
 };
 
-/** Why a read that worked shows no Issues: a gone Project, filters, a missing Inbox, or an empty Collection. */
+/** Why a read that worked shows no Issues: a gone Project, filters, a missing Inbox, or an empty Collection.
+ *  Filters are checked first: "none pass" only when the Collection itself has members. */
 export function collectionEmpty(state) {
   const key = state.collection || {}, title = collectionTitle(state), f = state.filters || {};
   if (state.error) return {title: `Cannot read ${title || 'Issues'}`, detail: String(state.error.message || '').split('\n')[0], retry: true};
@@ -101,10 +105,13 @@ export function collectionEmpty(state) {
     return {title: 'No Issues match', detail: `${total} ${total === 1 ? 'Issue' : 'Issues'} in ${title}, none pass the filters. Shift+C clears them.`};
   }
   if (key.view === 'inbox' && !(state.projects || []).some(p => p.metadata?.role === 'inbox')) {
-    return {title: 'No Inbox Project', detail: 'Give a Project the inbox role and its open Issues collect here.'};
+    return {title: 'No Project has role inbox', detail: 'Give a Project the inbox role and its open Issues collect here.'};
   }
-  if (key.view === 'project' || !key.view) return {title: 'No Issues', detail: 'N creates one.', create: true};
-  const bound = state.boundProject;
+  if (key.view === 'folder' || key.view === 'project' || !key.view) {
+    const where = key.view === 'folder' && !state.folderProject ? 'this folder' : title || 'this Project';
+    return {title: `No Issues in ${where}`, detail: 'N creates one.', create: true};
+  }
+  const bound = state.folderProject;
   return {title: EMPTY[key.view] || 'No Issues', detail: bound ? `N creates one in ${bound.name}.` : '', create: Boolean(bound)};
 }
 

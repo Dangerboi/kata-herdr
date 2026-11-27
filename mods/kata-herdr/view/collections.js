@@ -4,20 +4,20 @@
 // Render state (main.js):
 //   s.collection {view, projectUid?}    s.filters {status, owner, labels}    s.text (committed search)
 //   s.counts {shown, total}             s.views (readViews(...).views)       s.viewsError string|null
-//   s.projects [{uid, id, name}]        s.boundProject {uid, name}|null      s.activeView name|null
+//   s.projects [{uid, id, name}]        s.folderProject {uid, name}|null     s.activeView name|null
 //   s.size {width}                      s.menu = createMenu(cx) in init; releaseMenu(s.menu) on close
 // Handlers (h): openCollection(key, cx) · openView(view, cx) · newView(cx) · editView(view, cx)
 //   closeMenu(cx) · removeFilter({kind: 'status'|'owner'|'text'} | {kind: 'label', value}, cx) · clearFilters(cx)
 // Keys: openMenu(s, cx) for Esc or the top bar's Menu; menuKey(event, s, h, cx) returns true when it used the key.
+// The Menu body stops every key it sees, docked or overlay, so a character typed in its filter never reaches the pane.
 import { div } from 'gpui-kit';
 import { v_flex, h_flex, Input, InputState } from 'gpui-base';
-import { FIXED } from '../lib/collections.js';
+import { FIXED, cmp } from '../lib/collections.js';
 
 export const MENU_DOCK_MIN = 1100, SIDEBAR_W = 220, CONTEXT_H = 26, GROUP_H = 24, GROUP_SLOT = 28, ITEM_H = 26;
 const OVERLAY_W = 280;
 const LEVEL_TITLE = {views: 'Views', projects: 'Projects'};
 
-const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const byName = (a, b) => cmp(a.name, b.name) || cmp(a.uid ?? '', b.uid ?? '');
 const sameKey = (a, b) => Boolean(a && b) && a.view === b.view && (a.view !== 'project' || a.projectUid === b.projectUid);
 
@@ -43,6 +43,7 @@ export function openMenu(s, cx, level = 'top') {
 export function collectionTitle(s) {
   if (s.activeView) return s.activeView;
   const key = s.collection;
+  if (key?.view === 'folder') return s.folderProject?.name || 'This folder';
   if (key?.view === 'project') return s.projects?.find(p => p.uid === key.projectUid)?.name ?? '(Project gone)';
   return FIXED.find(f => f.view === key?.view)?.title ?? '';
 }
@@ -65,9 +66,10 @@ export function levelItems(s, level) {
     ];
   }
   if (level === 'projects') return projects.map(p => ({id: `project:${p.uid}`, kind: 'collection', label: p.name, key: {view: 'project', projectUid: p.uid}}));
-  const bound = s.boundProject;
+  // {view: 'folder'} asks Kata for the folder's binding, so a bound Project with no Issues still opens as this folder.
+  const folder = s.folderProject;
   return [
-    ...(bound ? [{id: `project:${bound.uid}`, kind: 'collection', label: bound.name, detail: 'This folder', key: {view: 'project', projectUid: bound.uid}}] : []),
+    {id: 'folder', kind: 'collection', label: folder?.name || 'This folder', detail: folder ? 'This folder' : '', key: {view: 'folder'}},
     ...FIXED.map(f => ({id: f.view, kind: 'collection', label: f.title, key: {view: f.view}})),
     {id: 'level:views', kind: 'level', level: 'views', label: 'Views', detail: String(s.views?.length ?? 0)},
     {id: 'level:projects', kind: 'level', level: 'projects', label: 'Projects', detail: String(s.projects?.length ?? 0)},
@@ -106,7 +108,7 @@ function settle(m, items) {
 /** Keys while the menu has the keyboard. Returns true when it used the key. */
 export function menuKey(event, s, h, cx) {
   const m = s.menu;
-  if (!m?.open) return false;
+  if (!m?.open && !menuDocked(s)) return false;
   const key = event.keystroke, items = menuItems(s), query = m.query.value();
   settle(m, items);
   const step = d => { if (items.length) { m.highlight = (m.highlight + d + items.length) % items.length; cx.notify(); } };
@@ -144,7 +146,7 @@ function menuBody(s, t, h) {
     .on_click((_e, cx) => up(s, h, cx))
     .child(div().child('‹')).child(div().font_medium().child(LEVEL_TITLE[m.level].toUpperCase()));
   return v_flex().id('kata-menu').size_full().min_h(0).gap(2).pt(8).track_focus(m.handle)
-    .on_key_down((e, cx) => menuKey(e, s, h, cx))
+    .on_key_down((e, cx) => { menuKey(e, s, h, cx); cx.stop_propagation(); })
     .child(div().flex_none().px(10).pb(4).child(Input.new(m.query).h(28).w_full().px(8).items_center().rounded(6)
       .border_1().border_color(t.input).bg(t.background).text_size(12.5).text_color(t.foreground)))
     .when(Boolean(head), el => el.child(head))
@@ -220,16 +222,6 @@ export function renderContextBar(s, t, h) {
     .when(chips.length > 1, el => el.child(link('kata-context-clear', 'Clear', t, cx => h.clearFilters(cx))))
     .when(Boolean(view), el => el.child(link('kata-context-edit', 'Edit view', t, cx => h.editView(view, cx))))
     .when(!view && chips.length > 0, el => el.child(link('kata-context-save', 'Save view', t, cx => h.newView(cx))));
-}
-
-/** Group headings as list rows, between their Issues. A single heading equal to the title is dropped. */
-export function groupRows(groups) {
-  const rows = [], single = groups.length === 1 && (groups[0].id === 'inbox' || groups[0].id === 'project');
-  for (const g of groups) {
-    if (!single) rows.push({kind: 'group', id: `group:${g.id}`, title: g.title, count: g.issues.length});
-    for (const issue of g.issues) rows.push({kind: 'issue', issue, depth: 0});
-  }
-  return rows;
 }
 
 /** A heading row: 24px of text at the bottom of a 28px slot, so a virtual list keeps one item height. */

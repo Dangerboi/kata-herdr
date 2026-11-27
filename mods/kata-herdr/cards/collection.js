@@ -1,20 +1,18 @@
 // The Filter card (F) and the saved-view card (new, rename, edit, delete). Same contract as
 // cards/index.js: new Card(props, cx) in init, invalid(), values(), render(status, t, h), release().
 //   filter: props {card: 'filter', filters, text}               values() {filters, text}
-//   view:   props {card: 'view', previous?, base, filters, text, names, projects}
+//   view:   props {card: 'view', previous?, base, folderProject?, filters, text, names, projects}
 //           values() {previousName, view}; h.delete(cx) runs after Ctrl+D is pressed twice.
 // The runtime writes shared('kata-herdr.views') with saveView/deleteView; nothing here writes.
 import { Form, field, segmented } from './form.js';
-import { splitLabels, length } from './copy.js';
-import { FIXED } from '../lib/collections.js';
-import { validateFilters, validateView } from '../lib/filters.js';
+import { splitLabels } from './copy.js';
+import { FIXED, statusValues } from '../lib/collections.js';
+import { cleanString, validateFilters, validateView } from '../lib/filters.js';
 
 export const STATUSES = [{value: '', label: 'Any'}, {value: 'open', label: 'Open'}, {value: 'closed', label: 'Closed'}];
-/** Status values that can match something on a base. Every fixed Collection already fixes status
- *  (Logbook closed, the rest open), so the opposite one is offered only on a Project base. */
-export const statusValues = base => !base?.view || base.view === 'project' ? STATUSES.map(s => s.value)
-  : ['', base.view === 'logbook' ? 'closed' : 'open'];
 export const NAME_MAX = 64;
+/** Characters as a person counts them (a CJK character or an emoji is one), the unit validateView limits. */
+const length = text => [...text].length;
 const EMPTY = {status: '', owner: '', labels: []};
 
 /** Status, owner, labels and search: the fields both cards share. */
@@ -33,7 +31,7 @@ class FilterFields extends Form {
   search() { return this.value('search').trim(); }
   filterInvalid() {
     try { validateFilters(this.filters()); } catch { return 'Remove control characters from Owner or Labels.'; }
-    return /[\u0000-\u001f\u007f-\u009f]/u.test(this.search()) ? 'Remove control characters from Search.' : null;
+    return cleanString(this.search()) ? null : 'Remove control characters from Search.';
   }
   filterFields(t, id, tab, base) {
     const values = statusValues(base), fixed = FIXED.find(f => f.view === base?.view);
@@ -63,7 +61,9 @@ export class ViewCard extends FilterFields {
     super(previous ? {...props, filters: previous.filters, text: previous.text} : props, cx);
     this.kind = 'view';
     this.previous = previous;
-    this.base = {...(previous?.base || this.props.base || {view: 'all-open'})};
+    // {view: 'folder'} is runtime-only: a view saves the folder's resolved Project, or All Open when none is known.
+    const base = previous?.base || this.props.base || {view: 'all-open'}, folder = this.props.folderProject;
+    this.base = base.view !== 'folder' ? {...base} : folder?.uid ? {view: 'project', projectUid: folder.uid} : {view: 'all-open'};
     // The Project the card opened with stays a Base choice while the user tries fixed ones.
     this.projectBase = this.base.view === 'project' ? {...this.base} : null;
     this.clampStatus(this.base);

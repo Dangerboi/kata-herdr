@@ -102,6 +102,15 @@ herdr-app check ~/.config/herdr-app/mods/kata-herdr
 | Detail | ← → | Switch between Comments and Links |
 | Detail | Esc | Back to the list |
 | Anywhere | Ctrl+R | Read kata again |
+| List | Esc, or ☰ Menu in the top bar | Open the Menu: this folder, Inbox, Today, Upcoming, Deadlines, All Open, Logbook, Views and Projects |
+| Menu | Type, then ↑ ↓ and Enter | Narrow the rows, then open one; Esc clears the text, goes back a level, then closes |
+| Menu, Views | F2 | Edit or delete the highlighted saved view |
+| List | / | Search title, body and ID; Enter applies, Esc cancels |
+| List | Shift+S | Cycle the Status filter through what this Collection can show |
+| List | Shift+F | Open the Filter card (status, owner, labels, search) |
+| List | Shift+C | Clear every filter and the search |
+| List | Shift+P | Open the Menu at Projects |
+| List | Shift+I | Open Inbox, the open Issues of each Project with role inbox |
 | List or detail | N / Shift+N | New Issue / new child of the selected one |
 | List or detail | E | Edit title, body, owner and priority |
 | List or detail | T | Claim the selected Issue (only if nobody owns it) |
@@ -111,6 +120,7 @@ herdr-app check ~/.config/herdr-app/mods/kata-herdr
 | Card | Tab / Shift+Tab | Next / previous field, option or button |
 | Card | Ctrl+S (⌘S), or Enter in a one-line field | Save |
 | Card | Esc | Cancel |
+| Edit view card | Ctrl+D twice | Delete the saved view |
 
 Kata asks a close to explain itself: Done needs a 40-character message and at
 least one line of evidence (`commit:<sha>`, `pr:<url>` or `test:<command>`).
