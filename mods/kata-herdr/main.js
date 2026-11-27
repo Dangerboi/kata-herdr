@@ -78,7 +78,16 @@ export default class Kata extends View {
     // The host broadcasts commands and does not expose a proven per-copy ID.
     // A remembered focus command can carry another pane's current host focus.
     const recipient = focusedCopy && copies.length === 1;
-    if (!recipient) return;
+    if (!recipient) {
+      if (command === 'agent' || command === 'open-issue') {
+        this.state.paletteNotice = command === 'agent'
+          ? 'Use W in the Kata pane with the selected Issue.'
+          : copies.length > 1 ? 'Close other Kata panes, focus the remaining pane, then try Open Issue again.' : 'Focus the Kata pane, then try Open Issue again.';
+        cx.notify();
+      }
+      return;
+    }
+    this.state.paletteNotice = null;
     if (command === 'agent') this.openAgentPicker(cx);
     else if (command === 'open-issue') this.openIssueCard(focusedCopy.pane, focus.space);
   }
@@ -104,6 +113,7 @@ export default class Kata extends View {
   }
   openAgentPicker(cx) {
     const s = this.state;
+    s.paletteNotice = null;
     const issue = s.foreign ? (s.detail?.issue && {...s.detail.issue, qualified_id: s.foreign.qualified_id}) : s.issues.find(i => i.uid === s.selected);
     openOverlay({mod: 'kata-herdr', kind: 'popup', width: AGENT_PICKER_WIDTH, height: 360,
       props: {agentPicker: true, issue, folder: this.context.folder, machine: this.context.machine, kata_home: this.context.kata_home, space: this.space}});
@@ -397,10 +407,21 @@ export default class Kata extends View {
     cx.spawn(async cx => {
       try {
         const link = this.link;
-        const [catalog, linked] = link
-          ? await Promise.all([run(exec, ['projects', 'list'], context), run(exec, showArgs(link), context).then(value => ({value}), error => ({error}))])
-          : [await run(exec, ['projects', 'list'], context), null];
+        const [catalogRead, linked] = link
+          ? await Promise.all([run(exec, ['projects', 'list'], context).then(value => ({value}), error => ({error})), run(exec, showArgs(link), context).then(value => ({value}), error => ({error}))])
+          : [{value: await run(exec, ['projects', 'list'], context)}, null];
         if (!current()) return;
+        let linkedSelected = false;
+        if (link && this.link === link && linked?.value?.issue?.short_id && linked.value.issue.project_uid) {
+          const issue = linked.value.issue;
+          this.link = null; this.detailVersion++;
+          this.state.foreign = {qualified_id: link, short_id: issue.short_id};
+          this.state.detail = linked.value; this.state.detailError = null; this.state.commentIndex = 0; this.state.focus = 'detail';
+          this.state.collection = {view: 'project', projectUid: issue.project_uid};
+          linkedSelected = true;
+        }
+        if (catalogRead.error) throw catalogRead.error;
+        const catalog = catalogRead.value;
         const projects = (catalog.projects || []).filter(p => p.active !== false);
         const linkedProject = linked?.value && projects.find(p => p.uid === linked.value.issue?.project_uid);
         let collection = linkedProject ? {view: 'project', projectUid: linkedProject.uid} : this.unboundContext ? {view:'folder'} : this.state.collection || {view: 'folder'};
@@ -436,19 +457,12 @@ export default class Kata extends View {
         const changed = JSON.stringify(s.groups) !== JSON.stringify(result.groups);
         s.issues = result.issues; s.groups = result.groups; s.counts = {shown: result.issues.length, total: result.total};
         if (changed) this.rebuild();
-        let linkedSelected = false;
-        if (link && this.link === link) {
+        if (linkedSelected && linkedProject) {
+          const row = s.issues.find(i => i.uid === linked.value.issue.uid);
+          if (row) { s.foreign = null; s.selected = row.uid; this.reveal(row); }
+        } else if (link && this.link === link) {
           this.link = null;
-          if (linkedProject && linked.value.issue?.short_id) {
-            const qualified_id = `${linkedProject.name}#${linked.value.issue.short_id}`;
-            const row = s.issues.find(i => i.uid === linked.value.issue.uid);
-            this.detailVersion++;
-            if (row) { s.foreign = null; s.selected = row.uid; this.reveal(row); }
-            else s.foreign = {qualified_id, short_id: linked.value.issue.short_id};
-            s.detail = linked.value; s.detailError = null; s.commentIndex = 0; s.focus = 'detail';
-            linkedSelected = true;
-          }
-          else notify({title: 'Could not open Issue', body: linked?.error?.message || 'Issue project is unavailable.', level: 'error'});
+          notify({title: 'Could not open Issue', body: linked?.error?.message || 'Issue project is unavailable.', level: 'error'});
         }
         if (linkedSelected) { /* the resolving show already supplied detail */ }
         else if (s.foreign) this.reloadDetail(cx);
@@ -566,9 +580,9 @@ export default class Kata extends View {
     const s = this.state, t = theme(), h = this.handlers;
     if (s.activeView && !s.views.some(view => view.name === s.activeView)) s.activeView = null;
     let body = h_flex().h_full().flex_1().min_h(0).min_w(0);
-    if (!s.lastOk && (s.loading || s.error) || s.lastOk && !s.issues.length && !s.foreign) body = body.child(renderEmpty(s, t, h));
+    if ((!s.lastOk && (s.loading || s.error) || s.lastOk && !s.issues.length) && !s.foreign) body = body.child(renderEmpty(s, t, h));
     else {
-      if (s.wide || s.focus === 'list') body = body.child(renderList(s, t, h));
+      if (s.wide || s.focus === 'list') body = body.child(!s.lastOk && (s.loading || s.error) ? renderEmpty(s, t, h) : renderList(s, t, h));
       if (s.wide || s.focus === 'detail') body = body.child(renderDetail(s, t, h));
     }
     const warning = renderConnectionWarning(s, t, h);
@@ -576,6 +590,9 @@ export default class Kata extends View {
     return v_flex().id('kata').size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
       .track_focus(this.handle).on_key_down((event, cx) => this.key(event, cx))
       .on_size_change((size, cx) => { if (size.width !== s.size.width || size.height !== s.size.height) { s.size = size; s.wide = size.width >= 900; cx.notify(); } })
-      .child(renderHeader(s, t, h)).child(renderContextBar(s, t, h)).when(this.searching, el => el.child(div().px(14).child(Input.new(this.search).h(28).w_full()))).when(Boolean(warning), el => el.child(warning)).child(content).child(renderFooter(s, t, h));
+      .child(renderHeader(s, t, h)).child(renderContextBar(s, t, h)).when(Boolean(s.paletteNotice), el => el.child(h_flex().px(14).py(4).gap(8).text_size(12).text_color(t.ansi3)
+        .child(div().flex_1().child(s.paletteNotice))
+        .child(div().id('kata-dismiss-palette-notice').cursor_pointer().on_click((_e, cx) => { s.paletteNotice = null; cx.notify(); }).child('×'))))
+      .when(this.searching, el => el.child(div().px(14).child(Input.new(this.search).h(28).w_full()))).when(Boolean(warning), el => el.child(warning)).child(content).child(renderFooter(s, t, h));
   }
 }

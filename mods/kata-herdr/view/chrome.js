@@ -8,7 +8,7 @@ export const HEADER_H = 42, WARNING_H = 26, FOOTER_H = 26;
 const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 
 /** The disconnected line shows only after a failure that follows a success. */
-export const warningShown = state => Boolean(state.error && state.lastOk);
+export const warningShown = state => Boolean(state.error && (state.lastOk || state.foreign));
 
 /** `#ab12`, from an issue, a LinkPeer or an IssueRef. */
 export const shortRef = item => item?.short_id ? `#${item.short_id}` : '';
@@ -45,15 +45,18 @@ export function renderHeader(state, t, handlers) {
 /** kata refuses a request its daemon API predates; this is not a lost connection. */
 const tooOld = error => error?.code === 'daemon_api_too_old';
 
-export function renderConnectionWarning(state, t, _handlers) {
+export function renderConnectionWarning(state, t, handlers) {
   if (!warningShown(state)) return null;
   return h_flex().h(WARNING_H).flex_none().px(14).items_center().text_size(12).text_color(t.blocked)
     .border_b(1).border_color(t.border)
-    .child(div().flex_1().min_w(0).truncate().child(state.error.limit
+    .child(div().flex_1().min_w(0).truncate().child(!state.lastOk
+      ? 'Cannot read the Issue list. The opened Issue is still shown.'
+      : state.error.limit
       ? `Cannot read the full Issue list. Showing Issues as of ${when(state.lastOk)}.`
       : tooOld(state.error)
         ? `Kata daemon is too old for this pane. Showing Issues as of ${when(state.lastOk)}.`
-        : `Disconnected from kata. Showing Issues as of ${when(state.lastOk)}.`));
+        : `Disconnected from kata. Showing Issues as of ${when(state.lastOk)}.`))
+    .when(!state.lastOk, el => el.child(div().id('kata-list-retry').cursor_pointer().on_click((_e, cx) => handlers.refresh(cx)).child('Retry')));
 }
 
 // The write keys come first: they are what the footer is there to teach.

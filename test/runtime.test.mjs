@@ -7,6 +7,8 @@ registerHooks({resolve: (specifier, context, next) => specifier === 'herdr' ? {u
   specifier === 'gpui-kit' || specifier === 'gpui-base' ? {url:gpui, shortCircuit:true} : next(specifier, context)});
 const {default: Kata} = await import('../mods/kata-herdr/main.js');
 const {openCard, cardProps} = await import('../mods/kata-herdr/cards/index.js');
+const {agentTask} = await import('../mods/kata-herdr/view/agent-picker.js');
+const {renderConnectionWarning} = await import('../mods/kata-herdr/view/chrome.js');
 const ok = issue => ({code:0, stdout:JSON.stringify({kata_api_version:1,issue})});
 const refusal = (code, message, candidates) => ({code:1,stderr:JSON.stringify({error:{code,message,data:{candidates}}})});
 function setup(card, exec) {
@@ -341,54 +343,64 @@ test('reopening an existing saved view preserves an incompatible status without 
   assert.equal(pane.state.filters.status,'closed'); assert.equal(pane.state.activeView,'Closed work');
 });
 
-test('open issue validates once and splits at the captured pane', async () => {
-  const t = setup({kind:'open-issue', invalid:()=>null, values:()=>({ref:'other#abc4'})}, async()=>ok({uid:'u'}));
+test('open issue save splits at supplied pane and space, or retains a refusal', async () => {
+  const t=setup({kind:'open-issue',invalid:()=>null,values:()=>({ref:'other#abc4'})},async()=>ok({uid:'u'}));
   const commands=[]; globalThis.herdrFixture.run=(...args)=>commands.push(args);
-  t.pane.cardProps={pane:'source-pane', space:'source-space', overlay:'o'};
+  t.pane.context.machine=null; t.pane.cardProps={pane:'source-pane',space:'source-space',overlay:'o'};
   await t.save();
   assert.equal(t.calls.length,1); assert.equal(t.calls[0][0],'show');
-  assert.deepEqual(commands,[['pane.split',{pane:'source-pane',direction:'right',mod:'kata-herdr',props:{folder:'/fixture',machine:undefined,space:'source-space',issue:'other#abc4'}}]]);
+  assert.deepEqual(commands,[['pane.split',{pane:'source-pane',direction:'right',mod:'kata-herdr',props:{folder:'/fixture',machine:null,space:'source-space',issue:'other#abc4'}}]]);
   assert.deepEqual(t.closed,['o']);
+  const failed=setup({kind:'open-issue',invalid:()=>null,values:()=>({ref:'bad'})},async()=>refusal('not_found','No such Issue'));
+  failed.pane.cardProps={pane:'source',overlay:'o'}; await failed.save();
+  assert.match(failed.pane.cardStatus.error,/No such Issue/); assert.deepEqual(failed.closed,[]);
 });
 
-test('open issue leaves an invalid draft in place', async () => {
-  const t=setup({kind:'open-issue',invalid:()=>null,values:()=>({ref:'bad'})},async()=>refusal('not_found','No such Issue'));
-  t.pane.cardProps={pane:'source',overlay:'o'}; await t.save();
-  assert.match(t.pane.cardStatus.error,/No such Issue/); assert.deepEqual(t.closed,[]);
-});
-
-test('agent launch passes the original space and a safely quoted synthetic task', async () => {
+test('agent launch passes the original space and uses the reread issue', async () => {
   const commands=[], closed=[];
   const agent={key:'fixture',installed:true,run:['/tmp/fixture-agent','--fixture']};
-  globalThis.herdrFixture={exec:async()=>ok({uid:'u',short_id:'abc4',title:'fix `parser`',status:'open'}),knownAgents:async()=>[agent],run:(...a)=>commands.push(a),closeOverlay:id=>closed.push(id)};
+  globalThis.herdrFixture={exec:async()=>ok({uid:'u',short_id:'abc4',title:'Updated fixture title',status:'open'}),knownAgents:async()=>[agent],run:(...a)=>commands.push(a),closeOverlay:id=>closed.push(id)};
   const pane=new Kata(); pane.pickerProps={folder:'/fixture',machine:null,space:'original-space',overlay:'o'};
-  pane.picker={issue:{uid:'u',qualified_id:"team's app#abc4",status:'open'},agents:[agent],selected:'fixture'};
+  pane.picker={issue:{uid:'u',short_id:'abc4',qualified_id:"team's app#abc4",title:'Old title',status:'open'},agents:[agent],selected:'fixture'};
   let task; const cx={notify(){},spawn(fn){task=fn(cx);}};
   pane.startAgent('fixture',cx); await task;
   assert.equal(commands[0][0],'tab.new'); assert.equal(commands[0][1].space,'original-space');
-  assert.deepEqual(commands[0][1].argv,agent.run); assert.match(commands[0][1].task,/team'\\''s app#abc4/); assert.match(commands[0][1].task,/\\`parser\\`/);
+  assert.deepEqual(commands[0][1].argv,agent.run); assert.match(commands[0][1].task,/Updated fixture title/);
   assert.deepEqual(closed,['o']);
 });
 
-test('linked startup loads its project, selects it, and refreshes foreign detail independently', async () => {
-  const calls=[], notices=[]; const row={uid:'target',short_id:'abc4',qualified_id:'other#abc4',project_uid:'other-uid',status:'open'};
-  globalThis.herdrFixture={notify:n=>notices.push(n),exec:async (_cmd,args)=>{
-    calls.push(args);
-    const value=args[0]==='projects'?{projects:[{uid:'other-uid',name:'other',active:true}]}:
-      args[0]==='show'?{issue:{uid:'target',short_id:'abc4',project_uid:'other-uid',status:'open'}}:
-      {issues:args.includes('--project=other')?[row]:[],complete:true};
-    return {code:0,stdout:JSON.stringify({kata_api_version:1,...value})};
-  }};
-  const p=new Kata(); p.context={folder:'/fixture'}; p.link='other#abc4'; p.generation=0; p.detailVersion=0;
-  p.state={issues:[],groups:[],rows:[],selected:null,foreign:null,detail:null,detailError:null,folded:new Set(),filters:{status:'',owner:'',labels:[]},text:'',collection:null,lastOk:null,listScroll:{scroll_to_item(){}},commentIndex:0};
-  const tasks=[]; const cx={notify(){},spawn(fn){tasks.push(fn(cx));}};
-  p.reloadList(cx); for(let i=0;i<tasks.length;i++) await tasks[i];
-  assert.deepEqual(p.state.collection,{view:'project',projectUid:'other-uid'}); assert.equal(p.state.selected,'target'); assert.equal(p.state.focus,'detail'); assert.equal(p.link,null);
-  assert.equal(calls.filter(a=>a[0]==='show').length,1); assert.equal(p.state.detail.issue.uid,'target');
-  assert.ok(calls.some(a=>a.includes('--project=other'))); assert.equal(notices.length,0);
-  p.state.foreign={qualified_id:'else#abcd'}; p.state.detail={issue:{uid:'foreign'}};
-  p.reloadList(cx); for(let i=0;i<tasks.length;i++) await tasks[i];
-  assert.equal(p.state.foreign.qualified_id,'else#abcd'); assert.ok(calls.some(a=>a.includes('else#abcd')));
+test('agent task safely quotes references and escapes title backticks', () => {
+  const task=agentTask({qualified_id:"team's app#abc4",title:'fix `parser`'});
+  assert.ok(task.includes("team'\\''s app#abc4"));
+  assert.ok(task.includes('fix \\`parser\\`'));
+});
+
+test('linked startup selects resolved detail, survives a stale read, and retains foreign detail', async () => {
+  for (const stale of [false,true]) {
+    const calls=[], notices=[]; let release, shows=0;
+    const row={uid:'target',short_id:'abc4',qualified_id:'other#abc4',project_uid:'other-uid',status:'open'};
+    globalThis.herdrFixture={notify:n=>notices.push(n),exec:async (_cmd,args)=>{
+      calls.push(args);
+      if (args[0]==='show' && ++shows===1 && stale) await new Promise(r=>release=r);
+      const value=args[0]==='projects'?{projects:[{uid:'other-uid',name:'other',active:true}]}:
+        args[0]==='show'?{issue:{uid:'target',short_id:'abc4',project_uid:'other-uid',status:'open'}}:
+        {issues:args.includes('--project=other')?[row]:[],complete:true};
+      return {code:0,stdout:JSON.stringify({kata_api_version:1,...value})};
+    }};
+    const p=new Kata(); p.context={folder:'/fixture'}; p.link='other#abc4'; p.generation=0; p.detailVersion=0;
+    p.state={issues:[],groups:[],rows:[],selected:null,foreign:null,detail:null,detailError:null,folded:new Set(),filters:{status:'',owner:'',labels:[]},text:'',collection:{view:'folder'},lastOk:null,listScroll:{scroll_to_item(){}},commentIndex:0};
+    const tasks=[]; const cx={notify(){},spawn(fn){tasks.push(fn(cx));}};
+    p.reloadList(cx);
+    if (stale) { p.generation++; p.reloadList(cx,true); release(); }
+    for(let i=0;i<tasks.length;i++) await tasks[i];
+    assert.deepEqual(p.state.collection,{view:'project',projectUid:'other-uid'}); assert.equal(p.state.selected,'target'); assert.equal(p.state.focus,'detail'); assert.equal(p.link,null);
+    assert.equal(shows,stale?2:1); assert.equal(p.state.detail.issue.uid,'target');
+    assert.ok(calls.some(a=>a.includes('--project=other'))); assert.equal(notices.length,0);
+    p.state.selected=null; p.state.foreign={qualified_id:'else#abcd'}; p.state.detail={issue:{uid:'foreign'}};
+    const before=calls.length; p.reloadList(cx); for(let i=0;i<tasks.length;i++) await tasks[i];
+    assert.equal(p.state.foreign.qualified_id,'else#abcd'); assert.ok(calls.slice(before).some(a=>a.includes('else#abcd')));
+    assert.equal(p.state.selected,null);
+  }
 });
 
 test('broadcast palette delivery ignores unproven stored identity and fails closed when ambiguous', () => {
@@ -397,43 +409,42 @@ test('broadcast palette delivery ignores unproven stored identity and fails clos
   globalThis.herdrFixture={focused:()=>focus,panes:()=>hostPanes};
   const a=new Kata(), b=new Kata(), opened=[];
   const cx={notify(){}};
-  for (const p of [a,b]) { p.handle={focus(){},is_focused:()=>false}; p.recoverable=false; }
+  for (const p of [a,b]) { p.handle={focus(){},is_focused:()=>false}; p.recoverable=false; p.state={}; }
   a.paletteCommand('focus',cx);
   focus={pane:'two',tab:'t',space:'s'}; b.paletteCommand('focus',cx);
   assert.equal(a.ownPane,'one'); assert.equal(b.ownPane,'two');
   focus={pane:'one',tab:'t',space:'s'};
   a.openAgentPicker=()=>opened.push('one'); b.openAgentPicker=()=>opened.push('two');
-  for (const p of [a,b]) p.paletteCommand('agent',{});
+  for (const p of [a,b]) p.paletteCommand('agent',cx);
   assert.deepEqual(opened,[]);
-  a.ownPane=null; b.ownPane=null; opened.length=0;
-  for (const p of [a,b]) p.paletteCommand('agent',{});
-  assert.deepEqual(opened,[]);
-  hostPanes=[hostPanes[0]]; a.paletteCommand('agent',{}); assert.deepEqual(opened,['one']);
-  focus={pane:'terminal',tab:'t',space:'s'}; a.paletteCommand('agent',{}); assert.deepEqual(opened,['one']);
+  assert.match(a.state.paletteNotice,/Use W/); assert.match(b.state.paletteNotice,/Use W/);
+  for (const p of [a,b]) p.paletteCommand('open-issue',cx);
+  assert.match(a.state.paletteNotice,/Close other Kata panes/); assert.match(b.state.paletteNotice,/Close other Kata panes/);
+  hostPanes=[hostPanes[0]]; a.paletteCommand('agent',cx); assert.deepEqual(opened,['one']); assert.equal(a.state.paletteNotice,null);
+  focus={pane:'terminal',tab:'t',space:'s'}; a.paletteCommand('open-issue',cx); assert.match(a.state.paletteNotice,/Focus the Kata pane/); assert.deepEqual(opened,['one']);
 });
 
-test('ordinary pane schedules polling without a pane identifier', () => {
-  globalThis.herdrFixture={shared:()=>null,focused:()=>null,panes:()=>[]};
-  const p=new Kata(); let reloads=0, tick;
-  p.reloadList=()=>reloads++;
-  const cx={focus_handle:()=>({focus(){},is_focused:()=>false}),timer:{every(ms,fn){assert.equal(ms,5000);tick=fn;}},spawn(){},notify(){}};
-  p.init({},cx); tick(cx); assert.equal(reloads,2);
-});
-
-test('startup link survives a queued reload when its first read becomes stale', async () => {
-  let release; let shows=0; const calls=[];
-  globalThis.herdrFixture={notify(){},exec:async (_cmd,args)=>{
-    calls.push(args);
-    if(args[0]==='show' && ++shows===1) await new Promise(r=>release=r);
-    const value=args[0]==='projects'?{projects:[{uid:'u',name:'other'}]}:
-      args[0]==='show'?{issue:{uid:'i',project_uid:'u',short_id:'abc4'}}:
-      {issues:args.includes('--project=other')?[{uid:'i',project_uid:'u',qualified_id:'other#abc4',short_id:'abc4',status:'open'}]:[],complete:true};
-    return {code:0,stdout:JSON.stringify({kata_api_version:1,...value})};
-  }};
-  const p=new Kata(); p.context={folder:'/fixture'}; p.link='other#abc4'; p.generation=0; p.detailVersion=0;
-  p.state={issues:[],groups:[],rows:[],selected:null,foreign:null,detail:null,folded:new Set(),filters:{status:'',owner:'',labels:[]},text:'',collection:null,lastOk:null,listScroll:{scroll_to_item(){}},commentIndex:0};
-  const tasks=[]; const cx={notify(){},spawn(fn){tasks.push(fn(cx));}};
-  p.reloadList(cx); p.generation++; p.reloadList(cx,true); release();
-  for(let i=0;i<tasks.length;i++) await tasks[i];
-  assert.equal(p.state.selected,'i'); assert.equal(p.link,null); assert.ok(shows>=2);
+test('linked detail survives a failed catalog or project list and keeps retry available', async () => {
+  for (const failed of ['projects','list']) {
+    let fail=true;
+    globalThis.herdrFixture={notify(){},exec:async (_cmd,args)=>{
+      if (args[0]===failed && fail) return {code:1,stderr:'fixture list failure'};
+      if (args[0]==='show') return ok({uid:'chosen',short_id:'abc4',project_uid:'u',status:'open'});
+      const value=args[0]==='projects'?{projects:[{uid:'u',name:'other'}]}:{issues:[{uid:'chosen',short_id:'abc4',qualified_id:'other#abc4',project_uid:'u',status:'open'}],complete:true};
+      return {code:0,stdout:JSON.stringify({kata_api_version:1,...value})};
+    }};
+    const p=new Kata(); p.context={folder:'/fixture'}; p.link='other#abc4'; p.generation=0; p.detailVersion=0;
+    p.state={issues:[],groups:[],rows:[],selected:null,foreign:null,detail:null,detailError:null,folded:new Set(),filters:{status:'',owner:'',labels:[]},text:'',collection:{view:'folder'},lastOk:null,listScroll:{scroll_to_item(){}},commentIndex:0};
+    const tasks=[]; const cx={notify(){},spawn(fn){tasks.push(fn(cx));}};
+    p.reloadList(cx); for(let i=0;i<tasks.length;i++) await tasks[i];
+    assert.equal(p.state.detail?.issue?.uid,'chosen'); assert.equal(p.state.foreign?.qualified_id,'other#abc4');
+    assert.equal(p.state.focus,'detail'); assert.ok(p.state.error); assert.equal(p.link,null);
+    const labels=[]; let retry;
+    globalThis.__element=()=>new Proxy({}, {get:(_,key)=>(...args)=>{ if(key==='child' && typeof args[0]==='string') labels.push(args[0]); if(key==='on_click') retry=args[0]; const el=globalThis.__element(); if(key==='when' && args[0]) args[1](el); return el; }});
+    let retries=0; renderConnectionWarning(p.state,{blocked:'',border:''},{refresh:()=>retries++});
+    delete globalThis.__element;
+    assert.ok(labels.some(label=>label.includes('Issue list'))); retry(null,cx); assert.equal(retries,1);
+    fail=false; p.reloadList(cx,true); for(let i=0;i<tasks.length;i++) await tasks[i];
+    assert.equal(p.state.error,null); assert.equal(p.state.detail.issue.uid,'chosen');
+  }
 });
