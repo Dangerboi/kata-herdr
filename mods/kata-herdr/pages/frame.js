@@ -3,12 +3,14 @@
 // Input interface (what the runtime passes; pages never call exec or read files):
 //   input = {
 //     status:     'loading' | 'ready' | 'error',
-//     rows:       Array<object>   already projected by lib/operator.js (or configStatus) — only safe fields,
+//     rows:       Array<object>   already projected by lib/operator.js or lib/operator-session.js — only safe fields,
 //     cursor:     number          index of the selected row (clamped here),
 //     asOf:       number | null   ms of the last successful read,
 //     refreshing: boolean         a read is in flight (rows may still show),
 //     wide:       boolean         list beside details instead of stacked,
 //     error:      {kind: 'denied'|'unsupported'|'refused'|'missing'|'unreachable'|'other', message} | null,
+//                 operator-session's result.error. message is its fixed, vetted sentence and the only error
+//                 text drawn (never CLI output or the kind); denied, unsupported and missing use this frame's copy,
 //     actions:    string[]        actions the runtime offers here, e.g. ['create', 'revoke']; others never render,
 //     confirm:    {text} | null   a pending question; Enter/Y confirms, Esc/N cancels,
 //     notice:     {tone: 'ok'|'warn'|'error', text} | null   the outcome of the last action,
@@ -75,14 +77,14 @@ export const tone = (t, name) => t[TONE[name]] || t[name] || t.muted;
 export function stateLine(input, spec) {
   const error = input.error, rows = input.rows || [];
   if (error && !rows.length) {
-    const what = spec.noun.toLowerCase();
+    const what = spec.noun.toLowerCase(), said = firstLine(error.message);
     switch (error.kind) {
       case 'denied': return {title: 'Permission denied', detail: `This connection may not read ${what}.`, tone: 'error'};
       case 'unsupported': return {title: 'Not supported', detail: `The installed kata does not report ${what}.`, tone: 'warn'};
-      case 'refused': return {title: 'Not shown', detail: firstLine(error.message) || `${spec.title} was refused before reading.`, tone: 'warn'};
+      case 'refused': return {title: 'Not shown', detail: said || `${spec.title} was refused before reading.`, tone: 'warn'};
       case 'missing': return {title: "kata isn't installed", detail: "Install kata and make sure it's on PATH.", tone: 'error'};
-      case 'unreachable': return {title: 'Cannot reach kata', detail: firstLine(error.message), tone: 'error', retry: true};
-      default: return {title: `Cannot read ${what}`, detail: firstLine(error.message), tone: 'error', retry: true};
+      case 'unreachable': return {title: 'Cannot reach kata', detail: said, tone: 'error', retry: true};
+      default: return {title: `Cannot read ${what}`, detail: said, tone: 'error', retry: true};
     }
   }
   if (!rows.length && (input.status === 'loading' || !input.asOf)) return {title: `Loading ${spec.noun.toLowerCase()}…`};
@@ -121,8 +123,9 @@ function bar(spec, input, t, handlers) {
       .child(button(`${spec.id}-confirm`, 'Confirm', t, cx => handlers.confirm(cx), true));
   }
   const stale = input.error && (input.rows || []).length;
+  const said = stale ? firstLine(input.error.message).replace(/\.$/, '') : '';
   const notice = stale
-    ? {tone: 'warn', text: `Refresh failed: ${firstLine(input.error.message) || input.error.kind}. Showing ${spec.noun.toLowerCase()} as of ${stamp(input.asOf)}.`}
+    ? {tone: 'warn', text: `${said ? `Refresh failed: ${said}` : 'Refresh failed'}. Showing ${spec.noun.toLowerCase()} as of ${stamp(input.asOf)}.`}
     : input.notice;
   if (!notice) return null;
   return h_flex().h(26).flex_none().px(14).items_center().text_size(12).text_color(tone(t, notice.tone)).border_b(1).border_color(t.border)

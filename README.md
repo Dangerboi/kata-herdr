@@ -234,6 +234,50 @@ back with `herdr-app do layout.switch '{"name":"main"}'`.
 | Edit view card | Ctrl+D twice | Delete the saved view |
 | Agent picker | ↑ ↓, then Enter / Esc | Choose an agent, then start it / close the picker |
 
+### Filters and search
+
+These work in the list and the detail.
+
+| Keys | Does |
+|---|---|
+| / | Search; Enter applies the text, Esc leaves it as it was |
+| Shift+S | Cycle the status filter: any, open, closed |
+| Shift+G | Open the Filter card (status, owner, labels) |
+| Shift+X | Clear the status, owner, label and search filters |
+| Shift+P | Open the Projects menu |
+| Shift+I | Show the Inbox |
+| Esc (list) | Open the Collection menu |
+
+### Pages
+
+Shift plus a letter opens a Page in place of the list. Plain C still opens the
+Comment card; only Shift+C opens Credentials.
+
+| Keys | Page |
+|---|---|
+| Shift+C | Credentials: API tokens. Create Issue-scoped tokens and revoke tokens |
+| Shift+D | Daemons: the daemons in kata's `config.toml` and the one this pane uses |
+| Shift+F | Federation: read-only sync status for Projects that sync with a hub |
+| Shift+K | Config: whether kata's `config.toml` and the saved views can be read |
+
+On a Page:
+
+| Page | Keys | Does |
+|---|---|---|
+| Any | ↑ ↓ or j k | Move the selection |
+| Any | R or Ctrl+R | Read again |
+| Any | Esc or Backspace | Back to the list |
+| Credentials | N | New Issue token: kata writes it straight to a new file and the pane never shows it |
+| Credentials | X | Revoke the selected token, after you confirm |
+| Daemons | Enter | Use the selected daemon in this pane |
+| Confirm bar | Enter or Y / Esc, N or Backspace | Confirm / cancel |
+
+Account tokens print their secret, so the pane doesn't create them; run
+`kata tokens create` in a terminal. Using a daemon affects only this pane, until
+it follows a terminal in another folder or on another machine: its list and
+detail, its cards, and the `kata show --daemon=…` command that an agent started
+from it (Shift+W) is told to run.
+
 Kata asks a close to explain itself: Done needs a 40-character message and at
 least one line of evidence (`commit:<sha>`, `pr:<url>` or `test:<command>`).
 Won't fix needs 60 characters, and Duplicate needs 20 plus the other Issue's ID.

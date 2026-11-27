@@ -1,24 +1,11 @@
-// Config: one status card per file this mod and kata read. A summary only — never the file's text,
-// and never a parser message (it can quote the offending line). Rows come from configStatus().
+// Config: one row per file this mod and kata read. A summary only — never the file's text, and never a
+// parser message (it can quote the offending line). lib/operator-session.js reads each source on its own
+// and projects it to {label, status: 'ok'|'broken'|'not created', summary, detail}, so one broken file
+// shows as its own broken row while the others keep their summaries.
 import { div } from 'gpui-kit';
 import { h_flex } from 'gpui-base';
 import { renderPage, plain, tone } from './frame.js';
 
-/**
- * The runtime reads and parses; it passes only what this needs:
- *   {label, missing?: boolean, error?: unknown, count?: number, noun?: string}
- * Returns {label, status: 'ok'|'broken'|'not created', summary, detail}.
- */
-export function configStatus({label, missing, error, count, noun = 'entries'}) {
-  if (missing) return {label, status: 'not created', summary: 'not created', detail: 'The file does not exist yet.'};
-  if (error) {
-    const line = String(error?.line ?? String(error?.message ?? error).match(/\bline\s+(\d+)/i)?.[1] ?? '');
-    return {label, status: 'broken', summary: 'cannot be read', detail: /^\d+$/.test(line) ? `Parse error at line ${line}.` : 'Parse error.'};
-  }
-  const n = Number(count) || 0;
-  const word = n === 1 ? noun.replace(/ies$/, 'y').replace(/s$/, '') : noun;
-  return {label, status: 'ok', summary: `${n} ${word}`, detail: ''};
-}
 const STATE_TONE = {ok: 'ok', broken: 'error', 'not created': 'muted'};
 
 export const configSpec = {
@@ -38,5 +25,5 @@ export const configSpec = {
   },
 };
 
-/** input as documented in frame.js; rows = configStatus(...)[]. Config has no actions. */
+/** input as documented in frame.js; rows as above. Config has no actions. */
 export const renderConfig = (input, t, handlers) => renderPage(configSpec, {...input, actions: []}, t, handlers);

@@ -55,17 +55,17 @@ function codeSpan(text) {
 }
 
 /** The shell command an agent runs to read the Issue; `--` keeps a dash-leading ref an argument. */
-const agentShowCommand = ref => `kata show -- ${shellQuote(ref)}`;
+const agentShowCommand = (ref, daemon) => ['kata show', daemon ? `--daemon=${shellQuote(daemon)}` : '', `-- ${shellQuote(ref)}`].filter(Boolean).join(' ');
 
 /**
  * The agent's first message, on one line. The ref and command sit in code spans the
  * reference cannot close, and the title comes last with its backticks escaped, so Markdown
  * in a title can never open a span that swallows the command.
  */
-export function agentTask(issue) {
+export function agentTask(issue, daemon) {
   const id = issue?.qualified_id || issue?.short_id || '';
   const title = oneLine(issue?.title).replace(/[\\`]/g, '\\$&');
-  return `Work on kata issue ${codeSpan(id)}. Read it first by running ${codeSpan(agentShowCommand(id))}.` +
+  return `Work on kata issue ${codeSpan(id)}. Read it first by running ${codeSpan(agentShowCommand(id, daemon))}.` +
     (title ? ` Title: ${title}` : '');
 }
 
