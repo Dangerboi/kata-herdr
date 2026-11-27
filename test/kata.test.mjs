@@ -2,19 +2,31 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {run, parse, classify, listAll, showArgs} from '../mods/kata-herdr/lib/kata.js';
 import {visibleRows, reveal} from '../mods/kata-herdr/lib/tree.js';
-import {resolveFolder} from '../mods/kata-herdr/lib/folder.js';
+import {resolveFolder, canRecover, recoveredFolder} from '../mods/kata-herdr/lib/folder.js';
 import {age, when, dateBadge} from '../mods/kata-herdr/lib/format.js';
 
 test('runner adds JSON before separator and preserves location', async () => {
   let call; await run(async (...args) => { call = args; return {code:0, stdout:'{"kata_api_version":1}'}; }, showArgs('-ref'), {folder:'/fixture',machine:'box',kata_home:'/tmp/a b'});
   assert.deepEqual(call, ['env',['KATA_HOME=/tmp/a b','kata','show','--json','--','-ref'],{cwd:'/fixture',on:'box'}]);
 });
-test('single issue pages follow cursors and retain custom query', async () => {
+test('bulk pages follow cursors and retain custom query', async () => {
   const calls = []; const exec = async (_, args) => { calls.push(args); return {code:0,stdout:JSON.stringify({kata_api_version:1,issues:[{uid:calls.length}],complete:calls.length===2,next_cursor:'next'})}; };
   assert.equal((await listAll(exec, {}, ['list','--all'])).length, 2);
-  assert.deepEqual(calls[0], ['list','--all','--sort','created','--limit','1','--json']);
+  assert.deepEqual(calls[0], ['list','--all','--sort','created','--limit','64','--json']);
   assert.ok(calls[1].includes('next'));
   await assert.rejects(listAll(async () => ({code:0,stdout:'{"kata_api_version":1,"issues":[],"complete":false}'}), {}), {message:'Incomplete kata list: cursor pagination unavailable'});
+});
+test('only cap-sized undecodable pages retry and retain reduced size', async () => {
+  const calls = [];
+  const exec = async (_, args) => {
+    const limit = Number(args[args.indexOf('--limit') + 1]); calls.push(limit);
+    if (limit > 16) return {code:0, stdout:'é'.repeat(4194303) + '\ufffd'};
+    return {code:0,stdout:JSON.stringify({kata_api_version:1,issues:[{uid:calls.length}],complete:calls.length === 4,next_cursor:'next'})};
+  };
+  assert.equal((await listAll(exec, {}, ['list','--all'])).length, 2);
+  assert.deepEqual(calls, [64,32,16,16]);
+  await assert.rejects(listAll(async () => ({code:0,stdout:'broken'}), {}), {message:'Invalid kata JSON output'});
+  await assert.rejects(listAll(async () => ({code:0,stdout:'x'.repeat(8388608)}), {}), {message:'Kata list output exceeds the 8 MiB transport limit for a single issue'});
 });
 test('structured and launch errors preserve causes', () => {
   for (const [code,kind] of [['project_not_initialized','unbound'],['daemon_unavailable','unreachable'],['issue_not_found','other']]) assert.throws(() => parse({code:1,stderr:JSON.stringify({error:{code,message:'/not found/repo'}})}), {kind,code});
@@ -35,6 +47,12 @@ test('folder and machine are paired and explicit null stays local', () => {
   assert.deepEqual(resolveFolder({},f,panes,spaces),{folder:'/terminal',machine:'remote'});
   assert.deepEqual(resolveFolder({folder:'/override',machine:null},f,panes,spaces),{folder:'/override',machine:null});
   assert.deepEqual(resolveFolder({}, {...f,cwd:'/focused',terminal:'box/t'},panes,spaces),{folder:'/focused',machine:'box'});
+  assert.equal(canRecover({}, f, []), true);
+  assert.equal(canRecover({folder:'/explicit'}, f, []), false);
+  assert.equal(canRecover({machine:null}, f, []), false);
+  assert.equal(canRecover({}, f, panes), false);
+  assert.deepEqual(recoveredFolder({},f,panes,spaces), {folder:'/terminal',machine:'remote'});
+  assert.equal(recoveredFolder({}, {...f,tab:'unrelated'},panes,spaces), null);
 });
 test('date formatting', () => {
   const now=new Date(2026,10,27,12,30).getTime();

@@ -1,6 +1,17 @@
 const defaultQuery = ['list', '--status', 'all'];
-export const listArgs = (cursor, limit = 1, query = defaultQuery) => [...query, '--sort', 'created', '--limit', String(limit), ...(cursor ? ['--cursor', cursor] : [])];
+export const listArgs = (cursor, limit = 64, query = defaultQuery) => [...query, '--sort', 'created', '--limit', String(limit), ...(cursor ? ['--cursor', cursor] : [])];
 export const showArgs = ref => ['show', '--', ref];
+
+// QuickJS need not provide TextEncoder. Count UTF-8 bytes, including the
+// replacement used when the transport cuts a multibyte sequence short.
+function utf8Bytes(text) {
+  const encoded = encodeURIComponent(text);
+  let escapes = 0;
+  // Bound temporary arrays when most of the output is non-ASCII.
+  for (let i = 0; i < encoded.length; i += 65536) escapes += encoded.slice(i, i + 65536).split('%').length - 1;
+  return encoded.length - 2 * escapes;
+}
+const outputCap = 8 * 1024 * 1024;
 
 export async function run(exec, args, ctx) {
   let result;
@@ -25,7 +36,9 @@ export function parse(result) {
   }
   let value;
   try { value = JSON.parse(result.stdout); } catch (error) {
-    throw {kind: 'other', message: 'Invalid kata JSON output'};
+    const bytes = utf8Bytes(result.stdout || '');
+    const capped = bytes >= outputCap && bytes <= outputCap + 2;
+    throw {kind: 'other', message: 'Invalid kata JSON output', capped};
   }
   if (value.kata_api_version !== 1) throw {kind: 'other', message: `Unsupported kata JSON version: ${value.kata_api_version ?? 'missing'}`};
   return value;
@@ -38,9 +51,16 @@ export function classify(error, launch = false) {
 }
 export async function listAll(exec, ctx, query = defaultQuery) {
   const issues = [];
-  let cursor;
+  let cursor, limit = 64;
   for (;;) {
-    const page = await run(exec, listArgs(cursor, 1, query), ctx);
+    let page;
+    try { page = await run(exec, listArgs(cursor, limit, query), ctx); }
+    catch (error) {
+      if (!error?.capped) throw error;
+      if (limit === 1) throw {kind: 'other', message: 'Kata list output exceeds the 8 MiB transport limit for a single issue'};
+      limit = Math.max(1, Math.floor(limit / 2));
+      continue;
+    }
     if (!Array.isArray(page.issues)) throw {kind: 'other', message: 'Invalid kata list response'};
     if (typeof page.complete !== 'boolean') throw {kind: 'other', message: 'Cannot verify kata list completeness'};
     issues.push(...page.issues);

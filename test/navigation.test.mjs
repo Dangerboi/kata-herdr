@@ -7,7 +7,7 @@ const stub = code => `data:text/javascript,${encodeURIComponent(code)}`;
 const modules = {
   'gpui-kit': stub('export class View {}'),
   'gpui-base': stub('export const h_flex=()=>{},v_flex=()=>{},VirtualListScrollHandle={new:()=>({scroll_to_item(){}})}'),
-  'herdr': stub('export const checking=()=>true,exec=(...args)=>globalThis.__kataExec(...args),focused=()=>null,nextCommand=()=>{},panes=()=>[],props=()=>({}),readTextFile=()=>{},spaces=()=>[],theme=()=>{}'),
+  'herdr': stub('export const checking=()=>true,exec=(...args)=>globalThis.__kataExec(...args),focused=()=>globalThis.__focus || null,nextCommand=()=>{},panes=()=>globalThis.__panes || [],props=()=>({}),readTextFile=()=>{},spaces=()=>[],theme=()=>{}'),
 };
 let code = source.replace(/from '([^']+)'/g, (_, path) => `from '${modules[path] || new URL(path, root).href}'`);
 // Rendering modules import host-only packages; navigation does not invoke them.
@@ -32,4 +32,18 @@ test('late detail response cannot overwrite a newer selection', async () => {
   finish({code:0, stdout:JSON.stringify({kata_api_version:1,issue:issues[0]})});
   await task; assert.equal(pane.state.detail, null);
   delete globalThis.__kataExec;
+});
+
+test('recovery is tied to this pane and only follows an unbound space context', () => {
+  const pane = new Kata(); pane.props = {}; pane.context = {folder:'/space',machine:null};
+  pane.state = {error:{kind:'unbound'}}; pane.recoverable = true; pane.ownPane = 'mine';
+  pane.handle = {is_focused:()=>false}; let reloads = 0; pane.reloadList = () => reloads++;
+  globalThis.__focus = {pane:'other',tab:'other-tab'};
+  globalThis.__panes = [{pane:'other-terminal',tab:'other-tab',terminal:'t',cwd:'/wrong'}, {pane:'terminal',tab:'mine-tab',terminal:'t2',cwd:'/right'}];
+  pane.recoverContext(cx); assert.equal(pane.context.folder,'/space');
+  globalThis.__focus = {pane:'mine',tab:'mine-tab'};
+  pane.recoverContext(cx); assert.equal(pane.context.folder,'/right'); assert.equal(reloads,1);
+  globalThis.__focus = {pane:'other',tab:'other-tab'}; pane.recoverContext(cx, true);
+  assert.equal(pane.context.folder,'/right');
+  delete globalThis.__focus; delete globalThis.__panes;
 });

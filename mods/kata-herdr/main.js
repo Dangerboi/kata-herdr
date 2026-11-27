@@ -1,7 +1,7 @@
 import { View } from 'gpui-kit';
 import { h_flex, v_flex, VirtualListScrollHandle } from 'gpui-base';
 import { checking, exec, focused, nextCommand, panes, props as herdrProps, readTextFile, spaces, theme } from 'herdr';
-import { resolveFolder } from './lib/folder.js';
+import { resolveFolder, canRecover, recoveredFolder } from './lib/folder.js';
 import { run, listAll, showArgs } from './lib/kata.js';
 import { visibleRows, reveal } from './lib/tree.js';
 import { renderList } from './view/list.js';
@@ -13,6 +13,9 @@ export default class Kata extends View {
     const props = initial || herdrProps() || {};
     const initialFocus = focused(), initialPanes = panes();
     const location = resolveFolder(props, initialFocus, initialPanes, spaces());
+    this.props = props;
+    this.recoverable = canRecover(props, initialFocus, initialPanes);
+    this.ownPane = null;
     this.context = {...location, kata_home: props.kata_home};
     this.state = {size: {width: 0, height: 0}, wide: false, project: '', issues: [], rows: [], selected: null,
       folded: new Set(), detail: null, detailError: null, tab: 'comments', focus: 'list',
@@ -24,15 +27,27 @@ export default class Kata extends View {
       open: (issue, cx) => { this.handle.focus(); this.select(issue, cx); this.state.focus = 'detail'; cx.notify(); },
       toggle: (issue, cx) => this.toggle(issue, cx),
       follow: (ref, cx) => this.follow(ref, cx),
-      refresh: cx => this.reloadList(cx, true),
+      refresh: cx => this.refresh(cx),
       showTab: (tab, cx) => { this.state.tab = tab; cx.notify(); },
       back: cx => this.back(cx),
     };
     if (checking()) return;
     this.reloadList(cx);
     cx.timer.every(5000, cx => this.reloadList(cx));
-    cx.spawn(async cx => { for (;;) { const command = await nextCommand(); if (command === 'focus') this.handle.focus(); } });
+    cx.spawn(async cx => { for (;;) { const command = await nextCommand(); if (command === 'focus') { this.handle.focus(); this.recoverContext(cx, true); } } });
   }
+  recoverContext(cx, addressed = false) {
+    const focus = focused();
+    if (addressed && focus?.pane) this.ownPane = focus.pane;
+    if (!this.recoverable || this.state.error?.kind !== 'unbound') return;
+    if (!focus?.pane || !(addressed || this.handle.is_focused() || this.ownPane === focus.pane)) return;
+    const location = recoveredFolder(this.props, focus, panes(), spaces());
+    if (!location || location.folder === this.context.folder && location.machine === this.context.machine) return;
+    this.context = {...this.context, ...location};
+    this.recoverable = false;
+    if (this.listBusy) this.listQueued = true; else this.reloadList(cx, true);
+  }
+  refresh(cx) { this.recoverContext(cx); this.reloadList(cx, true); }
   rebuild() {
     const result = visibleRows(this.state.issues, this.state.folded, this.state.selected);
     this.state.rows = result.rows; return result.selected;
@@ -84,6 +99,7 @@ export default class Kata extends View {
         this.listBusy = false;
         if (this.state.loading) { this.state.loading = false; changed = true; }
         if (changed) cx.notify();
+        if (this.listQueued) { this.listQueued = false; this.reloadList(cx, true); }
       }
     });
   }
@@ -120,7 +136,7 @@ export default class Kata extends View {
   }
   key(event, cx) {
     const key = event.keystroke, s = this.state;
-    if (key === 'ctrl-r') { this.reloadList(cx, true); return; }
+    if (key === 'ctrl-r') { this.refresh(cx); return; }
     if (key === 'tab') { if (s.focus === 'detail') this.back(cx); else { s.focus = 'detail'; cx.notify(); } return; }
     if (s.focus === 'detail') {
       if (key === 'escape') { this.back(cx); return; }

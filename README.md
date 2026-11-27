@@ -10,9 +10,14 @@ pane is narrow, is the selected Issue: its facts, Markdown body, children, and
 Comments and Links tabs. The pane reads kata again every 5 seconds while the pane is open, so changes made anywhere show up there.
 
 The data comes from the `kata` CLI (`kata list` and `kata show` with `--json`),
-run in the pane's folder. Nothing is written to kata yet. List reads use one Issue per page to stay within
-Herdr’s 8 MiB output limit for large projects; a single Issue above that limit
-cannot be loaded.
+run in the pane's folder. Nothing is written to kata yet. List reads start at
+64 Issues per page and reduce the page size when output reaches Herdr's 8 MiB
+limit. A single Issue above that limit cannot be loaded.
+
+At startup Herdr can initially expose only the space folder, before the sibling
+terminal's folder is available. If that folder is unbound, focus the Kata pane
+or use Refresh after the terminal has loaded to retry with its folder. There is
+no reliable per-copy startup identity for automatic discovery in that state.
 
 ## Install
 
