@@ -774,3 +774,21 @@ test('Board shortcut reopens the project after menu navigation to Inbox', () => 
   pane.key({keystroke:'5',is_held:false},cx);
   assert.equal(pane.boardVisible(),false);
 });
+
+test('operator page navigation preserves pane state and daemon switches apply only after validation', async () => {
+  const pane = new Kata();
+  pane.context = {folder:'/fixture', daemon:'old'}; pane.generation = 0; pane.detailVersion = 0; pane.navigationVersion = 0;
+  pane.state = {issues:[{uid:'i'}], rows:[{issue:{uid:'i'}}], selected:'i', collection:{view:'all-open'}, filters:{status:'',owner:'',labels:[]}, text:'', projects:[], views:[]};
+  pane.handle = {focus(){}}; pane.reloadList = () => {};
+  let finish; const staged = new Promise(resolve => {finish = resolve;});
+  pane.operator = {stageSwitch: () => staged, setContext(ctx) { this.context = ctx; }, refresh(){}, leave(){}, input:()=>({rows:[],cursor:0})};
+  const tasks=[]; const cx={notify(){},spawn(fn){ tasks.push(fn(cx)); }};
+  pane.page = 'daemons'; pane.pageAction('switch', {name:'bad'}, cx);
+  finish({ok:false,error:{message:'unreachable'}}); await tasks.pop();
+  assert.equal(pane.context.daemon,'old'); assert.equal(pane.state.selected,'i');
+  pane.operator.stageSwitch = async () => ({ok:true,context:{folder:'/fixture',daemon:'new'}});
+  pane.pageAction('switch',{name:'new'},cx); await tasks.pop();
+  assert.equal(pane.context.daemon,'new'); assert.equal(pane.state.selected,null); assert.deepEqual(pane.state.issues,[]);
+  assert.notEqual(pane.viewsKey({folder:'/fixture',daemon:'old'}),pane.viewsKey());
+  pane.closePage(cx); assert.equal(pane.page,null);
+});

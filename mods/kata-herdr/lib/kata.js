@@ -26,7 +26,8 @@ export async function run(exec, args, ctx) {
   let result;
   try {
     const separator = args.indexOf('--');
-    const argv = separator < 0 ? [...args, '--json'] : [...args.slice(0, separator), '--json', ...args.slice(separator)];
+    const command = separator < 0 ? [...args, '--json'] : [...args.slice(0, separator), '--json', ...args.slice(separator)];
+    const argv = ctx.daemon ? [`--daemon=${ctx.daemon}`, ...command] : command;
     result = ctx.kata_home
       ? await exec('env', [`KATA_HOME=${ctx.kata_home}`, 'kata', ...argv], {cwd: ctx.folder, on: ctx.machine})
       : await exec('kata', argv, {cwd: ctx.folder, on: ctx.machine});

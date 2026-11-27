@@ -22,6 +22,12 @@ import { conflictNotice, duplicateNotice, remedyLabel } from './cards/copy.js';
 
 const uncertain = error => error.code === 'daemon_unavailable' || error.exitCode == null && error.kind !== 'missing';
 const compatibleFilters = (filters, key) => statusValues(key).includes(filters.status) ? filters : {...filters, status: ''};
+import { createOperatorSession } from './lib/operator-session.js';
+import { pageKey } from './pages/frame.js';
+import { renderCredentials, credentialsSpec } from './pages/credentials.js';
+import { renderDaemons, daemonsSpec } from './pages/daemons.js';
+import { renderFederation, federationSpec } from './pages/federation.js';
+import { renderConfig, configSpec } from './pages/config.js';
 
 export default class Kata extends View {
   init(initial, cx) {
@@ -62,6 +68,7 @@ export default class Kata extends View {
       act: (action, cx, reply) => this.act(action, cx, reply, true),
       back: cx => this.back(cx),
       openMenu: cx => openMenu(this.state, cx),
+      openPage: (name, cx) => this.openPage(name, cx),
       openCollection: (key, cx) => this.openCollection(key, cx),
       openView: (view, cx) => { this.state.filters = view.filters; this.state.text = view.text; this.openCollection(view.base, cx, view.name); },
       closeMenu: cx => { this.state.menu.open = false; this.handle.focus(); cx.notify(); },
@@ -70,6 +77,8 @@ export default class Kata extends View {
       clearFilters: cx => { this.state.filters = {status: '', owner: '', labels: []}; this.state.text = ''; this.invalidate(cx); },
       removeFilter: (item, cx) => { if (item.kind === 'text') this.state.text = ''; else if (item.kind === 'label') this.state.filters = {...this.state.filters, labels: this.state.filters.labels.filter(x => x !== item.value)}; else this.state.filters = {...this.state.filters, [item.kind]: ''}; this.invalidate(cx); },
     };
+    this.operator = this.makeOperator(cx);
+    this.operatorPage = null; this.pageConfirm = null;
     if (checking()) return;
     this.changed = shared('kata-herdr.changed');
     if (!this.layoutBoard || this.context.folder) this.reloadList(cx);
@@ -132,6 +141,52 @@ export default class Kata extends View {
     const state = {worker, runs:this.workerRuns, machine:this.workerContext.machine};
     if (this.workerProps.detail) return renderWorkerDetail(state, theme(), {close:() => closeOverlay(this.workerProps.overlay)});
     return renderWorkerRow(state, theme(), {open:() => openOverlay({mod:'kata-herdr', kind:'popup', ...WORKER_POPUP, props:{view:'worker', detail:true, ...this.workerContext}})});
+  }
+  viewsKey(context = this.context) {
+    if (!context) return VIEWS_KEY;
+    return `${VIEWS_KEY}.${encodeURIComponent(JSON.stringify([context.machine || '', context.folder || '', context.kata_home || '', context.daemon || '']))}`;
+  }
+  makeOperator(cx) {
+    return createOperatorSession({exec, run, readTextFile,
+      readViews: async context => { const value = shared(this.viewsKey(context)); return value == null ? null : readViews(value).views; },
+      fileExists: async (path, context) => {
+        for (const flag of ['-e', '-L']) {
+          const result = await exec('test', [flag, path], {cwd: context.folder, on: context.machine});
+          if (result.code === 0) return true;
+          if (result.code !== 1) throw new Error('Cannot check token path');
+        }
+        return false;
+      }, onChange: () => cx.notify()}, this.context);
+  }
+  openPage(name, cx) {
+    this.operatorPage = name; this.pageConfirm = null; this.pageNotice = null;
+    const pending = this.operator.open(name); cx.spawn(async () => pending); cx.notify();
+  }
+  closePage(cx) { this.operator.leave(); this.operatorPage = null; this.pageConfirm = null; this.pageNotice = null; this.handle.focus(); cx.notify(); }
+  pageIntent(intent, cx) {
+    const input = this.operator.input();
+    if (intent.type === 'back') this.closePage(cx);
+    else if (intent.type === 'refresh') cx.spawn(async () => this.operator.refresh());
+    else if (intent.type === 'move') { this.operator.select(input.cursor + intent.delta); cx.notify(); }
+    else if (intent.type === 'action') this.pageAction(intent.name, input.rows[input.cursor], cx);
+    else if (intent.type === 'cancel') { this.pageConfirm = null; cx.notify(); }
+    else if (intent.type === 'confirm' && this.pageConfirm) {
+      const id = this.pageConfirm.id; this.pageConfirm = null; cx.notify();
+      cx.spawn(async cx => { const result = await this.operator.revoke(id); if (!result.ok && !result.stale) { this.pageNotice = {tone:'error', text:result.error.message}; cx.notify(); } });
+    }
+  }
+  pageAction(name, row, cx) {
+    this.pageNotice = null;
+    if (name === 'create') { const issue = this.state.foreign || this.state.issues.find(i => i.uid === this.state.selected); this.openCard('token', {issue}); }
+    else if (name === 'revoke' && row && !row.revoked_at) { this.pageConfirm = {id:row.id, text:`Revoke token ${row.name || row.id}?`}; cx.notify(); }
+    else if (name === 'switch' && row) cx.spawn(async cx => {
+      const result = await this.operator.stageSwitch(row.name);
+      if (result.stale) return;
+      if (!result.ok) { this.pageNotice = {tone:'error', text:result.error.message}; cx.notify(); return; }
+      this.context = result.context; this.generation++; this.detailVersion++; this.navigationVersion++;
+      Object.assign(this.state, {collection:null, activeView:null, filters:{status:'',owner:'',labels:[]}, text:'', projects:[], boundProject:null, views:[], issues:[], groups:[], rows:[], selected:null, detail:null, foreign:null, lastOk:null, error:null, project:''});
+      this.returnState = null; this.operator.setContext(this.context); this.operator.refresh(); this.reloadList(cx); cx.notify();
+    });
   }
   initAgentPicker(props, cx) {
     this.pickerProps = props;
@@ -206,10 +261,10 @@ export default class Kata extends View {
   initCard(props, cx) {
     this.card = props.card === 'open-issue' ? new OpenIssueCard(props, cx) : props.card === 'filter' ? new FilterCard(props, cx) : props.card === 'view' ? new ViewCard(props, cx) : openCard(props, cx);
     this.cardProps = props;
-    this.context = {folder: props.folder, machine: props.machine, kata_home: props.kata_home};
+    this.context = {folder: props.folder, machine: props.machine, kata_home: props.kata_home, daemon: props.daemon};
     this.cardStatus = {busy: false, error: null, notice: null, remedy: null};
   }
-  async close() { this.card?.release(); releaseMenu(this.state?.menu); this.search?.release(); }
+  async close() { this.operator?.leave(); this.card?.release(); releaseMenu(this.state?.menu); this.search?.release(); }
   async commit(action, args, context, issue, reply) {
     let result;
     try { result = await run(exec, args, context); }
@@ -230,7 +285,7 @@ export default class Kata extends View {
     const data = card.values();
     if (card.kind === 'filter' || card.kind === 'view') {
       try {
-        if (card.kind === 'view') setShared(VIEWS_KEY, saveView(shared(VIEWS_KEY), data.view, data.previousName));
+        if (card.kind === 'view') setShared(this.viewsKey(), saveView(shared(this.viewsKey()), data.view, data.previousName));
         setShared('kata-herdr.collection-result', {target: this.cardProps.target, nonce: Math.random(), kind: card.kind, data});
         closeOverlay(this.cardProps.overlay);
       } catch (error) { status.error = error.message || String(error); cx.notify(); }
@@ -253,6 +308,15 @@ export default class Kata extends View {
         finally { status.busy = false; cx.notify(); }
       });
       return;
+    }
+    if (card.kind === 'token') {
+      status.busy = true; status.error = null; cx.notify();
+      cx.spawn(async cx => {
+        const session = this.makeOperator(cx); await session.open('credentials');
+        const result = await session.create(data); session.leave();
+        if (result.ok) { setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`); closeOverlay(this.cardProps.overlay); }
+        else { status.error = result.error?.message || 'The operation could not be completed.'; status.busy = false; cx.notify(); }
+      }); return;
     }
     const signature = JSON.stringify(data);
     if (this.createdIssue && this.createdIssue !== signature) {
@@ -461,8 +525,9 @@ export default class Kata extends View {
   syncBoardContext(cx) {
     if (this.explicitLocation) return false;
     const next = {...resolveFolder({}, focused(), panes(), spaces()), kata_home:this.context.kata_home};
+    if (next.folder === this.context.folder && next.machine === this.context.machine) next.daemon = this.context.daemon;
     if (JSON.stringify(next) === JSON.stringify(this.context)) return false;
-    this.context = next; this.generation++; this.detailVersion++;
+    this.context = next; this.operator?.setContext(next); if (this.operatorPage) this.operator?.refresh(); this.generation++; this.detailVersion++;
     this.pages = {};
     Object.assign(this.state, {collection: null, folderProject: null, projectRow: null, issues: [], rows: [], groups: [], selected: null, detail: null, foreign: null, lastOk: null, error: null, project: ''});
     Object.assign(this.board, {empty: null, drag: null, notice: null});
@@ -654,14 +719,23 @@ export default class Kata extends View {
       else if (key === 'escape') { this.searching = false; this.handle.focus(); cx.notify(); cx.stop_propagation(); }
       return;
     }
+    if (this.operatorPage) {
+      const input = {...this.operator.input(), confirm: this.pageConfirm};
+      const spec = {credentials: credentialsSpec, daemons: daemonsSpec(input.status_display), federation: federationSpec, config: configSpec}[this.operatorPage];
+      const intent = pageKey(key, input, spec);
+      if (intent) { this.pageIntent(intent, cx); cx.stop_propagation?.(); }
+      return;
+    }
+    const page = {'shift-c':'credentials', 'shift-d':'daemons', 'shift-f':'federation', 'shift-k':'config'}[key];
+    if (page && !event.is_held) { this.openPage(page, cx); return; }
     if (s.menu?.open) { menuKey(event, s, this.handlers, cx); return; }
     if ((key === 'b' || key === '5') && !event.is_held) { this.board.enabled = !this.boardVisible(); if (this.board.enabled && s.collection?.view !== 'project' && s.folderProject) this.openCollection({view:'project', projectUid:s.folderProject.uid}, cx); else this.reloadList(cx, true); s.focus = 'list'; cx.notify(); return; }
     if (this.boardVisible() && s.focus === 'list' && this.boardKey(key, event, cx)) return;
     if ((key === 'w' || key === 'shift-w') && !event.is_held) { this.openAgentPicker(cx); return; }
     if (key === '/' ) { this.searching = true; this.search.set_value(s.text); this.search.focus(); cx.notify(); return; }
     if (key === 'shift-s') { const values = statusValues(s.collection); s.filters = {...s.filters, status: values[(values.indexOf(s.filters.status) + 1) % values.length]}; this.invalidate(cx); return; }
-    if (key === 'shift-f') { this.openCollectionCard('filter', cx); return; }
-    if (key === 'shift-c') { this.handlers.clearFilters(cx); return; }
+    if (key === 'shift-g') { this.openCollectionCard('filter', cx); return; }
+    if (key === 'shift-x') { this.handlers.clearFilters(cx); return; }
     if (key === 'shift-p') { openMenu(s, cx, 'projects'); return; }
     if (key === 'shift-i') { this.openCollection({view: 'inbox'}, cx); return; }
     if (key === 'escape' && s.focus === 'list') { openMenu(s, cx); return; }
@@ -707,7 +781,7 @@ export default class Kata extends View {
       const next = {...resolveFolder({}, focused(), panes(), spaces()), kata_home:this.context.kata_home};
       if (JSON.stringify(next) !== JSON.stringify(this.context) && !this.boardContextPending) {
         this.boardContextPending = true;
-        cx.timer.after(0, cx => { this.boardContextPending = false; if (this.syncBoardContext(cx)) this.reloadList(cx, true); });
+        cx.timer.after(0, cx => { this.boardContextPending = false; if (this.syncBoardContext(cx)) this.reloadList(cx, true); if (this.operatorPage === 'credentials') cx.spawn(async () => this.operator.refresh()); });
       }
     }
     const changed = shared('kata-herdr.changed');
@@ -715,7 +789,7 @@ export default class Kata extends View {
       this.changed = changed;
       if (!this.sharedRefreshPending) {
         this.sharedRefreshPending = true;
-        cx.timer.after(0, cx => { this.sharedRefreshPending = false; this.reloadList(cx, true); });
+        cx.timer.after(0, cx => { this.sharedRefreshPending = false; this.reloadList(cx, true); if (this.operatorPage === 'credentials') cx.spawn(async () => this.operator.refresh()); });
       }
     }
     this.readSharedViews();
@@ -727,6 +801,12 @@ export default class Kata extends View {
     }
     const s = this.state, t = theme(), h = this.handlers;
     if (s.activeView && !s.views.some(view => view.name === s.activeView)) s.activeView = null;
+    if (this.operatorPage) {
+      const input = {...this.operator.input(), wide: s.wide, confirm: this.pageConfirm, notice: this.pageNotice || this.operator.input()?.notice};
+      const handlers = {back: cx => this.closePage(cx), refresh: cx => cx.spawn(async () => this.operator.refresh()), select: (i, cx) => { this.operator.select(i); cx.notify(); }, action: (name, row, cx) => this.pageAction(name, row, cx), confirm: cx => this.pageIntent({type:'confirm'}, cx), cancel: cx => this.pageIntent({type:'cancel'}, cx)};
+      const render = {credentials: renderCredentials, daemons: renderDaemons, federation: renderFederation, config: renderConfig}[this.operatorPage];
+      return div().id('kata').size_full().track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx)).on_size_change((size, cx) => { s.size = size; s.wide = size.width >= 900; cx.notify(); }).child(render(input, t, handlers));
+    }
     let body = h_flex().h_full().flex_1().min_h(0).min_w(0);
     if (this.boardVisible() && (s.focus === 'list' || s.wide)) {
       const columns = this.boardColumns();

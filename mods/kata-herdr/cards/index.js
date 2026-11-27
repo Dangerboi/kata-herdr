@@ -21,13 +21,14 @@
 //   close:   this.card.release()
 // The draft survives every refusal.
 import { CARD_WIDTH } from './form.js';
+import { TokenCard } from './token.js';
 import { CreateCard } from './create.js';
 import { EditCard } from './edit.js';
 import { CloseCard } from './close.js';
 import { CommentCard } from './comment.js';
 
 export { CARD_WIDTH };
-export const CARDS = {create: CreateCard, edit: EditCard, close: CloseCard, comment: CommentCard};
+export const CARDS = {create: CreateCard, edit: EditCard, close: CloseCard, comment: CommentCard, token: TokenCard};
 
 const peer = issue => issue && {qualified_id: issue.qualified_id, short_id: issue.short_id, title: issue.title || '',
   body: issue.body ?? '', owner: issue.owner ?? null, priority: issue.priority ?? null,

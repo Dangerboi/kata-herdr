@@ -97,3 +97,11 @@ test('date formatting', () => {
   assert.equal(age(new Date(now-240000).toISOString(),now),'4m ago'); assert.equal(when(new Date(now).toISOString(),now),'12:30');
   assert.deepEqual(dateBadge(new Date(2026,10,25).toISOString(),null,now),{kind:'overdue',days:2});
 });
+
+test('named daemon is passed only on the selected invocation', async () => {
+  const calls=[]; const exec=async (cmd,args) => {calls.push({cmd,args}); return {code:0,stdout:JSON.stringify({kata_api_version:1})};};
+  await run(exec,['tokens','list'],{folder:'/fixture',daemon:'beta'});
+  await run(exec,['tokens','list'],{folder:'/fixture'});
+  assert.deepEqual(calls[0].args,['--daemon=beta','tokens','list','--json']);
+  assert.deepEqual(calls[1].args,['tokens','list','--json']);
+});

@@ -74,7 +74,9 @@ export function createOperatorSession(deps, initialContext = {}) {
       else if (selected === 'federation') rows = await readFederation(runner, ctx);
       else if (selected === 'daemons') {
         const [catalog, status] = await Promise.all([readCatalog(ctx), readDaemonStatus(runner, ctx)]);
-        rows = catalog.rows; extra.status_display = status;
+        rows = catalog.rows;
+        if (ctx.daemon && status.selected?.source === 'daemon_flag' && !status.selected.profile && rows.some(row => row.name === ctx.daemon)) status.selected.profile = ctx.daemon;
+        extra.status_display = status;
       } else {
         const results = await Promise.allSettled([readCatalog(ctx), readViews(ctx)]);
         const [catalog, views] = results;
@@ -112,8 +114,10 @@ export function createOperatorSession(deps, initialContext = {}) {
     select(index) { if (state) { state = {...state, cursor: Math.max(0, Math.min(Number(index) || 0, state.rows.length - 1))}; emit(); } },
     refresh,
     create(input) { return mutate(async ctx => {
-      if (!input?.tokenFile?.trim()) throw new Error('Missing token path');
+      if (!input?.tokenFile?.startsWith('/') || input.tokenFile.endsWith('/')) throw new Error('An absolute token file path is required');
+      const start = epoch;
       if (await fileExists(input.tokenFile, ctx)) { const error = new Error('Token file already exists'); error.exists = true; throw error; }
+      if (start !== epoch) throw new Error('Page changed');
       await createToken(runner, ctx, input);
     }, 'Token created.'); },
     revoke(id) { return mutate(ctx => revokeToken(runner, ctx, id), 'Token revoked.'); },
@@ -124,7 +128,9 @@ export function createOperatorSession(deps, initialContext = {}) {
       try {
         const status = await readDaemonStatus(runner, next);
         if (!current()) return {ok: false, stale: true};
-        if (status.selected?.state !== 'ready' || status.selected?.profile !== name) return {ok: false, error: {kind: 'unreachable', message: 'The selected daemon is not ready.'}};
+        const selected = status.selected;
+        const matches = selected?.profile ? selected.profile === name : selected?.source === 'daemon_flag';
+        if (selected?.state !== 'ready' || !matches) return {ok: false, error: {kind: 'unreachable', message: 'The selected daemon is not ready.'}};
         return {ok: true, context: next, status_display: status};
       } catch (error) { return current() ? {ok: false, error: safeError(error)} : {ok: false, stale: true}; }
     },

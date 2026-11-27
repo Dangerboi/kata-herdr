@@ -16,7 +16,7 @@ import { FIXED, cmp } from '../lib/collections.js';
 
 export const MENU_DOCK_MIN = 1100, SIDEBAR_W = 220, CONTEXT_H = 26, GROUP_H = 24, GROUP_SLOT = 28, ITEM_H = 26;
 const OVERLAY_W = 280;
-const LEVEL_TITLE = {views: 'Views', projects: 'Projects'};
+const LEVEL_TITLE = {views: 'Views', projects: 'Projects', pages: 'Pages'};
 
 const byName = (a, b) => cmp(a.name, b.name) || cmp(a.uid ?? '', b.uid ?? '');
 const sameKey = (a, b) => Boolean(a && b) && a.view === b.view && (a.view !== 'project' || a.projectUid === b.projectUid);
@@ -65,12 +65,14 @@ export function levelItems(s, level) {
       {id: 'new-view', kind: 'new', label: 'Save current as view…'},
     ];
   }
+  if (level === 'pages') return ['credentials', 'daemons', 'federation', 'config'].map(name => ({id: `page:${name}`, kind: 'page', name, label: name[0].toUpperCase() + name.slice(1)}));
   if (level === 'projects') return projects.map(p => ({id: `project:${p.uid}`, kind: 'collection', label: p.name, key: {view: 'project', projectUid: p.uid}}));
   // {view: 'folder'} asks Kata for the folder's binding, so a bound Project with no Issues still opens as this folder.
   const folder = s.folderProject;
   return [
     {id: 'folder', kind: 'collection', label: folder?.name || 'This folder', detail: folder ? 'This folder' : '', key: {view: 'folder'}},
     ...FIXED.map(f => ({id: f.view, kind: 'collection', label: f.title, key: {view: f.view}})),
+    {id: 'level:pages', kind: 'level', level: 'pages', label: 'Pages'},
     {id: 'level:views', kind: 'level', level: 'views', label: 'Views', detail: String(s.views?.length ?? 0)},
     {id: 'level:projects', kind: 'level', level: 'projects', label: 'Projects', detail: String(s.projects?.length ?? 0)},
   ];
@@ -87,7 +89,8 @@ export function choose(item, s, h, cx) {
   if (!item || item.unavailable) return;
   const m = s.menu;
   if (item.kind === 'level') { m.level = item.level; m.highlight = 0; m.query.set_value(''); m.query.focus(); cx.notify(); return; }
-  if (item.kind === 'collection') h.openCollection(item.key, cx);
+  if (item.kind === 'page') h.openPage(item.name, cx);
+  else if (item.kind === 'collection') h.openCollection(item.key, cx);
   else if (item.kind === 'view') h.openView(item.view, cx);
   else if (item.kind === 'new') h.newView(cx);
   m.level = 'top'; m.highlight = 0; m.query.set_value('');

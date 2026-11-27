@@ -48,3 +48,10 @@ test('existing token file refused before running create; successful result never
   assert.equal((await session.create(input)).ok,false); assert.equal(count,1);
   exists=false; assert.equal((await session.create(input)).ok,true); assert(!JSON.stringify(session.input()).includes('secret'));
 });
+test('Kata local profile diagnosis can omit profile but must identify daemon flag', async () => {
+  const {session}=setup({run:async (_e,args,ctx) => ({selected:ctx.daemon === 'beta' ? {state:'ready',source:'daemon_flag',kind:'local'} : {state:'ready',profile:'alpha'}})});
+  await session.open('daemons');
+  const result=await session.stageSwitch('beta'); assert.equal(result.ok,true);
+  session.setContext(result.context); await session.refresh();
+  assert.equal(session.input().status_display.selected.profile,'beta');
+});
