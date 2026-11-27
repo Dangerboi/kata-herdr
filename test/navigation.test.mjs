@@ -186,7 +186,7 @@ test('manual refresh queues a read and discards the old folder response', async 
   const pane = new Kata(), pending = [], tasks = [];
   pane.context = {folder:'/old'}; pane.generation = 0; pane.detailVersion = 0; pane.recoverable = false;
   pane.state = {collection:{view:'folder'}, filters:{status:'',owner:'',labels:[]}, text:'', issues:[], rows:[], groups:[], selected:null, folded:new Set(), detail:null, listScroll:{scroll_to_item(){}}};
-  globalThis.__kataExec = (_cmd,args,opts) => args[0] === 'projects' ? Promise.resolve({code:0,stdout:'{"kata_api_version":1,"projects":[]}'}) : args[0] === 'list' ? new Promise(resolve => pending.push({resolve,opts})) : Promise.resolve({code:0,stdout:'{"kata_api_version":1}'});
+  globalThis.__kataExec = (_cmd,args,opts) => args[0] === 'projects' ? Promise.resolve({code:0,stdout:'{"kata_api_version":1,"projects":[{"uid":"p","name":"p"}]}'}) : args[0] === 'list' ? new Promise(resolve => pending.push({resolve,opts})) : Promise.resolve({code:0,stdout:'{"kata_api_version":1,"project_uid":"p"}'});
   const cx = {notify(){},spawn(fn){tasks.push(fn(this));}};
   pane.reloadList(cx); await Promise.resolve(); await Promise.resolve();
   pane.context = {folder:'/new'}; pane.reloadList(cx,true);

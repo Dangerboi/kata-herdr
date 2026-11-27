@@ -305,15 +305,23 @@ test('tweaking a saved view clears its active name', () => {
   pane.invalidate({}); assert.equal(pane.state.activeView, null);
 });
 
-test('folder create follows the workspace binding even with a foreign parent', async () => {
+test('child creation resolves the actual parent project before writing', async () => {
   const calls = [];
-  globalThis.herdrFixture = {exec: async (_cmd, args) => { calls.push(args); return ok({}); }, setShared(){}, notify(){}, closeOverlay(){}};
+  globalThis.herdrFixture = {exec: async (_cmd, args) => { calls.push(args); return args[0] === 'show' ? ok({project_uid:'foreign'}) : args[0] === 'projects' ? {code:0,stdout:JSON.stringify({kata_api_version:1,projects:[{uid:'foreign',name:'other'}]})} : ok({}); }, setShared(){}, notify(){}, closeOverlay(){}};
   const pane = new Kata(); pane.context = {folder:'/empty'};
   pane.card = {kind:'create', invalid:()=>null, values:()=>({title:'Child',parent:'other#parent'})};
   pane.cardProps = {overlay:'card'}; pane.cardStatus = {};
   let task; const cx = {notify(){},spawn(fn){task=fn(cx);}};
   pane.saveCard(cx); await task;
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0][0], 'create');
-  assert.ok(!calls[0].some(arg => arg.startsWith('--project')));
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2][0], 'create');
+  assert.ok(calls[2].includes('--project=other'));
+});
+
+test('foreign detail navigation retains the qualified parent reference', () => {
+  const pane = new Kata(), opened = [];
+  pane.state = {foreign:{qualified_id:'other#1234'}, detail:{issue:{uid:'parent', short_id:'1234',project_uid:'foreign'}}, issues:[]};
+  pane.openCard = (...args) => opened.push(args);
+  pane.act('child', {});
+  assert.equal(opened[0][1].parent.qualified_id, 'other#1234');
 });

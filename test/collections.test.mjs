@@ -102,5 +102,4 @@ test('empty bound folder stays empty when other projects contain issues', async 
   const result = await readCollection({readAll: async query => { calls.push(query); return []; }, projects:[{uid:'other',name:'other'}], collection:{view:'folder'}, filters:{status:'',owner:'',labels:[]}, today:'2026-11-27'});
   assert.deepEqual(calls, [['list','--status','all']]);
   assert.deepEqual(result.issues, []);
-  assert.equal(result.folderProject, null);
 });

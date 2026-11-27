@@ -96,5 +96,5 @@ export async function readCollection({readAll, projects, collection, filters, te
   const inbox = inboxProjectIds(projects);
   const memberRows = rows.map(row => project ? {...row, project_name: project.name} : row).filter(row => members(collection, row, inbox, today));
   const issues = apply(memberRows, filters, text, actor);
-  return {project, issues, groups: groupIssues(collection, issues, today), total: memberRows.length, folderProject: view === 'folder' ? activeProject(projects, rows[0]?.project_uid) : null};
+  return {project, issues, groups: groupIssues(collection, issues, today), total: memberRows.length};
 }

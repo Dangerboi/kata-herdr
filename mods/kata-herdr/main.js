@@ -3,7 +3,7 @@ import { h_flex, v_flex, VirtualListScrollHandle, Input, InputState } from 'gpui
 import { checking, closeOverlay, exec, focused, nextCommand, notify, openOverlay, panes, props as herdrProps, setShared, shared, spaces, theme, window } from 'herdr';
 import { resolveFolder, canRecover, recoveredFolder } from './lib/folder.js';
 import { run, listAll, showArgs } from './lib/kata.js';
-import { visibleRows, nest, flatten } from './lib/tree.js';
+import { visibleRows, nest, flatten, reveal } from './lib/tree.js';
 import { renderList } from './view/list.js';
 import { renderDetail } from './view/detail.js';
 import { renderHeader, renderFooter, renderEmpty, renderConnectionWarning } from './view/chrome.js';
@@ -74,7 +74,7 @@ export default class Kata extends View {
     this.context = {...this.context, ...location};
     if (this.unboundContext) { this.state.collection = {view: 'folder'}; this.unboundContext = false; }
     this.recoverable = false;
-    Object.assign(this.state, {project: '', issues: [], rows: [], selected: null, folded: new Set(), detail: null, detailError: null, error: null, lastOk: null});
+    Object.assign(this.state, {project: '', folderProject: null, issues: [], rows: [], selected: null, folded: new Set(), detail: null, detailError: null, error: null, lastOk: null});
     cx.notify();
     this.reloadList(cx, true);
     return true;
@@ -165,9 +165,11 @@ export default class Kata extends View {
           if (card.kind === 'close') data.revision = latest.revision;
         }
         if (!request) {
-          if (card.kind === 'create' && this.cardProps.projectUid) {
+          if (card.kind === 'create' && (data.parent || this.cardProps.projectUid)) {
+            const parent = data.parent ? (await run(exec, showArgs(data.parent), this.context)).issue : null;
+            if (data.parent && !parent?.project_uid) throw new Error('Cannot resolve parent project');
             const catalog = await run(exec, ['projects', 'list'], this.context);
-            const project = activeProject(catalog.projects || [], this.cardProps.projectUid);
+            const project = activeProject(catalog.projects || [], parent?.project_uid || this.cardProps.projectUid);
             if (!project) throw new Error('Project is no longer active');
             data.project = project.name;
           }
@@ -223,7 +225,7 @@ export default class Kata extends View {
     });
   }
   act(action, cx, reply, fromDetail = false) {
-    const s = this.state, selected = s.foreign ? s.detail?.issue : s.issues.find(i => i.uid === s.selected), detail = s.detail?.issue;
+    const s = this.state, selected = s.foreign ? (s.detail?.issue ? {...s.detail.issue, qualified_id: s.foreign.qualified_id} : null) : s.issues.find(i => i.uid === s.selected), detail = s.detail?.issue;
     const issue = selected && (s.foreign || fromDetail) && detail?.uid === selected.uid ? {...selected, ...detail, qualified_id: selected.qualified_id || detail.qualified_id} : selected;
     if (action === 'create') { this.openCard('create'); return; }
     if (!issue) return;
@@ -261,8 +263,11 @@ export default class Kata extends View {
   }
   openCollectionCard(kind, cx, previous = null) {
     this.readSharedViews();
+    if (kind === 'view' && !previous && this.state.collection?.view === 'folder' && (!this.state.folderProject || this.state.error || this.state.loading)) {
+      notify({title: 'Cannot save view', body: 'The folder project could not be resolved. Refresh and try again.', level: 'error'}); return;
+    }
     openOverlay({mod: 'kata-herdr', kind: 'dialog', modal: true, width: CARD_WIDTH, height: 0.8,
-      props: {card: kind, target: this.instance, base: this.state.collection?.view === 'folder' && this.state.folderProject ? {view: 'project', projectUid: this.state.folderProject.uid} : this.state.collection?.view === 'folder' ? {view: 'all-open'} : this.state.collection, folderProject: this.state.folderProject, filters: this.state.filters, text: this.state.text, previous, names: this.state.views.map(v => v.name), projects: this.state.projects, ...this.context}});
+      props: {card: kind, target: this.instance, base: this.state.collection?.view === 'folder' && this.state.folderProject ? {view: 'project', projectUid: this.state.folderProject.uid} : this.state.collection, folderProject: this.state.folderProject, filters: this.state.filters, text: this.state.text, previous, names: this.state.views.map(v => v.name), projects: this.state.projects, ...this.context}});
   }
   select(issue, cx) {
     if (!issue || (this.state.selected === issue.uid && !this.state.foreign)) return;
@@ -283,16 +288,7 @@ export default class Kata extends View {
     cx.notify();
   }
   reveal(issue) {
-    const byRef = new Map(this.state.issues.map(i => [i.qualified_id, i]));
-    const visited = new Set();
-    let parent = issue?.parent?.qualified_id;
-    while (parent && !visited.has(parent)) {
-      visited.add(parent);
-      const ancestor = byRef.get(parent);
-      if (!ancestor) break;
-      this.state.folded.delete(ancestor.uid);
-      parent = ancestor.parent?.qualified_id;
-    }
+    reveal(this.state.issues, issue, this.state.folded);
     this.rebuild();
   }
   back(cx) {
@@ -331,14 +327,23 @@ export default class Kata extends View {
         this.pages ||= {};
         const read = key => readCollection({readAll: query => listAll(exec, context, query, this.pages[JSON.stringify(query)] ||= {limit: 0}), projects, collection: key, filters, text, actor, today: localDay(new Date())});
         let result;
-        try { result = await read(collection); }
+        let folderProject = null;
+        try {
+          result = await read(collection);
+          if (!current()) return;
+          if (collection.view === 'folder') {
+            const diagnosis = await run(exec, ['daemon', 'diagnose'], context);
+            folderProject = activeProject(projects, diagnosis.project_uid);
+            if (!folderProject) throw new Error('Cannot resolve folder project');
+          }
+        }
         catch (error) {
           if (collection.view !== 'folder' || error.kind !== 'unbound') throw error;
           this.unboundContext = true; collection = {view: 'all-open'}; result = await read(collection);
         }
         if (!current()) return;
         const s = this.state; s.projects = projects; s.collection = collection;
-        if (collection.view === 'folder') { s.folderProject = result.folderProject; this.unboundContext = false; }
+        if (collection.view === 'folder') { s.folderProject = folderProject; this.unboundContext = false; }
         if (!['folder', 'project'].includes(collection.view)) this.lastAggregateRead = Date.now();
         s.issues = result.issues; s.groups = result.groups; s.counts = {shown: result.issues.length, total: result.total}; this.rebuild();
         if (!s.issues.some(i => i.uid === s.selected)) {
