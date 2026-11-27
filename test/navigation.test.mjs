@@ -32,12 +32,18 @@ test('folding over selection and explicit navigation preserve visible selection'
   pane.follow({qualified_id:'other#id'},cx); assert.equal(pane.state.selected,'c');
 });
 
-test('late detail response cannot overwrite a newer selection', async () => {
+test('late detail responses cannot overwrite a newer selection or a later return', async () => {
   const pane = new Kata(); pane.context = {}; pane.state = {issues, selected:'p', detail:null, detailError:null};
   let finish; globalThis.herdrFixture = {exec: () => new Promise(resolve => { finish = resolve; })};
   let task; const cx = {notify(){}, spawn(fn){ task = fn(this); }};
   pane.reloadDetail(cx); pane.state.selected = 'c';
   finish({code:0, stdout:JSON.stringify({kata_api_version:1,issue:issues[0]})});
+  await task; assert.equal(pane.state.detail, null);
+  pane.context = {folder:'/fixture'}; pane.generation = 1; pane.detailVersion = 1;
+  pane.state = {issues:[{uid:'a', qualified_id:'p#a'}], selected:'a', foreign:null, detail:null, commentIndex:0};
+  pane.reloadDetail(cx);
+  pane.detailVersion += 2; // Select another issue, then return to this one.
+  finish({code:0,stdout:JSON.stringify({kata_api_version:1,issue:{uid:'a',title:'stale'}})});
   await task; assert.equal(pane.state.detail, null);
   delete globalThis.herdrFixture;
 });
@@ -59,15 +65,73 @@ test('recovery is tied to this pane even when the space was initialized', () => 
   delete globalThis.herdrFixture;
 });
 
-test('recovery resets only the automatically chosen collection', () => {
+test('recovery resets the collection when the context was unbound', () => {
   const pane = new Kata(); pane.props = {}; pane.context = {folder:'/space',machine:null};
   pane.state = {error:null, collection:{view:'all-open'}}; pane.unboundContext = true;
-  pane.autoCollection = true; pane.recoverable = true; pane.ownPane = 'mine';
+  pane.recoverable = true; pane.ownPane = 'mine';
   pane.handle = {is_focused:()=>false}; pane.reloadList = () => {};
   globalThis.herdrFixture = {focused:()=>({pane:'mine',tab:'tab'}), panes:()=>[{pane:'terminal',tab:'tab',terminal:'t',cwd:'/repo'}]};
   pane.recoverContext(cx);
   assert.equal(pane.context.folder, '/repo'); assert.deepEqual(pane.state.collection, {view:'folder'});
   delete globalThis.herdrFixture;
+});
+
+test('implicit All Open retries binding until init, but an explicit choice stops retries', async () => {
+  const pane = new Kata(); pane.context = {folder:'/fixture'}; pane.generation = 0; pane.detailVersion = 0;
+  pane.state = {collection:{view:'folder'},filters:{status:'',owner:'',labels:[]},text:'',issues:[],groups:[],rows:[],selected:null,folded:new Set(),detail:null,listScroll:{scroll_to_item(){}}};
+  let bound = false, folderReads = 0, task;
+  globalThis.__kataExec = async (_cmd,args) => {
+    if (args[0] === 'projects') return {code:0,stdout:JSON.stringify({kata_api_version:1,projects:[{uid:'p',name:'p'}]})};
+    if (args[0] === 'daemon') return {code:0,stdout:JSON.stringify({kata_api_version:1,project_uid:'p'})};
+    if (args[0] === 'list' && !args.includes('--all')) { folderReads++; if (!bound) return {code:1,stderr:JSON.stringify({error:{code:'project_not_initialized',message:'unbound'}})}; }
+    return {code:0,stdout:JSON.stringify({kata_api_version:1,issues:[],complete:true})};
+  };
+  const context = {notify(){},spawn(fn){task=fn(this);}};
+  pane.reloadList(context); await task; assert.equal(pane.state.collection.view,'all-open');
+  bound = true; pane.tick(context); await task;
+  assert.equal(pane.state.collection.view,'folder'); assert.equal(pane.state.folderProject.uid,'p');
+  bound = false; pane.reloadList(context); await task; assert.equal(pane.state.collection.view,'all-open');
+  pane.openCollection({view:'all-open'},context); await task;
+  const reads = folderReads; bound = true; pane.refresh(context); await task;
+  assert.equal(pane.state.collection.view,'all-open'); assert.equal(folderReads,reads);
+  delete globalThis.__kataExec;
+});
+
+test('late unbound result cannot override an explicit collection choice', async () => {
+  const pane = new Kata(); pane.context = {folder:'/fixture'}; pane.generation = 0; pane.detailVersion = 0;
+  pane.state = {collection:{view:'folder'},filters:{status:'',owner:'',labels:[]},text:'',issues:[],groups:[],rows:[],selected:null,folded:new Set(),detail:null,views:[],listScroll:{scroll_to_item(){}}};
+  let failFolder, tasks = [];
+  globalThis.__kataExec = async (_cmd,args) => {
+    if (args[0] === 'projects') return {code:0,stdout:JSON.stringify({kata_api_version:1,projects:[]})};
+    if (args[0] === 'list' && !args.includes('--all')) return new Promise(resolve => {failFolder = resolve;});
+    return {code:0,stdout:JSON.stringify({kata_api_version:1,issues:[],complete:true})};
+  };
+  const context = {notify(){},spawn(fn){tasks.push(fn(this));}};
+  pane.reloadList(context); await Promise.resolve(); await Promise.resolve();
+  pane.openCollection({view:'logbook'},context);
+  failFolder({code:1,stderr:JSON.stringify({error:{code:'project_not_initialized',message:'unbound'}})});
+  await tasks[0]; await tasks[1];
+  assert.equal(pane.state.collection.view,'logbook'); assert.equal(Boolean(pane.unboundContext),false);
+  delete globalThis.__kataExec;
+});
+
+test('dated collections reject old or unknown daemon APIs while other collections still work', async () => {
+  const pane = new Kata(); pane.context = {folder:'/fixture'}; pane.generation = 0; pane.detailVersion = 0;
+  pane.state = {collection:{view:'folder'},filters:{status:'',owner:'',labels:[]},text:'',issues:[],groups:[],rows:[],selected:null,folded:new Set(),detail:null,views:[],listScroll:{scroll_to_item(){}}};
+  let version = '0.35.0', task;
+  globalThis.__kataExec = async (_cmd,args) => {
+    const body = args[0] === 'projects' ? {projects:[]} : args[0] === 'health' ? {api_schema_version:version} : {issues:[],complete:true};
+    return {code:0,stdout:JSON.stringify({kata_api_version:1,...body})};
+  };
+  const context = {notify(){},spawn(fn){task=fn(this);}};
+  for (const view of ['today','upcoming','deadlines']) {
+    pane.openCollection({view},context); await task;
+    assert.equal(pane.state.error?.code,'daemon_api_too_old'); assert.match(pane.state.error.message,/0\.36\.0/); assert.deepEqual(pane.state.issues,[]);
+  }
+  version = undefined; pane.openCollection({view:'today'},context); await task; assert.equal(pane.state.error?.code,'daemon_api_too_old');
+  pane.openCollection({view:'all-open'},context); await task; assert.equal(pane.state.error,null);
+  version = '0.36.0'; pane.openCollection({view:'today'},context); await task; assert.equal(pane.state.error,null);
+  delete globalThis.__kataExec;
 });
 
 test('tick redraws on minute changes and always refreshes', () => {

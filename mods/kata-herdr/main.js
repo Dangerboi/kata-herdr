@@ -2,7 +2,7 @@ import { View, div } from 'gpui-kit';
 import { h_flex, v_flex, VirtualListScrollHandle, Input, InputState } from 'gpui-base';
 import { checking, closeOverlay, exec, focused, nextCommand, notify, openOverlay, panes, props as herdrProps, setShared, shared, spaces, theme } from 'herdr';
 import { resolveFolder, canRecover, recoveredFolder } from './lib/folder.js';
-import { run, listAll, showArgs } from './lib/kata.js';
+import { run, listAll, showArgs, requirePlanningDates } from './lib/kata.js';
 import { visibleRows, nest, flatten, reveal } from './lib/tree.js';
 import { renderList } from './view/list.js';
 import { renderDetail } from './view/detail.js';
@@ -84,7 +84,7 @@ export default class Kata extends View {
   tick(cx) {
     const minute = Math.floor(Date.now() / 60000);
     if (minute !== this.minute) { this.minute = minute; cx.notify(); }
-    if (['folder', 'project'].includes(this.state.collection?.view) || Date.now() - (this.lastAggregateRead || 0) >= 30000) this.reloadList(cx);
+    if (this.unboundContext || ['folder', 'project'].includes(this.state.collection?.view) || Date.now() - (this.lastAggregateRead || 0) >= 30000) this.reloadList(cx);
   }
   initCard(props, cx) {
     this.card = props.card === 'filter' ? new FilterCard(props, cx) : props.card === 'view' ? new ViewCard(props, cx) : openCard(props, cx);
@@ -321,7 +321,11 @@ export default class Kata extends View {
         const catalog = await run(exec, ['projects', 'list'], context);
         if (!current()) return;
         const projects = (catalog.projects || []).filter(p => p.active !== false);
-        let collection = this.state.collection || {view: 'folder'};
+        let collection = this.unboundContext ? {view:'folder'} : this.state.collection || {view: 'folder'};
+        if (['today', 'upcoming', 'deadlines'].includes(collection.view)) {
+          await requirePlanningDates(exec, context);
+          if (!current()) return;
+        }
         const filters = this.state.filters, text = this.state.text;
         let actor = '';
         if (filters.owner === '@me') { const identity = await run(exec, ['whoami'], context); actor = identity.actor; }
@@ -339,6 +343,7 @@ export default class Kata extends View {
           }
         }
         catch (error) {
+          if (!current()) return;
           if (collection.view !== 'folder' || error.kind !== 'unbound') throw error;
           this.unboundContext = true; collection = {view: 'all-open'}; result = await read(collection);
         }
@@ -354,7 +359,14 @@ export default class Kata extends View {
           if (s.issues.length) this.select(s.rows.find(row => row.issue)?.issue, cx);
         } else { if (changed && !s.rows.some(row => row.issue?.uid === s.selected)) this.reveal(s.issues.find(i => i.uid === s.selected)); this.reloadDetail(cx); }
         s.project = result.project?.name || (collection.view === 'folder' ? s.folderProject?.name : '') || ''; s.lastOk = Date.now(); s.error = null;
-      } catch (error) { if (current()) this.state.error = error?.kind ? error : {kind: 'other', message: error.message || String(error)}; }
+      } catch (error) {
+        if (current()) {
+          this.state.error = error?.kind ? error : {kind: 'other', message: error.message || String(error)};
+          if (error?.code === 'daemon_api_too_old' && ['today','upcoming','deadlines'].includes(this.state.collection?.view)) {
+            Object.assign(this.state, {issues:[], groups:[], rows:[], selected:null, detail:null, lastOk:null});
+          }
+        }
+      }
       finally {
         this.listBusy = false; this.state.loading = false; cx.notify();
         if (this.listQueued) { this.listQueued = false; this.reloadList(cx); }

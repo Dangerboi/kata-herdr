@@ -252,7 +252,7 @@ test('create resolves the selected project immediately before writing and refuse
   let projects = [{uid:'other', name:'other', active:true}];
   globalThis.herdrFixture = {exec: async (_cmd, args) => {
     calls.push(args);
-    return {code: 0, stdout: JSON.stringify(args[0] === 'projects' ? {kata_api_version:1, projects} : {kata_api_version:1, issue:{short_id:'a'}})};
+    return {code: 0, stdout: JSON.stringify(args[0] === 'projects' ? {kata_api_version:1, projects} : {kata_api_version:1, issue:args[0] === 'show' ? {project_uid:'foreign'} : {short_id:'a'}})};
   }, setShared() {}, notify() {}, closeOverlay() {}};
   const pane = new Kata(); pane.context = {folder:'/fixture'};
   pane.card = {kind:'create', invalid:() => null, values:() => ({title:'Fixture'})};
@@ -263,20 +263,12 @@ test('create resolves the selected project immediately before writing and refuse
   projects = []; pane.saveCard(cx); await task;
   assert.match(pane.cardStatus.error, /no longer active/);
   assert.equal(calls.length, 3);
-});
-
-test('an old detail response cannot replace a later selection of the same issue', async () => {
-  let resolveFirst;
-  globalThis.herdrFixture = {exec: () => new Promise(resolve => { resolveFirst = resolve; })};
-  const pane = new Kata();
-  pane.context = {folder:'/fixture'}; pane.generation = 1; pane.detailVersion = 1;
-  pane.state = {issues:[{uid:'a', qualified_id:'p#a'}], selected:'a', foreign:null, detail:null, commentIndex:0};
-  let task; const cx = {notify() {}, spawn(fn) { task = fn(cx); }};
-  pane.reloadDetail(cx);
-  pane.detailVersion += 2; // The user selected another issue, then returned to this one.
-  resolveFirst({code:0, stdout:JSON.stringify({kata_api_version:1, issue:{uid:'a', title:'stale'}})});
-  await task;
-  assert.equal(pane.state.detail, null);
+  projects = [{uid:'foreign', name:'other', active:true}];
+  pane.card = {kind:'create', invalid:()=>null, values:()=>({title:'Child',parent:'other#parent'})};
+  pane.cardProps = {overlay:'card'};
+  pane.saveCard(cx); await task;
+  assert.deepEqual(calls.slice(3).map(args => args[0]), ['show','projects','create']);
+  assert.ok(calls[5].includes('--project=other'));
 });
 
 test('open menu isolates character keys from pane actions', () => {
@@ -288,7 +280,7 @@ test('open menu isolates character keys from pane actions', () => {
   assert.equal(pane.state.collection.view, 'all-open');
 });
 
-test('switch clears actionable rows before a failed reload and preserves deadline order', () => {
+test('switch clears actionable rows and preserves deadline order', () => {
   const pane = new Kata();
   pane.state = {views:[], filters:{status:'', owner:'', labels:[]}, text:'', issues:[{uid:'old'}], rows:[{issue:{uid:'old'}}], groups:[], selected:'old', folded:new Set(), counts:{shown:1,total:1}};
   pane.reloadList = () => {}; pane.generation = 0; pane.detailVersion = 0;
@@ -303,19 +295,6 @@ test('tweaking a saved view clears its active name', () => {
   const pane = new Kata(); pane.generation = 0; pane.reloadList = () => {};
   pane.state = {activeView:'Mine', views:[{name:'Mine', filters:{status:'', owner:'', labels:[]}, text:''}], filters:{status:'open', owner:'', labels:[]}, text:''};
   pane.invalidate({}); assert.equal(pane.state.activeView, null);
-});
-
-test('child creation resolves the actual parent project before writing', async () => {
-  const calls = [];
-  globalThis.herdrFixture = {exec: async (_cmd, args) => { calls.push(args); return args[0] === 'show' ? ok({project_uid:'foreign'}) : args[0] === 'projects' ? {code:0,stdout:JSON.stringify({kata_api_version:1,projects:[{uid:'foreign',name:'other'}]})} : ok({}); }, setShared(){}, notify(){}, closeOverlay(){}};
-  const pane = new Kata(); pane.context = {folder:'/empty'};
-  pane.card = {kind:'create', invalid:()=>null, values:()=>({title:'Child',parent:'other#parent'})};
-  pane.cardProps = {overlay:'card'}; pane.cardStatus = {};
-  let task; const cx = {notify(){},spawn(fn){task=fn(cx);}};
-  pane.saveCard(cx); await task;
-  assert.equal(calls.length, 3);
-  assert.equal(calls[2][0], 'create');
-  assert.ok(calls[2].includes('--project=other'));
 });
 
 test('foreign detail navigation retains the qualified parent reference', () => {

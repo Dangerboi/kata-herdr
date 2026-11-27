@@ -1,26 +1,10 @@
 // Run only inside scripts/fixture.sh: exercises the production argv boundary.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {realpathSync} from 'node:fs';
-import {join, dirname, basename} from 'node:path';
+import {assertFixture} from './isolation.mjs';
 import {actionArgs, changedFields} from '../../mods/kata-herdr/lib/actions.js';
 import {run, showArgs} from '../../mods/kata-herdr/lib/kata.js';
-// Refuse before spawning Kata unless the disposable fixture owns every path.
-try {
-  const root = realpathSync(process.env.FIXTURE_ROOT || '');
-  assert.equal(dirname(root), realpathSync('/tmp'));
-  assert.match(basename(root), /^kata-herdr\.[A-Za-z0-9]+$/);
-  for (const [key, dir] of Object.entries({HOME:'home', KATA_HOME:'kata', HERDR_APP_HOME:'app', XDG_CONFIG_HOME:'config', XDG_STATE_HOME:'state', XDG_DATA_HOME:'data', XDG_CACHE_HOME:'cache'})) {
-    assert.equal(realpathSync(process.env[key] || ''), join(root, dir));
-  }
-  assert.equal(realpathSync(process.cwd()), join(root, 'repo'));
-  assert.equal(realpathSync(process.env.FIXTURE_REPO || ''), join(root, 'repo'));
-  assert.equal(process.env.KATA_AUTHOR, 'fixture@example.invalid');
-  assert.ok(process.env.FIXTURE_ISSUE);
-  assert.ok(!process.env.KATA_SERVER && !process.env.KATA_DSN);
-} catch {
-  throw new Error('Fixture writes require the isolated scripts/fixture.sh environment');
-}
+assertFixture();
 const ctx = {folder: process.cwd()};
 const exec = async (cmd, args) => {
   const r = spawnSync(cmd, args, {encoding:'utf8'});

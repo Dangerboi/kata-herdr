@@ -163,7 +163,7 @@ test('a completed card keeps its text editable but can no longer save', () => {
 test('saved-view card includes base, project and status choices in tab order', () => {
   const focus = {focus(){}, is_focused(){return false;}, release(){}};
   const cx = {focus_handle: () => ({...focus}), timer:{after(){}}};
-  const card = new ViewCard({card:'view', base:{view:'folder'}, folderProject:{uid:'p'}, projects:[{uid:'p',name:'P'},{uid:'q',name:'Q'}]}, cx);
+  const card = new ViewCard({card:'view', base:{view:'project',projectUid:'p'}, folderProject:{uid:'p'}, projects:[{uid:'p',name:'P'},{uid:'q',name:'Q'}]}, cx);
   card.render(null, new Proxy({}, {get: () => '#000'}), {save(){},cancel(){}});
   const stops = card.stops;
   assert.equal(stops.length, 1 + 7 + 2 + 3 + 3 + 2);

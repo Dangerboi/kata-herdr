@@ -2,6 +2,15 @@ const defaultQuery = ['list', '--status', 'all'];
 export const listArgs = (cursor, limit = 0, query = defaultQuery) => [...query, '--sort', 'created', '--limit', String(limit), ...(cursor ? ['--cursor', cursor] : [])];
 export const showArgs = ref => ['show', '--', ref];
 
+export async function requirePlanningDates(exec, ctx) {
+  const health = await run(exec, ['health'], ctx);
+  const version = health.api_schema_version;
+  const parts = typeof version === 'string' && /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  if (parts && (Number(parts[1]) > 0 || Number(parts[2]) >= 36)) return;
+  const detail = parts ? `this daemon reports ${version}` : 'this daemon does not report projected dates';
+  throw {kind:'other', code:'daemon_api_too_old', message:`Today, Upcoming and Deadlines need Kata daemon API 0.36.0 or newer; ${detail}. Update kata and restart its daemon, or open All Open.`};
+}
+
 // QuickJS need not provide TextEncoder. Count UTF-8 bytes, including the
 // replacement used when the transport cuts a multibyte sequence short.
 function utf8Bytes(text) {
