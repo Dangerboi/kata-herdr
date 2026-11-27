@@ -1,29 +1,11 @@
 // Nonvisual controller for pages/frame.js. The caller owns navigation, rendering,
-// confirmation, scheduling and applying a successful staged daemon switch.
+// scheduling and applying a successful staged daemon switch.
 import {parse} from './toml.js';
-import {listTokens, createToken, revokeToken, readFederation, readDaemonStatus, daemonCatalogDisplay} from './operator.js';
+import {listTokens, revokeToken, readFederation, readDaemonStatus, daemonCatalogDisplay, safeError} from './operator.js';
 
 const actions = {credentials: ['create', 'revoke'], daemons: ['switch'], federation: [], config: []};
 const fresh = page => ({status: 'loading', rows: [], cursor: 0, asOf: null, refreshing: false,
   error: null, actions: actions[page], confirm: null, notice: null});
-// Project known refusals onto fixed messages. Never surface CLI text or fields.
-const safeError = (error, operation) => {
-  const text = String(error?.message ?? '').toLowerCase();
-  if (operation === 'create') {
-    if (/outcome is ambiguous|creation outcome is ambiguous|could not be revoked/.test(text)) return {kind:'ambiguous', message:'The token may have been created. Check the credentials list and revoke it if necessary before retrying.'};
-    if (text === 'an absolute token file path is required') return {kind:'refused', message:'Enter an absolute path for a new token file.'};
-    if (error?.code === 'invalid_token_expiration') return {kind:'refused', message:'Enter a positive lifetime in whole seconds, such as 1h.'};
-    if (error?.code === 'issue_subtree_tokens_unsupported') return {kind:'unsupported', message:'The selected daemon does not support issue-scoped tokens.'};
-    if (/file exists|^token file .* already exists$/.test(text)) return {kind:'refused', message:'The token file already exists. Choose a new path.'};
-    if (/not a valid issue ref|issue.*not found|project.*not found/.test(text)) return {kind:'refused', message:'Check that the Issue reference exists on the selected daemon.'};
-    if (/permission denied|read-only file system|no such file or directory/.test(text)) return {kind:'refused', message:'Check that the token file destination exists and is writable.'};
-  }
-  const kind = error?.kind === 'unreachable' || /unreachable|connection refused|connection reset/.test(text) ? 'unreachable'
-    : /permission denied|forbidden|unauthorized/.test(text) ? 'denied'
-    : /unknown command|unknown flag|not supported|unsupported/.test(text) ? 'unsupported'
-    : /enoent|not found|no such file/.test(text) ? 'missing' : 'other';
-  return {kind, message: kind === 'unreachable' ? 'The selected daemon could not be reached.' : 'The operation could not be completed.'};
-};
 const join = (base, leaf) => `${base.replace(/\/+$/, '')}/${leaf}`;
 
 // Kata resolves KATA_HOME first, then HOME/.kata. The environment belongs to
@@ -54,7 +36,7 @@ const missing = label => ({label, status: 'not created', summary: 'not created',
  * run(exec, args, context) is the common JSON CLI boundary. readViews(context)
  * returns the saved views array, or null when absent.
  * open(page), leave(), setContext(context), refresh(), select(index), input(),
- * create(input), revoke(id), stageSwitch(name). All asynchronous results are
+ * ask(row), cancel(), confirm(), stageSwitch(name). All asynchronous results are
  * discarded when the page/context changes or a newer refresh starts.
  */
 export function createOperatorSession(deps, initialContext = {}) {
@@ -99,33 +81,30 @@ export function createOperatorSession(deps, initialContext = {}) {
     }
     return snapshot();
   }
-  async function mutate(fn, success, operation) {
-    if (page !== 'credentials') return {ok: false, error: {kind: 'refused', message: 'Credentials are not open.'}};
-    const e = epoch, ctx = {...context};
-    try {
-      await fn(ctx);
-      onMutation();
-      if (e !== epoch) return {ok: false, stale: true};
-      state = {...state, notice: {tone: 'ok', text: success}}; emit();
-      await refresh();
-      return e === epoch ? {ok: true} : {ok: false, stale: true};
-    } catch (error) {
-      if (e !== epoch) return {ok: false, stale: true};
-      return {ok: false, error: safeError(error, operation)};
-    }
-  }
   return {
-    open(name) { if (!actions[name]) throw new Error('Unknown operator page'); ++epoch; ++request; page = name; state = fresh(name); emit(); return refresh(); },
+    open(name, cursor = 0) { if (!actions[name]) throw new Error('Unknown operator page'); ++epoch; ++request; page = name; state = {...fresh(name), cursor}; emit(); return refresh(); },
     leave() { ++epoch; ++request; page = null; state = null; emit(); },
     setContext(next) { ++epoch; ++request; context = {...next}; if (page) { state = fresh(page); emit(); } },
     input: snapshot,
     select(index) { if (state) { state = {...state, cursor: Math.max(0, Math.min(Number(index) || 0, state.rows.length - 1))}; emit(); } },
     refresh,
-    create(input) { return mutate(async ctx => {
-      if (!input?.tokenFile?.startsWith('/') || input.tokenFile.endsWith('/')) throw new Error('An absolute token file path is required');
-      await createToken(runner, ctx, input);
-    }, 'Token created.', 'create'); },
-    revoke(id) { return mutate(ctx => revokeToken(runner, ctx, id), 'Token revoked.'); },
+    ask(row) { if (page === 'credentials' && row && !row.revoked_at && state.rows.includes(row)) { state = {...state, notice: null, confirm: {id: row.id, text: `Revoke token ${row.name || row.id}?`}}; emit(); } },
+    cancel() { if (state) { state = {...state, confirm: null}; emit(); } },
+    async confirm() {
+      if (page !== 'credentials' || !state.confirm) return {ok: false};
+      const id = state.confirm.id, e = epoch, ctx = {...context};
+      state = {...state, confirm: null}; emit();
+      try {
+        await revokeToken(runner, ctx, id); onMutation();
+        if (e !== epoch) return {ok: false, stale: true};
+        state = {...state, notice: {tone: 'ok', text: 'Token revoked.'}}; emit();
+        await refresh(); return e === epoch ? {ok: true} : {ok: false, stale: true};
+      } catch (error) {
+        if (e !== epoch) return {ok: false, stale: true};
+        state = {...state, notice: {tone: 'error', text: safeError(error).message}}; emit();
+        return {ok: false};
+      }
+    },
     async stageSwitch(name) {
       if (page !== 'daemons' || !state.rows.some(row => row.name === name)) return {ok: false, error: {kind: 'refused', message: 'Select a configured daemon.'}};
       const e = epoch, r = ++switchRequest, next = {...context, daemon: name};
@@ -135,9 +114,9 @@ export function createOperatorSession(deps, initialContext = {}) {
         if (!current()) return {ok: false, stale: true};
         const selected = status.selected;
         const matches = selected?.profile ? selected.profile === name : selected?.source === 'daemon_flag';
-        if (selected?.state !== 'ready' || !matches) return {ok: false, error: {kind: 'unreachable', message: 'The selected daemon is not ready.'}};
+        if (selected?.state !== 'ready' || !matches) { state = {...state, notice: {tone: 'error', text: 'The selected daemon is not ready.'}}; emit(); return {ok: false}; }
         return {ok: true, context: next, status_display: status};
-      } catch (error) { return current() ? {ok: false, error: safeError(error)} : {ok: false, stale: true}; }
+      } catch (error) { if (!current()) return {ok: false, stale: true}; state = {...state, notice: {tone: 'error', text: safeError(error).message}}; emit(); return {ok: false}; }
     },
   };
 }

@@ -1,12 +1,14 @@
 // Executed only by scripts/fixture.sh, against its disposable daemon and home.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
 import {registerHooks} from 'node:module';
 registerHooks({resolve: (s, c, next) => s === 'herdr' ? {url:new URL('../stubs/herdr.mjs',import.meta.url).href, shortCircuit:true} : s === 'gpui-kit' || s === 'gpui-base' ? {url:new URL('../stubs/gpui.mjs',import.meta.url).href, shortCircuit:true} : next(s,c)});
 const {default: Kata} = await import('../../mods/kata-herdr/main.js');
 const {createOperatorSession} = await import('../../mods/kata-herdr/lib/operator-session.js');
 const {run} = await import('../../mods/kata-herdr/lib/kata.js');
+const {createToken, safeError} = await import('../../mods/kata-herdr/lib/operator.js');
 const exec = async (cmd,args,options={}) => {const r=spawnSync(cmd,args,{encoding:'utf8',cwd:options.cwd}); return {code:r.status,stdout:r.stdout,stderr:r.stderr};};
 const root=process.env.FIXTURE_ROOT, home=process.env.KATA_HOME, ref=`example-project#${process.env.FIXTURE_ISSUE}`;
 const initial = JSON.parse((await exec('kata',['daemon','diagnose','--json'])).stdout);
@@ -22,20 +24,28 @@ await session.open('daemons'); assert.deepEqual(session.input().rows.map(r=>r.na
 const switched=await session.stageSwitch('working'); assert.equal(switched.ok,true); session.setContext(switched.context);
 const selected=await exec('kata',['--daemon=working','daemon','diagnose','--json']); assert.equal(selected.code,0); assert.equal(JSON.parse(selected.stdout).state,'ready');
 await session.open('credentials'); const input={actor:'fixture-worker',issue:ref,expiresIn:'4h',tokenFile:`${root}/worker-auth`};
-let result=await session.create({...input,issue:'not-a-valid-ref'}); assert.match(result.error.message,/Issue reference/);
-result=await session.create({...input,tokenFile:`${root}/missing-dir/token`}); assert.match(result.error.message,/destination/);
-result=await session.create({...input,expiresIn:'0.1s'}); assert.match(result.error.message,/whole seconds/);
-result=await session.create(input); assert.equal(result.ok,true); assert.equal(signals,1); const token=session.input().rows.find(t=>t.actor==='fixture-worker'); assert.ok(token);
-result=await session.create(input); assert.match(result.error.message,/already exists/); assert.equal(session.input().rows.filter(t=>t.actor==='fixture-worker').length,1);
-await session.revoke(token.id); assert.equal(signals,2); assert.ok(session.input().rows.find(t=>t.id===token.id).revoked_at);
+const create = data => createToken((args, context) => run(exec,args,context), switched.context, data);
+for (const [data, expected] of [[{...input,issue:'not-a-valid-ref'},/Issue reference/], [{...input,tokenFile:`${root}/missing-dir/token`},/destination/], [{...input,expiresIn:'0.1s'},/whole seconds/]]) {
+  let error; try { await create(data); } catch (e) { error=e; } assert.ok(error); assert.match(safeError(error,'create').message,expected);
+}
+await create(input); await session.refresh(); const token=session.input().rows.find(t=>t.actor==='fixture-worker'); assert.ok(token);
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+const before=digest(await readFile(input.tokenFile)); let refusal; try { await create(input); } catch (e) { refusal=e; }
+assert.ok(refusal); assert.match(safeError(refusal,'create').message,/already exists/); assert.equal(digest(await readFile(input.tokenFile)),before);
+await session.refresh(); assert.equal(session.input().rows.filter(t=>t.actor==='fixture-worker').length,1);
+session.ask(token); session.setContext({...switched.context,folder:root}); await session.refresh();
+assert.ok(session.input().rows.some(t=>t.id===token.id)); await session.confirm(); await session.refresh();
+assert.equal(session.input().rows.find(t=>t.id===token.id).revoked_at, null);
+session.ask(session.input().rows.find(t=>t.id===token.id)); await session.confirm(); assert.equal(signals,1); assert.ok(session.input().rows.find(t=>t.id===token.id).revoked_at);
 await session.open('config'); const original=await readFile(`${home}/config.toml`,'utf8'); await writeFile(`${home}/config.toml`,'invalid = ['); await session.refresh(); assert.deepEqual(session.input().rows.map(r=>r.status),['broken','ok']); await writeFile(`${home}/config.toml`,original); views=undefined; await session.refresh(); assert.deepEqual(session.input().rows.map(r=>r.status),['ok','broken']);
 let command, overlay; const issue=(await run(exec,['show','--',ref],switched.context)).issue; issue.qualified_id=ref;
 globalThis.herdrFixture={exec,knownAgents:async()=>[{key:'true',installed:true,run:['/usr/bin/true']}],run:(name,args)=>{command={name,args};},openOverlay:options=>{overlay=options;},closeOverlay(){}};
 session.setContext(ctx); await session.open('daemons');
+const otherPane={context:{...ctx}};
 const pane=new Kata(); pane.context=ctx; pane.generation=0; pane.detailVersion=0; pane.navigationVersion=0; pane.page='daemons'; pane.operator=session;
 pane.state={issues:[issue],selected:issue.uid,projects:[],views:[]}; pane.reloadList=()=>{};
 let pending; const cx={notify(){},spawn(fn){pending=fn(cx);}};
-pane.pageAction('switch',{name:'working'},cx); await pending; assert.equal(pane.context.daemon,'working');
+pane.pageAction('switch',{name:'working'},cx); await pending; assert.equal(pane.context.daemon,'working'); assert.equal(otherPane.context.daemon,'offline');
 pane.state.issues=[issue]; pane.state.selected=issue.uid; pane.openAgentPicker(cx); assert.equal(overlay.props.daemon,'working');
 const picker=new Kata(); picker.pickerProps={...overlay.props,overlay:'popup'}; picker.picker={issue,agents:[{key:'true',installed:true,run:['/usr/bin/true']}],selected:'true',busy:false};
 picker.startAgent('true',cx); await pending;

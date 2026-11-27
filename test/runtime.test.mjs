@@ -783,7 +783,7 @@ test('operator page navigation preserves pane state and daemon switches apply on
   let finish; const staged = new Promise(resolve => {finish = resolve;});
   pane.operator = {stageSwitch: () => staged, setContext(ctx) { this.context = ctx; }, refresh(){}, leave(){}, input:()=>({rows:[],cursor:0})};
   const tasks=[]; const cx={notify(){},spawn(fn){ tasks.push(fn(cx)); }};
-  pane.page = 'daemons'; pane.pageAction('switch', {name:'bad'}, cx);
+  pane.pages = []; pane.page = 'daemons'; pane.pageAction('switch', {name:'bad'}, cx);
   finish({ok:false,error:{message:'unreachable'}}); await tasks.pop();
   assert.equal(pane.context.daemon,'old'); assert.equal(pane.state.selected,'i');
   pane.operator.stageSwitch = async () => ({ok:true,context:{folder:'/fixture',daemon:'new'}});
@@ -802,7 +802,7 @@ test('credential revoke signals other panes and stale replies cannot repopulate 
   const {createOperatorSession}=await import('../mods/kata-herdr/lib/operator-session.js');
   let tokens=[{id:1,actor:'fixture'}];
   const deps={exec:async()=>({code:0,stdout:''}),run:async (_e,args)=>args[1]==='revoke' ? (tokens=[], {token:{id:1}}) : {tokens},readTextFile:async()=>null,readViews:async()=>null,onMutation:()=>globalThis.herdrFixture.setShared('kata-herdr.changed','changed')};
-  first.operator=createOperatorSession(deps,first.context); await first.operator.open('credentials'); first.pageConfirm={id:1};
+  first.operator=createOperatorSession(deps,first.context); await first.operator.open('credentials'); first.operator.ask(first.operator.input().rows[0]);
   let task; const cx={notify(){},spawn(fn){task=fn(cx);}}; first.pageIntent({type:'confirm'},cx); await task;
   assert.equal(sharedValue,'changed');
   const second=createOperatorSession({...deps,run:async()=>pending},first.context); const old=second.open('credentials'); second.setContext({folder:'/other'}); finish({tokens:[{id:1}]}); await old; assert.deepEqual(second.input().rows,[]);
@@ -822,4 +822,35 @@ test('legacy shared views stay visible across daemon contexts and malformed stat
   assert.deepEqual(pane.state.views.map(v=>v.name),['First','Second']);
   pane.context={folder:'/two',daemon:'beta'}; pane.readSharedViews(); assert.equal(pane.state.views.length,2);
   stored={version:2,views:[]}; pane.readSharedViews(); assert.deepEqual(pane.state.views,[]); assert.match(pane.state.viewsError,/Unsupported/);
+});
+
+
+test('page history, held keys, and context changes protect actions', async () => {
+  const {createOperatorSession}=await import('../mods/kata-herdr/lib/operator-session.js');
+  const calls=[]; let finishSwitch;
+  const deps={exec:async()=>({code:0,stdout:'/fixture'}),readTextFile:async()=>"[[daemon]]\nname='beta'\nlocal=true",readViews:async()=>null,
+    run:async (_e,args,ctx)=>{calls.push({args,ctx}); if(args[0]==='tokens') return {tokens:[{id:2},{id:3}]}; if(args[0]==='daemon' && ctx.daemon==='beta') return new Promise(r=>finishSwitch=r); return {state:'ready',profile:'alpha'};}};
+  const pane=new Kata(); pane.context={folder:'/a',daemon:'alpha'}; pane.board={}; pane.state={issues:[],selected:null}; pane.pages=[]; pane.page=null; pane.handle={focus(){}}; pane.operator=createOperatorSession(deps,pane.context); pane.reloadList=()=>{};
+  const tasks=[]; const cx={notify(){},stop_propagation(){},spawn(fn){tasks.push(fn(cx));}}; let cards=0; pane.openCard=()=>cards++;
+  const key=(keystroke,is_held=false)=>pane.key({keystroke,is_held},cx);
+  key('shift-c'); await Promise.all(tasks.splice(0)); key('n'); key('n',true); assert.equal(cards,1);
+  key('j',true); assert.equal(pane.operator.input().cursor,1);
+  key('x'); key('shift-d'); assert.equal(pane.page,'credentials');
+  pane.syncBoardContext(cx); await Promise.all(tasks.splice(0)); assert.equal(pane.operator.input().confirm,null); key('enter'); await Promise.all(tasks.splice(0)); assert.equal(calls.filter(c=>c.args[1]==='revoke').length,0);
+  key('shift-d',true); assert.equal(pane.page,'credentials');
+  pane.operator.select(1); key('shift-d'); await Promise.all(tasks.splice(0)); assert.equal(pane.page,'daemons');
+  key('enter'); key('enter',true); assert.equal(calls.filter(c=>c.args[0]==='daemon' && c.ctx.daemon==='beta').length,1);
+  pane.context={folder:'/changed'}; finishSwitch({state:'ready',profile:'beta'}); await Promise.all(tasks.splice(0)); assert.equal(pane.context.folder,'/changed');
+  key('escape'); await Promise.all(tasks.splice(0)); assert.equal(pane.page,'credentials'); assert.equal(pane.operator.input().cursor,1);
+  key('escape'); assert.equal(pane.page,null);
+});
+
+test('token card creates once and retains draft on safe refusal', async () => {
+  const calls=[], signals=[], closed=[]; let fail=true;
+  globalThis.herdrFixture={exec:async (_c,args)=>{calls.push(args); return fail ? {code:1,stderr:JSON.stringify({error:{message:'file exists private'}})} : {code:0,stdout:JSON.stringify({kata_api_version:1,token:{id:1}})};},setShared:(...x)=>signals.push(x),closeOverlay:x=>closed.push(x)};
+  const pane=new Kata(); pane.context={folder:'/fixture'}; const data={actor:'a',issue:'p#1',expiresIn:'1h',tokenFile:'/fixture/path'};
+  pane.card={kind:'token',invalid:()=>null,values:()=>data}; pane.cardStatus={}; pane.cardProps={overlay:'card'};
+  let task; const cx={notify(){},spawn(fn){task=fn(cx);}};
+  pane.saveCard(cx); await task; assert.match(pane.cardStatus.error,/already exists/); assert.equal(pane.card.values(),data); assert.equal(closed.length,0);
+  fail=false; pane.saveCard(cx); await task; assert.equal(calls.length,2); assert(calls.every(a=>a[0]==='tokens' && a[1]==='create')); assert.equal(signals[0][0],'kata-herdr.changed'); assert.deepEqual(closed,['card']);
 });

@@ -1,3 +1,7 @@
+smol-toml, closest compared release 1.4.2
+https://github.com/squirrelchat/smol-toml
+The vendored JavaScript is a bundled copy and is not byte-identical to the published package or a locally rebuilt bundle.
+
 Copyright (c) Squirrel Chat et al., All rights reserved.
 
 Redistribution and use in source and binary forms, with or without

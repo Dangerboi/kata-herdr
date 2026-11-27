@@ -42,3 +42,10 @@ test('adapter receives context and only sanitized create result escapes', async 
   assert.deepEqual(observed.args, ['tokens','create','--actor=a','--issue=p#1','--expires-in=1h','--token-file=/tmp/t']);
   assert.deepEqual(await readDaemonStatus(async () => ({state:'ready'}), ctx), {selected:{state:'ready'}});
 });
+
+ test('create refusals are mapped to safe messages', async () => {
+  const {safeError} = await import('../mods/kata-herdr/lib/operator.js');
+  for (const [error, expected] of [[{message:'open /private: file exists'},/already exists/], [{code:'invalid_token_expiration',message:'private'},/whole seconds/], [{message:'outcome is ambiguous: private'},/may have been created/]]) {
+    const result=safeError(error,'create'); assert.match(result.message,expected); assert(!JSON.stringify(result).includes('private'));
+  }
+});

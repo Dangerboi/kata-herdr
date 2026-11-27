@@ -42,15 +42,15 @@ test('config gives only safe summaries even for TOML parse errors', async () => 
   const {session}=setup({readTextFile:async()=>`[auth]\ntoken = "secret\n`,readViews:async()=>[{},{}]}); await session.open('config');
   assert.equal(session.input().rows[0].status,'broken'); assert.equal(session.input().rows[1].summary,'2 views'); assert(!JSON.stringify(session.input()).includes('secret'));
 });
-test('create lets Kata reserve the token file and projects refusals safely', async () => {
-  let refusal = {message:'open /secret: file exists'}; let count=0;
-  const {session}=setup({run:async (_e,args)=>{count++; if (args[1] === 'list') return {tokens:[]}; if (refusal) throw refusal; return {token:{id:4,token:'secret'}};}});
-  await session.open('credentials'); const input={actor:'worker',issue:'p#1',expiresIn:'1h',tokenFile:'/fixture/token'};
-  assert.match((await session.create(input)).error.message, /already exists/); assert.equal(count,2);
-  refusal={code:'invalid_token_expiration',message:'secret'}; assert.match((await session.create(input)).error.message, /whole seconds/);
-  refusal={message:'scoped token creation response was lost; outcome is ambiguous: secret'}; const result=await session.create(input);
-  assert.match(result.error.message, /may have been created/); assert(!JSON.stringify(result).includes('secret'));
-  refusal=null; assert.equal((await session.create(input)).ok,true); assert(!JSON.stringify(session.input()).includes('secret'));
+test('confirmation is discarded across contexts, including matching IDs and in-flight failures', async () => {
+  const calls=[]; const wait=deferred(); let delay=false;
+  const {session}=setup({run:async (_e,args,ctx)=> { calls.push({args,ctx}); if (args[1] === 'revoke') { if (delay) return wait.promise; return {token:{id:2}}; } return {tokens:[{id:2,actor:ctx.folder}]}; }});
+  await session.open('credentials'); session.ask(session.input().rows[0]);
+  session.setContext({folder:'/other'}); await session.refresh(); assert.equal(session.input().confirm,null);
+  await session.confirm(); assert.equal(calls.filter(c=>c.args[1] === 'revoke').length,0);
+  session.ask(session.input().rows[0]); delay=true; const pending=session.confirm();
+  session.setContext({folder:'/third'}); wait.reject(Error('sensitive failure')); await pending;
+  assert.equal(session.input().notice,null);
 });
 test('offline diagnosis leaves catalog available and config reports each new failure', async () => {
   let badConfig=false, badViews=false;

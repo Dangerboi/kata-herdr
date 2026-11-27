@@ -1,3 +1,22 @@
+// Project known refusals onto fixed messages. Never surface CLI text or fields.
+export const safeError = (error, operation) => {
+  const text = String(error?.message ?? '').toLowerCase();
+  if (operation === 'create') {
+    if (/outcome is ambiguous|creation outcome is ambiguous|could not be revoked/.test(text)) return {kind:'ambiguous', message:'The token may have been created. Check the credentials list and revoke it if necessary before retrying.'};
+    if (text === 'an absolute token file path is required') return {kind:'refused', message:'Enter an absolute path for a new token file.'};
+    if (error?.code === 'invalid_token_expiration') return {kind:'refused', message:'Enter a positive lifetime in whole seconds, such as 1h.'};
+    if (error?.code === 'issue_subtree_tokens_unsupported') return {kind:'unsupported', message:'The selected daemon does not support issue-scoped tokens.'};
+    if (/file exists|^token file .* already exists$/.test(text)) return {kind:'refused', message:'The token file already exists. Choose a new path.'};
+    if (/not a valid issue ref|issue.*not found|project.*not found/.test(text)) return {kind:'refused', message:'Check that the Issue reference exists on the selected daemon.'};
+    if (/permission denied|read-only file system|no such file or directory/.test(text)) return {kind:'refused', message:'Check that the token file destination exists and is writable.'};
+  }
+  const kind = error?.kind === 'unreachable' || /unreachable|connection refused|connection reset/.test(text) ? 'unreachable'
+    : /permission denied|forbidden|unauthorized/.test(text) ? 'denied'
+    : /unknown command|unknown flag|not supported|unsupported/.test(text) ? 'unsupported'
+    : /enoent|not found|no such file/.test(text) ? 'missing' : 'other';
+  return {kind, message: kind === 'unreachable' ? 'The selected daemon could not be reached.' : 'The operation could not be completed.'};
+};
+
 // The caller supplies run(args, context), which appends --json and selects the
 // execution machine and workspace. These builders never invoke a shell.
 const required = (value, name) => {

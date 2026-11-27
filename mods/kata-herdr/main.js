@@ -23,6 +23,7 @@ import { conflictNotice, duplicateNotice, remedyLabel } from './cards/copy.js';
 const uncertain = error => error.code === 'daemon_unavailable' || error.exitCode == null && error.kind !== 'missing';
 const compatibleFilters = (filters, key) => statusValues(key).includes(filters.status) ? filters : {...filters, status: ''};
 import { createOperatorSession } from './lib/operator-session.js';
+import { createToken, safeError } from './lib/operator.js';
 import { pageKey } from './pages/frame.js';
 import { renderCredentials, credentialsSpec } from './pages/credentials.js';
 import { renderDaemons, daemonsSpec } from './pages/daemons.js';
@@ -78,7 +79,7 @@ export default class Kata extends View {
       removeFilter: (item, cx) => { if (item.kind === 'text') this.state.text = ''; else if (item.kind === 'label') this.state.filters = {...this.state.filters, labels: this.state.filters.labels.filter(x => x !== item.value)}; else this.state.filters = {...this.state.filters, [item.kind]: ''}; this.invalidate(cx); },
     };
     this.operator = this.makeOperator(cx);
-    this.operatorPage = null; this.pageConfirm = null;
+    this.operatorPage = null; this.operatorPages = [];
     if (checking()) return;
     this.changed = shared('kata-herdr.changed');
     if (!this.layoutBoard || this.context.folder) this.reloadList(cx);
@@ -149,30 +150,33 @@ export default class Kata extends View {
       onChange: () => cx.notify(), onMutation: () => setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`)}, this.context);
   }
   openPage(name, cx) {
-    this.operatorPage = name; this.pageConfirm = null; this.pageNotice = null;
+    if (this.operatorPage === name) return;
+    if (this.operatorPage) this.operatorPages.push({name: this.operatorPage, cursor: this.operator.input().cursor});
+    this.operatorPage = name;
     const pending = this.operator.open(name); cx.spawn(async () => pending); cx.notify();
   }
-  closePage(cx) { this.operator.leave(); this.operatorPage = null; this.pageConfirm = null; this.pageNotice = null; this.handle.focus(); cx.notify(); }
+  closePage(cx) {
+    const previous = this.operatorPages.pop();
+    if (previous) { this.operatorPage = previous.name; const pending = this.operator.open(previous.name, previous.cursor); cx.spawn(async () => pending); }
+    else { this.operator.leave(); this.operatorPage = null; this.handle.focus(); }
+    cx.notify();
+  }
   pageIntent(intent, cx) {
     const input = this.operator.input();
     if (intent.type === 'back') this.closePage(cx);
     else if (intent.type === 'refresh') cx.spawn(async () => this.operator.refresh());
     else if (intent.type === 'move') { this.operator.select(input.cursor + intent.delta); cx.notify(); }
     else if (intent.type === 'action') this.pageAction(intent.name, input.rows[input.cursor], cx);
-    else if (intent.type === 'cancel') { this.pageConfirm = null; cx.notify(); }
-    else if (intent.type === 'confirm' && this.pageConfirm) {
-      const id = this.pageConfirm.id; this.pageConfirm = null; cx.notify();
-      cx.spawn(async cx => { const result = await this.operator.revoke(id); if (!result.ok && !result.stale) { this.pageNotice = {tone:'error', text:result.error.message}; cx.notify(); } });
-    }
+    else if (intent.type === 'cancel') this.operator.cancel();
+    else if (intent.type === 'confirm') cx.spawn(async () => this.operator.confirm());
   }
   pageAction(name, row, cx) {
-    this.pageNotice = null;
     if (name === 'create') { const issue = this.state.foreign || this.state.issues.find(i => i.uid === this.state.selected); this.openCard('token', {issue}); }
-    else if (name === 'revoke' && row && !row.revoked_at) { this.pageConfirm = {id:row.id, text:`Revoke token ${row.name || row.id}?`}; cx.notify(); }
+    else if (name === 'revoke') this.operator.ask(row);
     else if (name === 'switch' && row) cx.spawn(async cx => {
+      const base = this.context;
       const result = await this.operator.stageSwitch(row.name);
-      if (result.stale) return;
-      if (!result.ok) { this.pageNotice = {tone:'error', text:result.error.message}; cx.notify(); return; }
+      if (this.context !== base || !result.ok) return;
       this.context = result.context; this.generation++; this.detailVersion++; this.navigationVersion++;
       Object.assign(this.state, {collection:null, activeView:null, filters:{status:'',owner:'',labels:[]}, text:'', projects:[], boundProject:null, views:[], issues:[], groups:[], rows:[], selected:null, detail:null, foreign:null, lastOk:null, error:null, project:''});
       this.returnState = null; this.operator.setContext(this.context); this.operator.refresh(); this.reloadList(cx); cx.notify();
@@ -302,10 +306,11 @@ export default class Kata extends View {
     if (card.kind === 'token') {
       status.busy = true; status.error = null; cx.notify();
       cx.spawn(async cx => {
-        const session = this.makeOperator(cx); await session.open('credentials');
-        const result = await session.create(data); session.leave();
-        if (result.ok) { closeOverlay(this.cardProps.overlay); }
-        else { status.error = result.error?.message || 'The operation could not be completed.'; status.busy = false; cx.notify(); }
+        try {
+          await createToken((args, context) => run(exec, args, context), this.context, data);
+          setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
+          closeOverlay(this.cardProps.overlay);
+        } catch (error) { status.error = safeError(error, 'create').message; status.busy = false; cx.notify(); }
       }); return;
     }
     const signature = JSON.stringify(data);
@@ -710,10 +715,11 @@ export default class Kata extends View {
       return;
     }
     if (this.operatorPage) {
-      const input = {...this.operator.input(), confirm: this.pageConfirm};
+      const input = this.operator.input();
       const spec = {credentials: credentialsSpec, daemons: daemonsSpec(input.status_display), federation: federationSpec, config: configSpec}[this.operatorPage];
       const intent = pageKey(key, input, spec);
-      if (intent) { this.pageIntent(intent, cx); cx.stop_propagation?.(); }
+      if (intent) { if (!event.is_held || intent.type === 'move') this.pageIntent(intent, cx); cx.stop_propagation?.(); }
+      else if (!input.confirm && !event.is_held) { const page = {'shift-c':'credentials', 'shift-d':'daemons', 'shift-f':'federation', 'shift-k':'config'}[key]; if (page) { this.openPage(page, cx); cx.stop_propagation?.(); } }
       return;
     }
     const page = {'shift-c':'credentials', 'shift-d':'daemons', 'shift-f':'federation', 'shift-k':'config'}[key];
@@ -792,7 +798,7 @@ export default class Kata extends View {
     const s = this.state, t = theme(), h = this.handlers;
     if (s.activeView && !s.views.some(view => view.name === s.activeView)) s.activeView = null;
     if (this.operatorPage) {
-      const input = {...this.operator.input(), wide: s.wide, confirm: this.pageConfirm, notice: this.pageNotice || this.operator.input()?.notice};
+      const input = {...this.operator.input(), wide: s.wide};
       const handlers = {back: cx => this.closePage(cx), refresh: cx => cx.spawn(async () => this.operator.refresh()), select: (i, cx) => { this.operator.select(i); cx.notify(); }, action: (name, row, cx) => this.pageAction(name, row, cx), confirm: cx => this.pageIntent({type:'confirm'}, cx), cancel: cx => this.pageIntent({type:'cancel'}, cx)};
       const render = {credentials: renderCredentials, daemons: renderDaemons, federation: renderFederation, config: renderConfig}[this.operatorPage];
       return div().id('kata').size_full().track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx)).on_size_change((size, cx) => { s.size = size; s.wide = size.width >= 900; cx.notify(); }).child(render(input, t, handlers));
