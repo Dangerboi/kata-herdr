@@ -39,7 +39,9 @@ export function renderConnectionWarning(state, t, _handlers) {
   if (!warningShown(state)) return null;
   return h_flex().h(WARNING_H).flex_none().px(14).items_center().text_size(12).text_color(t.blocked)
     .border_b(1).border_color(t.border)
-    .child(div().flex_1().min_w(0).truncate().child(`Disconnected from kata. Showing Issues as of ${when(state.lastOk)}.`));
+    .child(div().flex_1().min_w(0).truncate().child(state.error.limit
+      ? `Cannot read the full Issue list. Showing Issues as of ${when(state.lastOk)}.`
+      : `Disconnected from kata. Showing Issues as of ${when(state.lastOk)}.`));
 }
 
 export function renderFooter(state, t, _handlers) {
@@ -52,11 +54,12 @@ export function renderFooter(state, t, _handlers) {
     .when(state.rows.length > 0, el => el.child(div().flex_none().child(`${index >= 0 ? index + 1 : 0} of ${state.rows.length}`)));
 }
 
-function message(state) {
+export function message(state) {
   const error = state.error;
   if (error && !state.lastOk) {
     if (error.kind === 'missing') return {title: "kata isn't installed", detail: "Install kata and make sure it's on PATH."};
     if (error.kind === 'unbound') return {title: 'No kata project here', detail: 'Run kata init in this repo, then reopen.'};
+    if (error.limit) return {title: 'Issue list too large', detail: String(error.message || '').split('\n')[0], retry: true};
     return {title: 'Cannot reach kata', detail: String(error.message || '').split('\n')[0], retry: true};
   }
   if (!state.lastOk) return {title: 'Loading issues…'};

@@ -13,7 +13,11 @@ The data comes from the `kata` CLI (`kata list` and `kata show` with `--json`),
 run in the pane's folder. Nothing is written to kata yet. List reads start with
 one unlimited request. Herdr 0.1.18 clips exec output at 8 MiB, sometimes in
 the middle of a UTF-8 character; a clipped JSON response is retried in pages
-of 64, halving as needed. A single Issue above that limit cannot be loaded.
+of 64, halving as needed, and the page size that fits is remembered for as
+long as the pane stays on that folder, so a Project over 8 MiB costs one read
+per page on each refresh. `kata list` has no compact output, so one Issue over
+8 MiB makes the list unreadable here: the pane says the Issue list is too large
+and keeps showing the last list it read.
 Pagination requires Kata daemon API 0.27.0 or later. Herdr 0.1.18 exposes no
 window visibility fact, so polling continues while a pane is open in a hidden tab.
 
