@@ -143,7 +143,6 @@ export default class Kata extends View {
     if (this.workerProps.detail) return renderWorkerDetail(state, theme(), {close:() => closeOverlay(this.workerProps.overlay)});
     return renderWorkerRow(state, theme(), {open:() => openOverlay({mod:'kata-herdr', kind:'popup', ...WORKER_POPUP, props:{view:'worker', detail:true, ...this.workerContext}})});
   }
-  viewsKey() { return VIEWS_KEY; }
   makeOperator(cx) {
     return createOperatorSession({exec, run, readTextFile,
       readViews: async () => { const value = shared(VIEWS_KEY); return value == null ? null : readViews(value).views; },
@@ -177,9 +176,7 @@ export default class Kata extends View {
       const base = this.context;
       const result = await this.operator.stageSwitch(row.name);
       if (this.context !== base || !result.ok) return;
-      this.context = result.context; this.generation++; this.detailVersion++; this.navigationVersion++;
-      Object.assign(this.state, {collection:null, activeView:null, filters:{status:'',owner:'',labels:[]}, text:'', projects:[], boundProject:null, views:[], issues:[], groups:[], rows:[], selected:null, detail:null, foreign:null, lastOk:null, error:null, project:''});
-      this.returnState = null; this.operator.setContext(this.context); this.operator.refresh(); this.reloadList(cx); cx.notify();
+      this.resetContext(result.context); this.operator.refresh(); this.reloadList(cx); cx.notify();
     });
   }
   initAgentPicker(props, cx) {
@@ -236,8 +233,8 @@ export default class Kata extends View {
     if (!focus?.pane || !(addressed || this.handle.is_focused() || this.ownPane === focus.pane)) return;
     const location = recoveredFolder(this.props, focus, panes(), spaces());
     if (!location || location.folder === this.context.folder && location.machine === this.context.machine) return;
-    this.context = {...this.context, ...location};
-    this.pages = {};
+    this.resetContext({...location, kata_home: this.context.kata_home});
+    if (this.operatorPage) this.operator?.refresh();
     if (this.unboundContext) { this.state.collection = {view: 'folder'}; this.unboundContext = false; }
     this.recoverable = false;
     Object.assign(this.state, {project: '', folderProject: null, issues: [], rows: [], selected: null, folded: new Set(), detail: null, detailError: null, error: null, lastOk: null});
@@ -279,7 +276,7 @@ export default class Kata extends View {
     const data = card.values();
     if (card.kind === 'filter' || card.kind === 'view') {
       try {
-        if (card.kind === 'view') setShared(this.viewsKey(), saveView(shared(this.viewsKey()), data.view, data.previousName));
+        if (card.kind === 'view') setShared(VIEWS_KEY, saveView(shared(VIEWS_KEY), data.view, data.previousName));
         setShared('kata-herdr.collection-result', {target: this.cardProps.target, nonce: Math.random(), kind: card.kind, data});
         closeOverlay(this.cardProps.overlay);
       } catch (error) { status.error = error.message || String(error); cx.notify(); }
@@ -522,11 +519,14 @@ export default class Kata extends View {
     const next = {...resolveFolder({}, focused(), panes(), spaces()), kata_home:this.context.kata_home};
     if (next.folder === this.context.folder && next.machine === this.context.machine) next.daemon = this.context.daemon;
     if (JSON.stringify(next) === JSON.stringify(this.context)) return false;
-    this.context = next; this.operator?.setContext(next); if (this.operatorPage) this.operator?.refresh(); this.generation++; this.detailVersion++;
-    this.pages = {};
-    Object.assign(this.state, {collection: null, folderProject: null, projectRow: null, issues: [], rows: [], groups: [], selected: null, detail: null, foreign: null, lastOk: null, error: null, project: ''});
+    this.resetContext(next); if (this.operatorPage) this.operator?.refresh();
+    cx.notify(); return true;
+  }
+  resetContext(next) {
+    this.context = next; this.operator?.setContext(next); this.generation++; this.detailVersion++; this.navigationVersion = (this.navigationVersion || 0) + 1;
+    this.pages = {}; this.returnState = null;
+    Object.assign(this.state, {collection: null, activeView: null, views: [], viewsError: null, projects: [], folderProject: null, projectRow: null, filters: {status:'', owner:'', labels:[]}, text:'', issues: [], groups: [], rows: [], selected: null, folded: new Set(), detail: null, detailError: null, foreign: null, lastOk: null, error: null, project: ''});
     Object.assign(this.board, {empty: null, drag: null, notice: null});
-    return true;
   }
   reloadList(cx, manual = false) {
     if (this.listBusy) { if (manual) this.listQueued = true; return; }
@@ -775,9 +775,9 @@ export default class Kata extends View {
     }
     if (this.layoutBoard && !this.explicitLocation && !checking()) {
       const next = {...resolveFolder({}, focused(), panes(), spaces()), kata_home:this.context.kata_home};
-      if (JSON.stringify(next) !== JSON.stringify(this.context) && !this.boardContextPending) {
+      if ((next.folder !== this.context.folder || next.machine !== this.context.machine) && !this.boardContextPending) {
         this.boardContextPending = true;
-        cx.timer.after(0, cx => { this.boardContextPending = false; if (this.syncBoardContext(cx)) this.reloadList(cx, true); if (this.operatorPage === 'credentials') cx.spawn(async () => this.operator.refresh()); });
+        cx.timer.after(0, cx => { this.boardContextPending = false; if (this.syncBoardContext(cx)) this.reloadList(cx, true); });
       }
     }
     const changed = shared('kata-herdr.changed');

@@ -779,6 +779,7 @@ test('operator page navigation preserves pane state and daemon switches apply on
   const pane = new Kata();
   pane.context = {folder:'/fixture', daemon:'old'}; pane.generation = 0; pane.detailVersion = 0; pane.navigationVersion = 0;
   pane.state = {issues:[{uid:'i'}], rows:[{issue:{uid:'i'}}], selected:'i', collection:{view:'all-open'}, filters:{status:'',owner:'',labels:[]}, text:'', projects:[], views:[]};
+  pane.board = {config:{labels:['old']}, lane:'old', drag:{}, notice:'old'};
   pane.handle = {focus(){}}; pane.reloadList = () => {};
   let finish; const staged = new Promise(resolve => {finish = resolve;});
   pane.operator = {stageSwitch: () => staged, setContext(ctx) { this.context = ctx; }, refresh(){}, leave(){}, input:()=>({rows:[],cursor:0})};
@@ -789,7 +790,7 @@ test('operator page navigation preserves pane state and daemon switches apply on
   pane.operator.stageSwitch = async () => ({ok:true,context:{folder:'/fixture',daemon:'new'}});
   pane.pageAction('switch',{name:'new'},cx); await tasks.pop();
   assert.equal(pane.context.daemon,'new'); assert.equal(pane.state.selected,null); assert.deepEqual(pane.state.issues,[]);
-  assert.equal(pane.viewsKey({folder:'/fixture',daemon:'old'}),pane.viewsKey());
+  assert.notDeepEqual(pane.board.config, {labels:['old']}); assert.equal(pane.board.drag,null); assert.equal(pane.board.notice,null);
   pane.closePage(cx); assert.equal(pane.page,null);
 });
 

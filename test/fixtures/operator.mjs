@@ -25,9 +25,10 @@ const switched=await session.stageSwitch('working'); assert.equal(switched.ok,tr
 const selected=await exec('kata',['--daemon=working','daemon','diagnose','--json']); assert.equal(selected.code,0); assert.equal(JSON.parse(selected.stdout).state,'ready');
 await session.open('credentials'); const input={actor:'fixture-worker',issue:ref,expiresIn:'4h',tokenFile:`${root}/worker-auth`};
 const create = data => createToken((args, context) => run(exec,args,context), switched.context, data);
-for (const [data, expected] of [[{...input,issue:'not-a-valid-ref'},/Issue reference/], [{...input,tokenFile:`${root}/missing-dir/token`},/destination/], [{...input,expiresIn:'0.1s'},/whole seconds/]]) {
+for (const [data, expected] of [[{...input,issue:'not-a-valid-ref'},/Issue reference/], [{...input,tokenFile:`${root}/missing-dir/token`},/destination/], [{...input,expiresIn:'0.1s'},/whole seconds/], [{...input,expiresIn:'not-a-duration'},/whole seconds/]]) {
   let error; try { await create(data); } catch (e) { error=e; } assert.ok(error); assert.match(safeError(error,'create').message,expected);
 }
+await create({...input, actor:'millisecond-worker', expiresIn:'1000ms', tokenFile:`${root}/millisecond-auth`});
 await create(input); await session.refresh(); const token=session.input().rows.find(t=>t.actor==='fixture-worker'); assert.ok(token);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const before=digest(await readFile(input.tokenFile)); let refusal; try { await create(input); } catch (e) { refusal=e; }
@@ -43,7 +44,7 @@ globalThis.herdrFixture={exec,knownAgents:async()=>[{key:'true',installed:true,r
 session.setContext(ctx); await session.open('daemons');
 const otherPane={context:{...ctx}};
 const pane=new Kata(); pane.context=ctx; pane.generation=0; pane.detailVersion=0; pane.navigationVersion=0; pane.page='daemons'; pane.operator=session;
-pane.state={issues:[issue],selected:issue.uid,projects:[],views:[]}; pane.reloadList=()=>{};
+pane.state={issues:[issue],selected:issue.uid,projects:[],views:[]}; pane.board={}; pane.reloadList=()=>{};
 let pending; const cx={notify(){},spawn(fn){pending=fn(cx);}};
 pane.pageAction('switch',{name:'working'},cx); await pending; assert.equal(pane.context.daemon,'working'); assert.equal(otherPane.context.daemon,'offline');
 pane.state.issues=[issue]; pane.state.selected=issue.uid; pane.openAgentPicker(cx); assert.equal(overlay.props.daemon,'working');
