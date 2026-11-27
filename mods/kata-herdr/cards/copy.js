@@ -63,9 +63,6 @@ export function duplicateNotice(refs) {
   return `${head}. Create anyway adds yours too.`;
 }
 
-/** The toast when a second claim or reopen is pressed before the first returns. */
-export const BUSY_TITLE = 'Another Issue action is still running';
-
 const ref = item => item?.short_id ? `#${item.short_id}` : 'the Issue';
 
 /** The success toast's title, from the action and the Issue it touched. */
@@ -79,10 +76,4 @@ export function successTitle(kind, issue) {
 export function failureTitle(kind, issue) {
   const r = ref(issue);
   return {claim: `Cannot claim ${r}`, reopen: `Cannot reopen ${r}`}[kind] || `Cannot update ${r}`;
-}
-
-/** The pane's footer line while a cardless write is out. */
-export function pendingLabel(kind, issue) {
-  const r = ref(issue);
-  return {claim: `Claiming ${r}…`, reopen: `Reopening ${r}…`}[kind] || `Saving ${r}…`;
 }

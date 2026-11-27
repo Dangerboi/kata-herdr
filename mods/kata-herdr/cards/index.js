@@ -13,7 +13,7 @@
 //            error is Kata's raw message (the card words it with sentence()) or invalid()'s text;
 //            notice is shown as given; remedy, when set, is the whole primary-button label.
 //   words:   conflictNotice(kind, changed, issue), duplicateNotice(refs), remedyLabel(kind, issue),
-//            successTitle, failureTitle, pendingLabel, BUSY_TITLE.
+//            successTitle, failureTitle.
 //   close:   this.card.release()
 // The draft survives every refusal.
 import { CARD_WIDTH } from './form.js';
@@ -44,4 +44,4 @@ export function openCard(props, cx) {
   return new Card(props, cx);
 }
 
-export { sentence, conflictNotice, duplicateNotice, remedyLabel, successTitle, failureTitle, pendingLabel, BUSY_TITLE } from './copy.js';
+export { sentence, conflictNotice, duplicateNotice, remedyLabel, successTitle, failureTitle } from './copy.js';

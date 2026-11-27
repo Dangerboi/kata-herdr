@@ -53,12 +53,12 @@ export function renderConnectionWarning(state, t, _handlers) {
 const WRITE_HINTS = 'N new · E edit · T claim · X close · C comment';
 export function renderFooter(state, t, _handlers) {
   const comments = state.tab === 'comments' && (state.detail?.comments || []).length > 0;
-  const hints = state.action ? state.action : state.focus === 'detail'
+  const hints = state.focus === 'detail'
     ? `${comments ? '↑↓ comment · Shift+R reply · ' : ''}${WRITE_HINTS} · ←→ tab · ${state.wide ? 'Tab list' : 'Esc back'}`
     : `${WRITE_HINTS} · ↑↓ move · ←→ fold · Enter open · Ctrl+R refresh`;
   const index = state.rows.findIndex(row => row.issue.uid === state.selected);
   return h_flex().h(FOOTER_H).flex_none().px(14).gap(8).items_center().border_t(1).border_color(t.border).text_size(11).text_color(t.dim)
-    .child(div().flex_1().min_w(0).truncate().when(Boolean(state.action), el => el.text_color(t.muted)).child(hints))
+    .child(div().flex_1().min_w(0).truncate().child(hints))
     .when(state.rows.length > 0, el => el.child(div().flex_none().child(`${index >= 0 ? index + 1 : 0} of ${state.rows.length}`)));
 }
 

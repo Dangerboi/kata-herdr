@@ -8,7 +8,7 @@ import { renderList } from './view/list.js';
 import { renderDetail } from './view/detail.js';
 import { renderHeader, renderFooter, renderEmpty, renderConnectionWarning } from './view/chrome.js';
 import { actionArgs, changedFields } from './lib/actions.js';
-import { CARD_WIDTH, cardProps, openCard, successTitle, failureTitle, pendingLabel } from './cards/index.js';
+import { CARD_WIDTH, cardProps, openCard, successTitle, failureTitle } from './cards/index.js';
 import { conflictNotice, duplicateNotice, remedyLabel } from './cards/copy.js';
 
 export default class Kata extends View {
@@ -34,7 +34,6 @@ export default class Kata extends View {
       follow: (ref, cx) => this.follow(ref, cx),
       refresh: cx => this.refresh(cx),
       showTab: (tab, cx) => { this.handle.focus(); this.state.focus = 'detail'; this.state.tab = tab; cx.notify(); },
-      selectComment: (index, cx) => { this.state.commentIndex = index; cx.notify(); },
       act: (action, cx, reply) => this.act(action, cx, reply),
       back: cx => this.back(cx),
     };
@@ -154,17 +153,16 @@ export default class Kata extends View {
   quickWrite(action, issue, cx) {
     if (!issue) return;
     if (this.writeBusy) { notify({title: 'Another Issue action is still running', level: 'error'}); return; }
-    this.writeBusy = true; this.state.action = pendingLabel(action, issue); cx.notify();
+    this.writeBusy = true;
     cx.spawn(async cx => {
       try {
         await this.commit(action, actionArgs(action, {ref: issue.qualified_id || issue.short_id}), this.context, issue, false);
       } catch (error) { notify({title: failureTitle(action, issue), body: error.message || String(error), level: 'error'}); }
-      finally { this.writeBusy = false; this.state.action = null; cx.notify(); }
+      finally { this.writeBusy = false; }
     });
   }
   act(action, cx, reply) {
-    const s = this.state, selected = s.issues.find(i => i.uid === s.selected);
-    const issue = selected;
+    const s = this.state, issue = s.issues.find(i => i.uid === s.selected);
     if (action === 'create') { this.openCard('create'); return; }
     if (!issue) return;
     if (action === 'child') { this.openCard('create', {parent: issue}); return; }

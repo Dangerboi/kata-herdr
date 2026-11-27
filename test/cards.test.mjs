@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
-import {refValue, splitLabels, evidenceLines, excerpt, sentence, successTitle, failureTitle, pendingLabel, reason} from '../mods/kata-herdr/cards/copy.js';
+import {refValue, splitLabels, evidenceLines, excerpt, sentence, successTitle, failureTitle, reason} from '../mods/kata-herdr/cards/copy.js';
 
 const stub = new URL('./stubs/gpui.mjs', import.meta.url).href;
 registerHooks({resolve: (specifier, context, next) =>
@@ -26,7 +26,6 @@ test('refusals and toasts read as sentences', () => {
   assert.equal(successTitle('create', {short_id: 'ab12'}), 'Created #ab12');
   assert.equal(successTitle('comment', null), 'Commented on the Issue');
   assert.equal(failureTitle('claim', {short_id: 'ab12'}), 'Cannot claim #ab12');
-  assert.equal(pendingLabel('reopen', {short_id: 'ab12'}), 'Reopening #ab12…');
 });
 
 test('create card keeps literal text and prefills the parent', () => {

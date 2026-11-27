@@ -32,8 +32,6 @@ export function actionArgs(action, data) {
       add(args, 'idempotency-key', required(d.idempotencyKey, 'Idempotency key'));
       return [...args, '--', required(d.ref, 'Issue')];
     case 'close':
-      if (!['done', 'wontfix', 'duplicate'].includes(d.reason)) throw new Error('Invalid close reason');
-      required(d.message, 'Message');
       if (d.reason === 'duplicate') add(args, 'duplicate-of', d.duplicateOf);
       else add(args, 'reason', d.reason);
       add(args, 'message', d.message);
