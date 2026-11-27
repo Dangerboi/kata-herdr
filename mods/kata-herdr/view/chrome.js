@@ -2,6 +2,7 @@
 import { div } from 'gpui-kit';
 import { v_flex, h_flex } from 'gpui-base';
 import { when } from '../lib/format.js';
+import { collectionTitle } from './collections.js';
 
 export const HEADER_H = 42, WARNING_H = 26, FOOTER_H = 26;
 const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
@@ -61,10 +62,11 @@ export function renderFooter(state, t, _handlers) {
   const hints = state.focus === 'detail'
     ? `${comments ? '↑↓ comment · Shift+R reply · ' : ''}${WRITE_HINTS} · ←→ tab · ${state.wide ? 'Tab list' : 'Esc back'}`
     : `${WRITE_HINTS} · ${COLLECTION_HINTS} · ↑↓ move · ←→ fold · Enter open · Ctrl+R refresh`;
-  const index = state.rows.findIndex(row => row.issue?.uid === state.selected);
+  // Count Issues, not render rows: group headings are rows too.
+  const issues = state.rows.filter(row => row.issue), index = issues.findIndex(row => row.issue.uid === state.selected);
   return h_flex().h(FOOTER_H).flex_none().px(14).gap(8).items_center().border_t(1).border_color(t.border).text_size(11).text_color(t.dim)
-    .child(div().flex_1().min_w(0).truncate().child(hints))
-    .when(state.rows.length > 0, el => el.child(div().flex_none().child(`${index >= 0 ? index + 1 : 0} of ${state.rows.length}`)));
+    .child(div().flex_1().min_w(0).truncate().when(Boolean(state.action), el => el.text_color(t.muted)).child(hints))
+    .when(issues.length > 0, el => el.child(div().flex_none().child(`${index >= 0 ? index + 1 : 0} of ${issues.length}`)));
 }
 
 export function message(state) {
@@ -77,7 +79,33 @@ export function message(state) {
     return {title: 'Cannot reach kata', detail: String(error.message || '').split('\n')[0], retry: true};
   }
   if (!state.lastOk) return {title: 'Loading issues…'};
-  return {title: 'No Issues', detail: 'N creates one.', create: true};
+  return collectionEmpty(state);
+}
+
+const EMPTY = {
+  inbox: 'Inbox is empty', today: 'Nothing due today', upcoming: 'Nothing scheduled ahead',
+  deadlines: 'No deadlines', 'all-open': 'No open Issues', logbook: 'No closed Issues',
+};
+
+/** Why a read that worked shows no Issues: a gone Project, filters, a missing Inbox, or an empty Collection. */
+export function collectionEmpty(state) {
+  const key = state.collection || {}, title = collectionTitle(state), f = state.filters || {};
+  if (state.error) return {title: `Cannot read ${title || 'Issues'}`, detail: String(state.error.message || '').split('\n')[0], retry: true};
+  if (key.view === 'project' && !(state.projects || []).some(p => p.uid === key.projectUid)) {
+    return state.activeView
+      ? {title: 'This view’s Project is gone', detail: 'Its Project was removed or archived. In the Menu’s Views, F2 edits or deletes it.'}
+      : {title: 'Project gone', detail: 'It was removed or archived. Esc opens the Menu.'};
+  }
+  const total = state.counts?.total ?? 0;
+  if (total > 0 && (f.status || f.owner || (f.labels || []).length || state.text)) {
+    return {title: 'No Issues match', detail: `${total} ${total === 1 ? 'Issue' : 'Issues'} in ${title}, none pass the filters. Shift+C clears them.`};
+  }
+  if (key.view === 'inbox' && !(state.projects || []).some(p => p.metadata?.role === 'inbox')) {
+    return {title: 'No Inbox Project', detail: 'Give a Project the inbox role and its open Issues collect here.'};
+  }
+  if (key.view === 'project' || !key.view) return {title: 'No Issues', detail: 'N creates one.', create: true};
+  const bound = state.boundProject;
+  return {title: EMPTY[key.view] || 'No Issues', detail: bound ? `N creates one in ${bound.name}.` : '', create: Boolean(bound)};
 }
 
 export function renderEmpty(state, t, handlers) {

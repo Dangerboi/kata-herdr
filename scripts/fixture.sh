@@ -40,6 +40,11 @@ done
 }
 kata projects create example-project --json > /dev/null
 kata init --project example-project --json > /dev/null
+kata projects create other-project --json > /dev/null
+kata create 'Other project issue' --project other-project --json > /dev/null
+# A comment must never be mistaken for the binding.
+{ printf '# name = "other-project"\n'; cat .kata.toml; } > .kata.fixture.toml
+mv .kata.fixture.toml .kata.toml
 parent=$(kata create 'Fixture parent' --body 'Synthetic **Markdown** body.' --priority 1 --owner fixture@example.invalid --json | jq -r '.issue.short_id')
 child=$(kata create 'First child' --parent "$parent" --json | jq -r '.issue.short_id')
 kata create 'Second child' --parent "$parent" --related "$child" --json > /dev/null

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FIXED, inboxProjectIds, localDay, members, groupIssues } from '../mods/kata-herdr/lib/collections.js';
-import { apply, toArgs, readViews, saveView, deleteView } from '../mods/kata-herdr/lib/filters.js';
+import { apply, readViews, saveView, deleteView } from '../mods/kata-herdr/lib/filters.js';
 import { activeProject, readCollection } from '../mods/kata-herdr/lib/collection-query.js';
 
 const day = '2030-12-01';
@@ -29,26 +29,23 @@ test('projected planning dates stay calendar days while closed instants use loca
   assert.equal(members('upcoming', raw, ids, '2030-11-30'), true);
   assert.equal(localDay('2026-03-08T09:30:00Z', 'America/Los_Angeles'), '2026-03-08');
   assert.equal(localDay('2026-11-01T08:30:00Z', 'America/Los_Angeles'), '2026-11-01');
-  assert.equal(groupIssues('logbook', [issue({ status: 'closed', closed_at: '2030-12-01T01:00:00Z' })], ids, day, 'America/Los_Angeles')[0].title, '2030-11-30');
+  assert.equal(groupIssues('logbook', [issue({ status: 'closed', closed_at: '2030-12-01T01:00:00Z' })], day, 'America/Los_Angeles')[0].title, '2030-11-30');
 });
 
 test('grouping sorts by project name and preserves separate projects and issue identities', () => {
   const rows = ['tern', 'app 2', 'tern-kata', 'app', 'app'].map((name, i) => issue({ uid: `u${i}`, project_uid: `p${i}`, project_name: name }));
-  const groups = groupIssues('all-open', rows, ids, day, 'UTC');
+  const groups = groupIssues('all-open', rows, day, 'UTC');
   assert.deepEqual(groups.map(g => g.title), ['app', 'app', 'app 2', 'tern', 'tern-kata']);
   assert.equal(new Set(groups.map(g => g.id)).size, 5);
   assert.equal(new Set(groups.flatMap(g => g.issues.map(i => i.uid))).size, 5);
-  assert.deepEqual(groupIssues('today', [issue({ uid: 'a', scheduled_on_date: day }), issue({ uid: 'b', deadline_on_date: '2030-11-30' })], ids, day, 'UTC').map(g => g.title), ['Overdue', 'Today']);
-  assert.deepEqual(groupIssues('deadlines', [issue({ uid: 'a', deadline_on_date: '2030-11-30' }), issue({ uid: 'b', deadline_on_date: '2030-11-29' })], ids, day, 'UTC')[0].issues.map(i => i.uid), ['b', 'a']);
+  assert.deepEqual(groupIssues('today', [issue({ uid: 'a', scheduled_on_date: day }), issue({ uid: 'b', deadline_on_date: '2030-11-30' })], day, 'UTC').map(g => g.title), ['Overdue', 'Today']);
+  assert.deepEqual(groupIssues('deadlines', [issue({ uid: 'a', deadline_on_date: '2030-11-30' }), issue({ uid: 'b', deadline_on_date: '2030-11-29' })], day, 'UTC')[0].issues.map(i => i.uid), ['b', 'a']);
 });
 
 test('filters use AND labels, actor and qualified ref; args are separate argv', () => {
   const f = { status: 'open', owner: '@me', labels: ['bug', 'urgent'] };
   const rows = [issue({ owner: 'alice', labels: ['bug', 'urgent'], title: 'Fix it' }), issue({ uid: 'u2', owner: 'alice', labels: ['bug'], title: 'Fix it' })];
   assert.deepEqual(apply(rows, f, 'APP#SAME', 'alice').map(i => i.uid), ['u1']);
-  assert.deepEqual(toArgs(f, 'alice'), ['--status', 'open', '--owner=alice', '--label=bug', '--label=urgent']);
-  assert.deepEqual(toArgs({ ...f, labels: ['a,b', '--urgent'] }, 'alice'), ['--status', 'open', '--owner=alice', '--label=--urgent']);
-  assert.throws(() => toArgs(f), /Actor/);
 });
 
 test('queries use project catalog, fixed status and injectable pagination', async () => {
@@ -61,10 +58,10 @@ test('queries use project catalog, fixed status and injectable pagination', asyn
   const readAll = async args => { calls.push(args); return rows; };
   const opts = { readAll, projects, filters: { status: '', owner: '@me', labels: ['bug'] }, actor: 'alice', today: day, timeZone: 'UTC' };
   const inbox = await readCollection({ ...opts, collection: 'inbox' });
-  assert.deepEqual(calls[0], ['list', '--all', '--status', 'open', '--owner=alice', '--label=bug']);
+  assert.deepEqual(calls[0], ['list', '--all', '--status', 'open']);
   assert.deepEqual(inbox.issues.map(i => i.uid), ['u1']);
   const project = await readCollection({ ...opts, collection: { view: 'project', projectUid: 'p2' } });
-  assert.deepEqual(calls[1], ['list', '--project=other', '--status', 'all', '--owner=alice', '--label=bug']);
+  assert.deepEqual(calls[1], ['list', '--project=other', '--status', 'all']);
   assert.deepEqual(project.issues.map(i => i.uid), ['u2']);
   assert.equal(project.groups[0].issues[0].project_name, 'other');
   assert.equal(activeProject(projects, 'p2').name, 'other');
@@ -72,7 +69,7 @@ test('queries use project catalog, fixed status and injectable pagination', asyn
   assert.equal((await readCollection({ ...opts, collection: { view: 'project', projectUid: 'p3' } })).issues.length, 0);
   assert.equal(calls.length, 2);
   await readCollection({ ...opts, collection: 'logbook' });
-  assert.deepEqual(calls[2], ['list', '--all', '--status', 'closed', '--owner=alice', '--label=bug']);
+  assert.deepEqual(calls[2], ['list', '--all', '--status', 'closed']);
 });
 
 test('saved views validate before every write and reject unknown schema', () => {
@@ -88,4 +85,14 @@ test('saved views validate before every write and reject unknown schema', () => 
   assert.throws(() => saveView(state, { ...view, filters: { ...filters, status: 'bogus' } }), /Invalid/);
   state = saveView(state, { ...view, name: 'Renamed' }, 'My work');
   assert.deepEqual(deleteView(state, 'renamed'), { version: 1, views: [] });
+});
+
+test('counts include members excluded by interactive filters and preserve valid saved records', async () => {
+  const rows = [issue({uid:'a', owner:'alice'}), issue({uid:'b', owner:'bob'})];
+  const result = await readCollection({readAll: async () => rows, projects: [], collection: {view:'all-open'}, filters:{...filters, owner:'alice'}, today:day});
+  assert.equal(result.total, 2); assert.deepEqual(result.issues.map(i => i.uid), ['a']);
+  assert.deepEqual(readViews({version:1, views:[view, {name:'bad'}, {...view, name:'MY WORK'}]}).views, [view]);
+  assert.throws(() => readViews({version:2, views:[view]}), /Unsupported/);
+  const invalid = {name:'bad'};
+  assert.deepEqual(saveView({version:1, views:[invalid, view]}, {...view, name:'New'}, 'My work').views, [invalid, {...view, name:'New'}]);
 });

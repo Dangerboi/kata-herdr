@@ -278,3 +278,29 @@ test('an old detail response cannot replace a later selection of the same issue'
   await task;
   assert.equal(pane.state.detail, null);
 });
+
+test('open menu isolates character keys from pane actions', () => {
+  const pane = new Kata(); let actions = 0;
+  pane.state = {menu:{open:true, level:'top', highlight:0, query:{value:() => ''}}, issues:[{uid:'a'}], selected:'a', collection:{view:'all-open'}};
+  pane.handlers = {}; pane.openCard = () => actions++; pane.quickWrite = () => actions++;
+  for (const keystroke of ['n', 't', 'r', 'c', 'shift-i']) pane.key({keystroke}, {notify(){}, stop_propagation(){}});
+  assert.equal(actions, 0);
+  assert.equal(pane.state.collection.view, 'all-open');
+});
+
+test('switch clears actionable rows before a failed reload and preserves deadline order', () => {
+  const pane = new Kata();
+  pane.state = {views:[], filters:{status:'', owner:'', labels:[]}, text:'', issues:[{uid:'old'}], rows:[{issue:{uid:'old'}}], groups:[], selected:'old', folded:new Set(), counts:{shown:1,total:1}};
+  pane.reloadList = () => {}; pane.generation = 0; pane.detailVersion = 0;
+  pane.openCollection({view:'deadlines'}, {notify(){}});
+  assert.deepEqual(pane.state.rows, []); assert.equal(pane.state.selected, null);
+  pane.state.groups = [{id:'0-overdue', title:'Overdue', issues:[{uid:'early', qualified_id:'p#early', updated_at:'1'}, {uid:'late', qualified_id:'p#late', updated_at:'2'}]}];
+  pane.rebuild();
+  assert.deepEqual(pane.state.rows.filter(r => r.issue).map(r => r.issue.uid), ['early','late']);
+});
+
+test('tweaking a saved view clears its active name', () => {
+  const pane = new Kata(); pane.generation = 0; pane.reloadList = () => {};
+  pane.state = {activeView:'Mine', views:[{name:'Mine', filters:{status:'', owner:'', labels:[]}, text:''}], filters:{status:'open', owner:'', labels:[]}, text:''};
+  pane.invalidate({}); assert.equal(pane.state.activeView, null);
+});

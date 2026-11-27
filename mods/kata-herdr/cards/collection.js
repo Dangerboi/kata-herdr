@@ -10,6 +10,10 @@ import { FIXED } from '../lib/collections.js';
 import { validateFilters, validateView } from '../lib/filters.js';
 
 export const STATUSES = [{value: '', label: 'Any'}, {value: 'open', label: 'Open'}, {value: 'closed', label: 'Closed'}];
+/** Status values that can match something on a base. Every fixed Collection already fixes status
+ *  (Logbook closed, the rest open), so the opposite one is offered only on a Project base. */
+export const statusValues = base => !base?.view || base.view === 'project' ? STATUSES.map(s => s.value)
+  : ['', base.view === 'logbook' ? 'closed' : 'open'];
 export const NAME_MAX = 64;
 const EMPTY = {status: '', owner: '', labels: []};
 
@@ -19,19 +23,23 @@ class FilterFields extends Form {
     super(props, cx);
     const f = {...EMPTY, ...(this.props.filters || {})};
     this.status = f.status || '';
+    this.clampStatus(this.props.base);
     this.text('owner', {placeholder: 'Anyone (type a name or @me)', value: f.owner || '', submits}, cx);
     this.text('labels', {placeholder: 'Any label', value: (f.labels || []).join(', '), submits}, cx);
     this.text('search', {placeholder: 'No search', value: this.props.text || '', submits}, cx);
   }
+  clampStatus(base) { if (!statusValues(base).includes(this.status)) this.status = ''; }
   filters() { return {status: this.status, owner: this.value('owner').trim(), labels: splitLabels(this.value('labels'))}; }
   search() { return this.value('search').trim(); }
   filterInvalid() {
     try { validateFilters(this.filters()); } catch { return 'Remove control characters from Owner or Labels.'; }
     return /[\u0000-\u001f\u007f-\u009f]/u.test(this.search()) ? 'Remove control characters from Search.' : null;
   }
-  filterFields(t, id, tab) {
+  filterFields(t, id, tab, base) {
+    const values = statusValues(base), fixed = FIXED.find(f => f.view === base?.view);
     return [
-      field(t, 'Status', segmented(`${id}-status`, STATUSES, this.status, t, tab, v => { this.status = v; })),
+      field(t, 'Status', segmented(`${id}-status`, STATUSES.filter(s => values.includes(s.value)), this.status, t, tab, v => { this.status = v; }),
+        fixed ? (base.view === 'logbook' ? 'Logbook shows closed Issues only.' : `${fixed.title} shows open Issues only.`) : ''),
       field(t, 'Owner', this.input('owner', t, tab + 3), '@me means you.'),
       field(t, 'Labels', this.input('labels', t, tab + 4), 'Comma-separated; every one must match.'),
       field(t, 'Search', this.input('search', t, tab + 5), 'Matches title, body or #id.'),
@@ -45,7 +53,7 @@ export class FilterCard extends FilterFields {
   invalid() { return this.filterInvalid(); }
   render(status, t, h) {
     return this.frame({t, h, status, title: 'Filter', primary: 'Apply', hint: 'Ctrl+S applies · Esc cancels',
-      fields: this.filterFields(t, 'kata-filter', 1)});
+      fields: this.filterFields(t, 'kata-filter', 1, this.props.base)});
   }
 }
 
@@ -56,6 +64,9 @@ export class ViewCard extends FilterFields {
     this.kind = 'view';
     this.previous = previous;
     this.base = {...(previous?.base || this.props.base || {view: 'all-open'})};
+    // The Project the card opened with stays a Base choice while the user tries fixed ones.
+    this.projectBase = this.base.view === 'project' ? {...this.base} : null;
+    this.clampStatus(this.base);
     this.confirming = false;
     this.text('name', {placeholder: 'Name', value: previous?.name || '', submits: true}, cx);
     this.focusFirst(cx, 'name');
@@ -63,13 +74,13 @@ export class ViewCard extends FilterFields {
   name() { return this.value('name').trim(); }
   baseOptions() {
     const options = FIXED.map(f => ({value: f.view, label: f.title}));
-    if (this.base.view === 'project') {
-      const project = (this.props.projects || []).find(p => p.uid === this.base.projectUid);
+    if (this.projectBase) {
+      const project = (this.props.projects || []).find(p => p.uid === this.projectBase.projectUid);
       options.unshift({value: 'project', label: project?.name || '(Project gone)'});
     }
     return options;
   }
-  pickBase(value) { this.base = value === 'project' ? {...(this.previous?.base || this.props.base)} : {view: value}; }
+  pickBase(value) { this.base = value === 'project' ? {...this.projectBase} : {view: value}; this.clampStatus(this.base); }
   view() {
     const base = this.base.view === 'project' ? {view: 'project', projectUid: this.base.projectUid} : {view: this.base.view};
     return {name: this.name(), base, filters: this.filters(), text: this.search()};
@@ -104,8 +115,9 @@ export class ViewCard extends FilterFields {
       fields: [
         field(t, 'Name', this.input('name', t, 1), 'Shown under Views in the Menu.', n ? {text: `${n}/${NAME_MAX}`, ok: n <= NAME_MAX} : null),
         field(t, 'Base', segmented('kata-view-base', this.baseOptions(), this.base.view, t, 2, v => this.pickBase(v)),
-          this.base.view === 'project' ? 'The view opens nothing if its Project is gone.' : ''),
-        ...this.filterFields(t, 'kata-view', 10),
+          this.base.view !== 'project' ? '' : (this.props.projects || []).some(p => p.uid === this.base.projectUid)
+            ? 'The view opens nothing if its Project is gone.' : 'This Project is gone. Pick another Base, or Ctrl+D to delete.'),
+        ...this.filterFields(t, 'kata-view', 10, this.base),
       ]});
   }
 }

@@ -56,7 +56,8 @@ export function levelItems(s, level) {
     return [
       ...views.map(v => {
         const gone = v.base.view === 'project' && !known.has(v.base.projectUid);
-        return {id: `view:${v.name}`, kind: 'view', label: v.name, view: v, disabled: gone,
+        // A view whose Project is gone cannot open, but stays reachable so F2 can edit or delete it.
+        return {id: `view:${v.name}`, kind: 'view', label: v.name, view: v, unavailable: gone,
           detail: gone ? '(Project gone)' : v.base.view === 'project' ? projects.find(p => p.uid === v.base.projectUid).name
             : FIXED.find(f => f.view === v.base.view)?.title ?? ''};
       }),
@@ -81,7 +82,7 @@ export function menuItems(s, query = s.menu?.query?.value() ?? '') {
 
 /** Runs one row: open a Collection or saved view, descend a level, or start a new view. */
 export function choose(item, s, h, cx) {
-  if (!item || item.disabled) return;
+  if (!item || item.unavailable) return;
   const m = s.menu;
   if (item.kind === 'level') { m.level = item.level; m.highlight = 0; m.query.set_value(''); m.query.focus(); cx.notify(); return; }
   if (item.kind === 'collection') h.openCollection(item.key, cx);
@@ -97,10 +98,9 @@ function up(s, h, cx) {
   h.closeMenu(cx);
 }
 
-/** Keeps the highlight inside the rows and off a disabled one (a view whose Project is gone). */
+/** Keeps the highlight inside the rows. */
 function settle(m, items) {
   if (m.highlight >= items.length) m.highlight = Math.max(0, items.length - 1);
-  if (items[m.highlight]?.disabled) { const i = items.findIndex(x => !x.disabled); if (i >= 0) m.highlight = i; }
 }
 
 /** Keys while the menu has the keyboard. Returns true when it used the key. */
@@ -109,12 +109,7 @@ export function menuKey(event, s, h, cx) {
   if (!m?.open) return false;
   const key = event.keystroke, items = menuItems(s), query = m.query.value();
   settle(m, items);
-  const step = d => {
-    if (!items.length) return;
-    let i = m.highlight;
-    for (let n = 0; n < items.length; n++) { i = (i + d + items.length) % items.length; if (!items[i].disabled) break; }
-    m.highlight = i; cx.notify();
-  };
+  const step = d => { if (items.length) { m.highlight = (m.highlight + d + items.length) % items.length; cx.notify(); } };
   if (key === 'down' || key === 'ctrl-n') step(1);
   else if (key === 'up' || key === 'ctrl-p') step(-1);
   else if (key === 'enter' || key === 'right' && !query) choose(items[Math.min(m.highlight, items.length - 1)], s, h, cx);
@@ -130,8 +125,8 @@ function item(entry, index, s, t, h) {
   const m = s.menu, lit = index === m.highlight, current = entry.kind === 'collection' && !s.activeView && sameKey(entry.key, s.collection)
     || entry.kind === 'view' && s.activeView === entry.view.name;
   return h_flex().id(`kata-menu-${entry.id}`).h(ITEM_H).flex_none().mx(6).px(8).gap(8).items_center().rounded(6).text_size(13)
-    .when(entry.disabled, el => el.text_color(t.dim))
-    .when(!entry.disabled, el => el.cursor_pointer().text_color(current ? t.foreground : t.muted)
+    .when(entry.unavailable, el => el.text_color(t.dim))
+    .when(!entry.unavailable, el => el.cursor_pointer().text_color(current ? t.foreground : t.muted)
       .on_click((_e, cx) => choose(entry, s, h, cx)).hover(st => st.bg(t.hover).text_color(t.foreground)))
     .when(lit, el => el.bg(t.selected).text_color(t.foreground))
     .when(current, el => el.font_medium())
@@ -158,7 +153,8 @@ function menuBody(s, t, h) {
       .when(!items.length && Boolean(query), el => el.child(div().px(14).py(6).text_size(12).text_color(t.dim).child(`Nothing matches "${query}".`)))
       .when(m.level === 'views' && Boolean(s.viewsError), el => el.child(div().px(14).py(6).text_size(12).text_color(t.blocked).child(s.viewsError))))
     .child(div().flex_none().h(24).px(14).flex().items_center().border_t(1).border_color(t.border).text_size(11).text_color(t.dim)
-      .child(m.level === 'top' ? 'Enter opens · Esc closes' : m.level === 'views' ? 'F2 edits · Esc back' : 'Enter opens · Esc back'));
+      .child(m.level === 'top' ? 'Enter opens · Esc closes' : m.level !== 'views' ? 'Enter opens · Esc back'
+        : items[m.highlight]?.unavailable ? 'Project gone · F2 edits or deletes · Esc back' : 'F2 edits · Esc back'));
 }
 
 /** Wide panes: the menu as a 220px left sidebar, always shown. Null when the pane is narrow. */

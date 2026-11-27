@@ -60,11 +60,10 @@ export function groupOf(def, issue, today, timeZone) {
 }
 
 const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-export function groupIssues(def, issues, inboxProjects, today, timeZone) {
+export function groupIssues(def, issues, today, timeZone) {
   const view = typeof def === 'string' ? def : def.view;
   const groups = new Map();
   for (const issue of issues) {
-    if (!members(def, issue, inboxProjects, today)) continue;
     const group = groupOf(def, issue, today, timeZone);
     if (!group) continue;
     if (!groups.has(group.id)) groups.set(group.id, { ...group, issues: [] });

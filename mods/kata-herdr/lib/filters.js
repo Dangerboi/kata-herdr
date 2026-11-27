@@ -24,17 +24,6 @@ export function apply(issues, filters, text = '', actor = '') {
     (!query || [issue.title, issue.body, issue.short_id, issue.qualified_id].some(value => (value ?? '').toLowerCase().includes(query))));
 }
 
-export function toArgs(filters, actor = '') {
-  const f = validateFilters(filters);
-  if (f.owner === '@me' && !actor) throw new Error('Actor required for @me');
-  const args = [];
-  if (f.status) args.push('--status', f.status);
-  if (f.owner) args.push(`--owner=${f.owner === '@me' ? actor : f.owner}`);
-  // Cobra's string-slice flag splits commas. Keep such labels client-side.
-  for (const label of f.labels) if (!label.includes(',')) args.push(`--label=${label}`);
-  return args;
-}
-
 export function validateView(view) {
   if (!exact(view, ['name', 'base', 'filters', 'text']) || !cleanString(view.name) ||
       !view.name.trim() || view.name !== view.name.trim() || [...view.name].length > 64 ||
@@ -52,9 +41,10 @@ export function validateView(view) {
 export function readViews(value) {
   if (value == null) return { version: 1, views: [] };
   if (!exact(value, ['version', 'views']) || value.version !== 1 || !Array.isArray(value.views)) throw new Error('Unsupported or invalid saved views');
-  const views = value.views.map(validateView);
-  const names = views.map(v => v.name.toLowerCase());
-  if (new Set(names).size !== names.length) throw new Error('Duplicate saved view');
+  const views = [], names = new Set();
+  for (const entry of value.views) {
+    try { const view = validateView(entry), name = view.name.toLowerCase(); if (!names.has(name)) { names.add(name); views.push(view); } } catch { /* Skip invalid records in a supported envelope. */ }
+  }
   return { version: 1, views };
 }
 
@@ -64,14 +54,20 @@ export function saveView(value, view, previousName = null) {
   const old = previousName == null ? -1 : state.views.findIndex(v => v.name.toLowerCase() === previousName.toLowerCase());
   if (previousName != null && old < 0) throw new Error('Saved view not found');
   if (state.views.some((v, i) => i !== old && v.name.toLowerCase() === next.name.toLowerCase())) throw new Error('Duplicate saved view');
-  if (old < 0) state.views.push(next); else state.views[old] = next;
-  return state;
+  const records = value == null ? [] : [...value.views];
+  if (old < 0) records.push(next);
+  else {
+    const index = records.findIndex(record => { try { return validateView(record).name.toLowerCase() === previousName.toLowerCase(); } catch { return false; } });
+    records[index] = next;
+  }
+  return {version: 1, views: records};
 }
 
 export function deleteView(value, name) {
   const state = readViews(value);
-  const index = state.views.findIndex(v => v.name.toLowerCase() === name.toLowerCase());
-  if (index < 0) throw new Error('Saved view not found');
-  state.views.splice(index, 1);
-  return state;
+  if (!state.views.some(v => v.name.toLowerCase() === name.toLowerCase())) throw new Error('Saved view not found');
+  const records = [...value.views];
+  const index = records.findIndex(record => { try { return validateView(record).name.toLowerCase() === name.toLowerCase(); } catch { return false; } });
+  records.splice(index, 1);
+  return {version: 1, views: records};
 }

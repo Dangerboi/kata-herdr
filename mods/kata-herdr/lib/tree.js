@@ -1,4 +1,4 @@
-export function nest(issues) {
+export function nest(issues, preserveOrder = false) {
   const nodes = new Map(issues.map(issue => [issue.qualified_id, {issue, children: []}]));
   const roots = [];
   for (const node of nodes.values()) {
@@ -9,7 +9,7 @@ export function nest(issues) {
     list.sort((a, b) => String(b.issue.updated_at || '').localeCompare(String(a.issue.updated_at || '')));
     for (const node of list) sort(node.children);
   };
-  sort(roots);
+  if (!preserveOrder) sort(roots);
   return roots;
 }
 export function flatten(roots, folded) {
