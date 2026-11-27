@@ -112,8 +112,8 @@ export function menuKey(event, s, h, cx) {
   const key = event.keystroke, items = menuItems(s), query = m.query.value();
   settle(m, items);
   const step = d => { if (items.length) { m.highlight = (m.highlight + d + items.length) % items.length; cx.notify(); } };
-  if (key === 'down' || key === 'ctrl-n') step(1);
-  else if (key === 'up' || key === 'ctrl-p') step(-1);
+  if (key === 'down') step(1);
+  else if (key === 'up') step(-1);
   else if (key === 'enter' || key === 'right' && !query) choose(items[Math.min(m.highlight, items.length - 1)], s, h, cx);
   else if (key === 'escape') { if (query) { m.query.set_value(''); m.highlight = 0; cx.notify(); } else up(s, h, cx); }
   else if (key === 'backspace' || key === 'left') { if (query) return false; if (m.level === 'top') return key === 'backspace'; up(s, h, cx); }

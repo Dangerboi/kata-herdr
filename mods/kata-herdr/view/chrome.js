@@ -58,7 +58,7 @@ export function renderConnectionWarning(state, t, _handlers) {
 
 // The write keys come first: they are what the footer is there to teach.
 const WRITE_HINTS = 'N new · E edit · T claim · X close · C comment';
-// Collections keys. Clearing filters is left to the context line's chips until its chord is settled.
+// Collections keys.
 const COLLECTION_HINTS = 'Esc menu · / search · Shift+S status · Shift+F filter · Shift+P projects · Shift+I inbox · Shift+C clear';
 export function renderFooter(state, t, _handlers) {
   const comments = state.tab === 'comments' && (state.detail?.comments || []).length > 0;

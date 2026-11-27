@@ -6,39 +6,33 @@ export const FIXED = Object.freeze([
   { view: 'all-open', title: 'All Open' }, { view: 'logbook', title: 'Logbook' },
 ]);
 
-export function localDay(value, timeZone) {
+export function localDay(value) {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) throw new Error('Invalid instant');
-  if (!timeZone) return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
-  const part = name => parts.find(p => p.type === name).value;
-  return `${part('year')}-${part('month')}-${part('day')}`;
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
 export function inboxProjectIds(projects) {
   return new Set(projects.filter(p => p.active !== false && p.metadata?.role === 'inbox').map(p => p.id));
 }
 
+// Status is already chosen by readCollection's read, so membership checks only Project and dates.
 export function members(def, issue, inboxProjects, today) {
-  const view = typeof def === 'string' ? def : def.view;
-  if (view === 'folder') return true;
-  if (view === 'project') return issue.project_uid === def.projectUid;
-  if (view === 'logbook') return issue.status === 'closed';
-  if (issue.status !== 'open') return false;
   const scheduled = issue.scheduled_on_date;
   const deadline = issue.deadline_on_date;
-  switch (view) {
+  switch (def.view) {
+    case 'folder': case 'all-open': case 'logbook': return true;
+    case 'project': return issue.project_uid === def.projectUid;
     case 'inbox': return inboxProjects.has(issue.project_id);
     case 'today': return !!((scheduled && scheduled <= today) || (deadline && deadline <= today));
     case 'upcoming': return !!scheduled && scheduled > today;
     case 'deadlines': return !!deadline;
-    case 'all-open': return true;
-    default: throw new Error(`Unknown collection: ${view}`);
+    default: throw new Error(`Unknown collection: ${def.view}`);
   }
 }
 
-export function groupOf(def, issue, today, timeZone) {
-  const view = typeof def === 'string' ? def : def.view;
+export function groupOf(def, issue, today) {
+  const view = def.view;
   const scheduled = issue.scheduled_on_date;
   const deadline = issue.deadline_on_date;
   switch (view) {
@@ -49,24 +43,24 @@ export function groupOf(def, issue, today, timeZone) {
       : deadline === today ? { id: '1-today', title: 'Today' } : { id: deadline, title: deadline };
     case 'logbook': {
       if (!issue.closed_at) return null;
-      const day = localDay(issue.closed_at, timeZone);
+      const day = localDay(issue.closed_at);
       return { id: day, title: day };
     }
     case 'all-open': {
       if (!issue.project_uid) throw new Error('Project UID required for grouping');
       return { id: JSON.stringify([issue.project_name, issue.project_uid]), title: issue.project_name };
     }
-    case 'inbox': case 'project': case 'folder': return { id: view, title: typeof def === 'string' ? (FIXED.find(x => x.view === view)?.title ?? '') : (def.title ?? '') };
+    case 'inbox': case 'project': case 'folder': return { id: view, title: '' };
     default: throw new Error(`Unknown collection: ${view}`);
   }
 }
 
 export const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
-export function groupIssues(def, issues, today, timeZone) {
-  const view = typeof def === 'string' ? def : def.view;
+export function groupIssues(def, issues, today) {
+  const view = def.view;
   const groups = new Map();
   for (const issue of issues) {
-    const group = groupOf(def, issue, today, timeZone);
+    const group = groupOf(def, issue, today);
     if (!group) continue;
     if (!groups.has(group.id)) groups.set(group.id, { ...group, issues: [] });
     groups.get(group.id).issues.push(issue);
@@ -89,7 +83,6 @@ export async function readCollection({readAll, projects, collection, filters, te
   const view = collection.view;
   const project = view === 'project' ? activeProject(projects, collection.projectUid) : null;
   if (view === 'project' && !project) return {project: null, issues: [], groups: [], total: 0};
-  if (view !== 'project' && view !== 'folder' && !FIXED.some(item => item.view === view)) throw new Error('Unknown collection');
   const status = view === 'project' || view === 'folder' ? 'all' : view === 'logbook' ? 'closed' : 'open';
   const query = ['list', ...(project ? [`--project=${project.name}`] : view === 'folder' ? [] : ['--all']), '--status', status];
   const rows = await readAll(query);

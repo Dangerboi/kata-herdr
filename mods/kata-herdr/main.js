@@ -1,6 +1,6 @@
 import { View, div } from 'gpui-kit';
 import { h_flex, v_flex, VirtualListScrollHandle, Input, InputState } from 'gpui-base';
-import { checking, closeOverlay, exec, focused, nextCommand, notify, openOverlay, panes, props as herdrProps, setShared, shared, spaces, theme, window } from 'herdr';
+import { checking, closeOverlay, exec, focused, nextCommand, notify, openOverlay, panes, props as herdrProps, setShared, shared, spaces, theme } from 'herdr';
 import { resolveFolder, canRecover, recoveredFolder } from './lib/folder.js';
 import { run, listAll, showArgs } from './lib/kata.js';
 import { visibleRows, nest, flatten, reveal } from './lib/tree.js';

@@ -12,34 +12,33 @@ const view = { name: 'My work', base: { view: 'project', projectUid: 'p1' }, fil
 
 test('membership covers all fixed collections and project identity', () => {
   assert.deepEqual(FIXED.map(f => f.view), ['inbox', 'today', 'upcoming', 'deadlines', 'all-open', 'logbook']);
-  assert.equal(members('inbox', issue(), ids, day), true);
-  assert.equal(members('inbox', issue({ project_id: 2 }), ids, day), false);
-  assert.equal(members('today', issue({ deadline_on_date: day }), ids, day), true);
-  assert.equal(members('today', issue({ scheduled_on_date: '2030-11-30' }), ids, day), true);
-  assert.equal(members('upcoming', issue({ scheduled_on_date: '2030-12-02' }), ids, day), true);
-  assert.equal(members('upcoming', issue({ scheduled_on_date: day }), ids, day), false);
-  assert.equal(members('deadlines', issue({ deadline_on_date: '2031-01-01' }), ids, day), true);
-  assert.equal(members('logbook', issue({ status: 'closed' }), ids, day), true);
-  assert.equal(members('all-open', issue({ status: 'closed' }), ids, day), false);
+  assert.equal(members({ view: 'inbox' }, issue(), ids, day), true);
+  assert.equal(members({ view: 'inbox' }, issue({ project_id: 2 }), ids, day), false);
+  assert.equal(members({ view: 'today' }, issue({ deadline_on_date: day }), ids, day), true);
+  assert.equal(members({ view: 'today' }, issue({ scheduled_on_date: '2030-11-30' }), ids, day), true);
+  assert.equal(members({ view: 'upcoming' }, issue({ scheduled_on_date: '2030-12-02' }), ids, day), true);
+  assert.equal(members({ view: 'upcoming' }, issue({ scheduled_on_date: day }), ids, day), false);
+  assert.equal(members({ view: 'deadlines' }, issue({ deadline_on_date: '2031-01-01' }), ids, day), true);
+  assert.equal(members({ view: 'logbook' }, issue({ status: 'closed' }), ids, day), true);
   assert.equal(members({ view: 'project', projectUid: 'p2' }, issue(), ids, day), false);
 });
 
 test('projected planning dates stay calendar days while closed instants use local time', () => {
   const raw = issue({ metadata: { scheduled_on: '2030-12-01T01:00:00Z' }, scheduled_on_date: day });
-  assert.equal(members('upcoming', raw, ids, '2030-11-30'), true);
-  assert.equal(localDay('2026-03-08T09:30:00Z', 'America/Los_Angeles'), '2026-03-08');
-  assert.equal(localDay('2026-11-01T08:30:00Z', 'America/Los_Angeles'), '2026-11-01');
-  assert.equal(groupIssues('logbook', [issue({ status: 'closed', closed_at: '2030-12-01T01:00:00Z' })], day, 'America/Los_Angeles')[0].title, '2030-11-30');
+  assert.equal(members({ view: 'upcoming' }, raw, ids, '2030-11-30'), true);
+  assert.equal(localDay(new Date(2030, 11, 1, 0, 30)), '2030-12-01');
+  const closed = '2030-12-01T01:00:00Z';
+  assert.equal(groupIssues({ view: 'logbook' }, [issue({ status: 'closed', closed_at: closed })], day)[0].title, localDay(closed));
 });
 
 test('grouping sorts by project name and preserves separate projects and issue identities', () => {
   const rows = ['tern', 'app 2', 'tern-kata', 'app', 'app'].map((name, i) => issue({ uid: `u${i}`, project_uid: `p${i}`, project_name: name }));
-  const groups = groupIssues('all-open', rows, day, 'UTC');
+  const groups = groupIssues({ view: 'all-open' }, rows, day);
   assert.deepEqual(groups.map(g => g.title), ['app', 'app', 'app 2', 'tern', 'tern-kata']);
   assert.equal(new Set(groups.map(g => g.id)).size, 5);
   assert.equal(new Set(groups.flatMap(g => g.issues.map(i => i.uid))).size, 5);
-  assert.deepEqual(groupIssues('today', [issue({ uid: 'a', scheduled_on_date: day }), issue({ uid: 'b', deadline_on_date: '2030-11-30' })], day, 'UTC').map(g => g.title), ['Overdue', 'Today']);
-  assert.deepEqual(groupIssues('deadlines', [issue({ uid: 'a', deadline_on_date: '2030-11-30' }), issue({ uid: 'b', deadline_on_date: '2030-11-29' })], day, 'UTC')[0].issues.map(i => i.uid), ['b', 'a']);
+  assert.deepEqual(groupIssues({ view: 'today' }, [issue({ uid: 'a', scheduled_on_date: day }), issue({ uid: 'b', deadline_on_date: '2030-11-30' })], day).map(g => g.title), ['Overdue', 'Today']);
+  assert.deepEqual(groupIssues({ view: 'deadlines' }, [issue({ uid: 'a', deadline_on_date: '2030-11-30' }), issue({ uid: 'b', deadline_on_date: '2030-11-29' })], day)[0].issues.map(i => i.uid), ['b', 'a']);
 });
 
 test('filters use AND labels, actor and qualified ref; args are separate argv', () => {
@@ -56,7 +55,7 @@ test('queries use project catalog, fixed status and injectable pagination', asyn
   const rows = [issue({ labels: ['bug'], owner: 'alice', scheduled_on_date: day }), issue({ uid: 'u2', project_id: 2, project_uid: 'p2', project_name: 'other', labels: ['bug'], owner: 'alice' })];
   const calls = [];
   const readAll = async args => { calls.push(args); return rows; };
-  const opts = { readAll, projects, filters: { status: '', owner: '@me', labels: ['bug'] }, actor: 'alice', today: day, timeZone: 'UTC' };
+  const opts = { readAll, projects, filters: { status: '', owner: '@me', labels: ['bug'] }, actor: 'alice', today: day };
   const inbox = await readCollection({ ...opts, collection: {view:'inbox'} });
   assert.deepEqual(calls[0], ['list', '--all', '--status', 'open']);
   assert.deepEqual(inbox.issues.map(i => i.uid), ['u1']);
