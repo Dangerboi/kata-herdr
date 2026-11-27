@@ -76,8 +76,11 @@ the first unlimited one, asks for `--sort created`, and kata refuses that sort
 on older daemons. The pane then shows kata's own message (for example
 "paginated list requires daemon API 0.27.0 or newer; this daemon reports
 0.26.0; upgrade the daemon") under "Kata daemon too old", not as a lost
-connection. Herdr 0.1.18 exposes no window visibility fact, so polling
-continues while a pane is open in a hidden tab.
+connection. Today, Upcoming and Deadlines need daemon API 0.36.0 or later,
+which reports the dates they are built from; with an older daemon the pane says
+so under "Kata daemon too old" instead of showing an empty list. Herdr 0.1.18
+exposes no window visibility fact, so polling continues while a pane is open in
+a hidden tab.
 
 At startup Herdr can initially expose only the space folder, before the sibling
 terminal's folder is available. Focus the Kata pane or use Refresh after the

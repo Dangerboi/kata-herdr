@@ -13,7 +13,7 @@ import { RadioGroup, Radio } from 'gpui-base';
 import { Form, field, segmented } from './form.js';
 import { splitLabels } from './copy.js';
 import { FIXED, cmp, statusValues } from '../lib/collections.js';
-import { cleanString, validateFilters, validateView } from '../lib/filters.js';
+import { cleanString, validateFilters } from '../lib/filters.js';
 
 export const STATUSES = [{value: '', label: 'Any'}, {value: 'open', label: 'Open'}, {value: 'closed', label: 'Closed'}];
 export const NAME_MAX = 64;
@@ -125,9 +125,8 @@ export class ViewCard extends FilterFields {
     const previous = this.previous?.name.toLowerCase();
     if ((this.props.names || []).some(n => n.toLowerCase() === lower && n.toLowerCase() !== previous)) return `A view named "${name}" already exists.`;
     if (!this.base) return 'Pick a Base: this folder has no Kata Project.';
-    const filters = this.filterInvalid(); if (filters) return filters;
-    try { validateView(this.view()); } catch (error) { return `${error.message}.`; }
-    return null;
+    // saveView validates the record again when the runtime saves, and the card shows its refusal.
+    return this.filterInvalid();
   }
   key(event, cx) {
     const key = event.keystroke;
