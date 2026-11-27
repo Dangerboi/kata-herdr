@@ -455,6 +455,11 @@ test('linked detail survives a failed catalog or project list and keeps retry av
     fail=false; p.reloadList(cx,true); for(let i=0;i<tasks.length;i++) await tasks[i];
     assert.equal(p.state.error,null); assert.equal(p.state.detail.issue.uid,'chosen');
     assert.ok(rendered().includes('Chosen issue'));
+    assert.equal(p.state.foreign,null); assert.equal(p.state.selected,'chosen');
+    p.back(cx); assert.equal(p.state.focus,'list'); assert.equal(p.state.selected,'chosen');
+    assert.equal(p.state.detail.issue.uid,'chosen');
+    let opened; p.openCard=(kind, props)=>{ opened={kind, ...props}; };
+    p.act('edit',cx); assert.equal(opened.issue.qualified_id,'other#abc4');
   }
 });
 

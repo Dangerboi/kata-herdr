@@ -418,7 +418,7 @@ export default class Kata extends View {
         if (link && this.link === link && linked?.value?.issue?.short_id && linked.value.issue.project_uid) {
           const issue = linked.value.issue;
           this.link = null; this.detailVersion++;
-          this.state.foreign = {qualified_id: link, short_id: issue.short_id};
+          this.state.foreign = {qualified_id: link, short_id: issue.short_id, linkedUid: issue.uid, projectUid: issue.project_uid};
           this.state.detail = linked.value; this.state.detailError = null; this.state.commentIndex = 0; this.state.focus = 'detail';
           this.state.collection = {view: 'project', projectUid: issue.project_uid};
           linkedSelected = true;
@@ -460,10 +460,12 @@ export default class Kata extends View {
         const changed = JSON.stringify(s.groups) !== JSON.stringify(result.groups);
         s.issues = result.issues; s.groups = result.groups; s.counts = {shown: result.issues.length, total: result.total};
         if (changed) this.rebuild();
-        if (linkedSelected && linkedProject) {
-          const row = s.issues.find(i => i.uid === linked.value.issue.uid);
-          if (row) { s.foreign = null; s.selected = row.uid; this.reveal(row); this.scrollToIssue(row); }
-        } else if (link && this.link === link) {
+        const retained = s.foreign;
+        if (retained?.linkedUid && collection.view === 'project' && collection.projectUid === retained.projectUid) {
+          const row = s.issues.find(i => i.uid === retained.linkedUid && i.project_uid === retained.projectUid);
+          if (row) { this.detailVersion++; s.foreign = null; s.selected = row.uid; this.reveal(row); this.scrollToIssue(row); }
+        }
+        if (!linkedSelected && link && this.link === link) {
           this.link = null;
           notify({title: 'Could not open Issue', body: linked?.error?.message || 'Issue project is unavailable.', level: 'error'});
         }
