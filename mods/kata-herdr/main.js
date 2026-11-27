@@ -77,7 +77,12 @@ export default class Kata extends View {
   }
   async close() { this.card?.release(); }
   async commit(action, args, context, issue, reply) {
-    const result = await run(exec, args, context);
+    let result;
+    try { result = await run(exec, args, context); }
+    catch (error) {
+      if (error.exitCode == null) setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
+      throw error;
+    }
     setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
     notify({title: successTitle(reply ? 'reply' : action, result.issue || issue), level: 'success'});
     return result;
@@ -89,6 +94,13 @@ export default class Kata extends View {
     const invalid = card.invalid();
     if (invalid) { status.error = invalid; cx.notify(); return; }
     const data = card.values(), signature = JSON.stringify(data);
+    if (this.sentComment && this.sentComment !== signature) {
+      this.sentComment = signature;
+      status.notice = 'The earlier comment was sent. Post this draft as a new comment?';
+      status.remedy = 'Post as new comment'; this.noticeSignature = signature;
+      cx.notify(); return;
+    }
+    this.sentComment = null;
     const replay = this.pendingRequest?.signature === signature ? this.pendingRequest : null;
     const duplicate = this.duplicate?.signature === signature;
     if (!duplicate) this.duplicate = null;
@@ -117,6 +129,11 @@ export default class Kata extends View {
         await this.commit(card.kind, request.args, request.context, request.issue, request.reply);
         this.pendingRequest = null; this.duplicate = null;
         if (JSON.stringify(card.values()) === signature) closeOverlay(this.cardProps.overlay);
+        else if (card.kind === 'comment') {
+          this.sentComment = true;
+          status.notice = 'Comment sent. Your changed draft is still here.';
+          this.noticeSignature = JSON.stringify(card.values());
+        }
       } catch (error) {
         status.error = error.message || String(error);
         this.pendingRequest = request && error.exitCode == null ? request : null;

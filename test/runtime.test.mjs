@@ -6,15 +6,36 @@ const herdr = new URL('./stubs/herdr.mjs', import.meta.url).href;
 registerHooks({resolve: (specifier, context, next) => specifier === 'herdr' ? {url:herdr, shortCircuit:true} :
   specifier === 'gpui-kit' || specifier === 'gpui-base' ? {url:gpui, shortCircuit:true} : next(specifier, context)});
 const {default: Kata} = await import('../mods/kata-herdr/main.js');
+const {openCard, cardProps} = await import('../mods/kata-herdr/cards/index.js');
 const ok = issue => ({code:0, stdout:JSON.stringify({kata_api_version:1,issue})});
 const refusal = (code, message, candidates) => ({code:1,stderr:JSON.stringify({error:{code,message,data:{candidates}}})});
 function setup(card, exec) {
-  const calls=[], closed=[], notices=[];
-  globalThis.herdrFixture={exec:async (_, args) => {calls.push(args); return exec(args);},notify:n=>notices.push(n),setShared(){},closeOverlay:id=>closed.push(id)};
+  const calls=[], closed=[], notices=[], changes=[];
+  globalThis.herdrFixture={exec:async (_, args) => {calls.push(args); return exec(args);},notify:n=>notices.push(n),setShared:(...args)=>changes.push(args),closeOverlay:id=>closed.push(id)};
   const pane=new Kata(); Object.assign(pane,{card,context:{folder:'/fixture'},cardProps:{overlay:'o', issue:{short_id:'id'}},cardStatus:{}});
   let task; const cx={notify(){},spawn(fn){task=fn(cx);}};
-  return {pane,calls,closed,notices,save:async()=>{pane.saveCard(cx); await task;}};
+  return {pane,calls,closed,notices,changes,save:async()=>{pane.saveCard(cx); await task;}};
 }
+const cardCx={focus_handle:()=>({focus(){},release(){}}),timer:{after(){}}};
+test('real comment card keeps a changed draft and asks before posting it again', async () => {
+  let finish; const issue={qualified_id:'p#id',short_id:'id'};
+  const card=openCard(cardProps('comment',{issue}),cardCx);
+  const type=text=>card.texts.get('body').state.set_value(text);
+  type('first');
+  let posts=0;
+  const t=setup(card,()=>++posts===1 ? new Promise(r=>finish=r) : Promise.resolve(ok(issue)));
+  const pending=t.save(); type('first plus more'); finish(ok(issue)); await pending;
+  assert.equal(card.values().body,'first plus more'); assert.match(t.pane.cardStatus.notice,/sent/i);
+  await t.save(); assert.equal(t.calls.length,1); assert.match(t.pane.cardStatus.remedy,/new comment/i);
+  type('another draft'); await t.save(); assert.equal(t.calls.length,1);
+  await t.save(); assert.equal(t.calls.length,2); assert.ok(t.calls[1].includes('--body=another draft')); assert.deepEqual(t.closed,['o']);
+});
+test('an unparseable successful write refreshes other panes', async () => {
+  const card=openCard(cardProps('comment',{issue:{qualified_id:'p#id',short_id:'id'}}),cardCx);
+  card.texts.get('body').state.set_value('draft');
+  const t=setup(card,async()=>({code:0,stdout:'garbage'}));
+  await t.save(); assert.match(t.pane.cardStatus.error,/Invalid kata JSON/); assert.equal(t.changes.length,1);
+});
 test('edit conflict keeps draft and acknowledges only touched fields', async () => {
   let data={ref:'p#id',body:'draft'};
   const card={kind:'edit', shown:{body:'old',owner:''}, invalid:()=>null, values:()=>data, guard:()=>Object.keys(data).filter(k=>k!=='ref')};
