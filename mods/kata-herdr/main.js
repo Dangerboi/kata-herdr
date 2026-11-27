@@ -74,6 +74,7 @@ export default class Kata extends View {
     if (!location || location.folder === this.context.folder && location.machine === this.context.machine) return;
     this.context = {...this.context, ...location};
     this.page = {limit: 0};
+    if (this.autoCollection) { this.state.collection = null; this.autoCollection = false; }
     this.recoverable = false;
     Object.assign(this.state, {project: '', issues: [], rows: [], selected: null, folded: new Set(), detail: null, detailError: null, error: null, lastOk: null});
     cx.notify();
@@ -244,10 +245,11 @@ export default class Kata extends View {
   invalidate(cx) {
     const s = this.state, saved = s.views?.find(v => v.name === s.activeView);
     if (saved && (JSON.stringify(saved.filters) !== JSON.stringify(s.filters) || saved.text !== s.text)) s.activeView = null;
-    this.generation++; this.reloadList(cx);
+    this.generation++; this.reloadList(cx, true);
   }
   openCollection(key, cx, activeView = null) {
     this.detailVersion++;
+    this.autoCollection = false;
     const s = this.state; s.collection = {...key};
     s.filters = normalizeStatus(s.filters, key);
     s.activeView = activeView; s.selected = null; s.foreign = null; s.detail = null; s.detailError = null; s.issues = []; s.rows = []; s.groups = []; s.counts = {shown: 0, total: 0};
@@ -324,6 +326,7 @@ export default class Kata extends View {
         this.unboundContext = Boolean(boundRows.unbound);
         const projects = (catalog.projects || []).filter(p => p.active !== false);
         const bound = projects.find(p => p.uid === boundRows.issues?.[0]?.project_uid) || null;
+        if (!this.state.collection) this.autoCollection = true;
         const collection = this.state.collection || (bound ? {view: 'project', projectUid: bound.uid} : {view: 'all-open'});
         const filters = this.state.filters, text = this.state.text;
         let actor = '';
@@ -350,7 +353,6 @@ export default class Kata extends View {
     const target = issue.qualified_id || issue.short_id, generation = this.generation, detailVersion = this.detailVersion, context = {...this.context};
     this.detailBusy = true;
     cx.spawn(async cx => {
-      let changed = false;
       try {
         const detail = await run(exec, showArgs(target), context);
         if (generation === this.generation && detailVersion === this.detailVersion && JSON.stringify(context) === JSON.stringify(this.context) && (this.state.foreign || this.state.issues.find(i => i.uid === this.state.selected))?.qualified_id === target) {

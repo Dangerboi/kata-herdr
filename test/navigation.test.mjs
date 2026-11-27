@@ -25,7 +25,7 @@ test('shared changes coalesce and refresh after render', () => {
   } finally { delete globalThis.__checking; delete globalThis.__shared; }
 });
 test('folding over selection and explicit navigation preserve visible selection', () => {
-  const pane = new Kata(); pane.state = {issues, rows:[], selected:'c', folded:new Set(), focus:'list', tab:'links', detail:{}, listScroll:{scroll_to_item(){}}};
+  const pane = new Kata(); pane.state = {issues, groups:[{id:'project',issues}], rows:[], selected:'c', folded:new Set(), focus:'list', tab:'links', detail:{}, listScroll:{scroll_to_item(){}}};
   pane.reloadDetail = () => {}; pane.rebuild(); pane.toggle(issues[0],cx);
   assert.equal(pane.state.selected, 'p'); assert.deepEqual([...pane.state.folded], ['p']);
   pane.follow(issues[1],cx); assert.equal(pane.state.selected,'c'); assert.equal(pane.state.folded.size,0);
@@ -34,28 +34,40 @@ test('folding over selection and explicit navigation preserve visible selection'
 
 test('late detail response cannot overwrite a newer selection', async () => {
   const pane = new Kata(); pane.context = {}; pane.state = {issues, selected:'p', detail:null, detailError:null};
-  let finish; globalThis.__kataExec = () => new Promise(resolve => { finish = resolve; });
+  let finish; globalThis.herdrFixture = {exec: () => new Promise(resolve => { finish = resolve; })};
   let task; const cx = {notify(){}, spawn(fn){ task = fn(this); }};
   pane.reloadDetail(cx); pane.state.selected = 'c';
   finish({code:0, stdout:JSON.stringify({kata_api_version:1,issue:issues[0]})});
   await task; assert.equal(pane.state.detail, null);
-  delete globalThis.__kataExec;
+  delete globalThis.herdrFixture;
 });
 
 test('recovery is tied to this pane even when the space was initialized', () => {
   const pane = new Kata(); pane.props = {}; pane.context = {folder:'/space',machine:null};
   pane.state = {error:null, issues, rows:issues, selected:'p', detail:{}, lastOk:1}; pane.recoverable = true; pane.ownPane = 'mine';
   pane.handle = {is_focused:()=>false}; let reloads = 0; pane.reloadList = () => reloads++;
-  globalThis.__focus = {pane:'other',tab:'other-tab'};
-  globalThis.__panes = [{pane:'other-terminal',tab:'other-tab',terminal:'t',cwd:'/wrong'}, {pane:'terminal',tab:'mine-tab',terminal:'t2',cwd:'/right'}];
+  let focus = {pane:'other',tab:'other-tab'};
+  const panes = [{pane:'other-terminal',tab:'other-tab',terminal:'t',cwd:'/wrong'}, {pane:'terminal',tab:'mine-tab',terminal:'t2',cwd:'/right'}];
+  globalThis.herdrFixture = {focused:()=>focus, panes:()=>panes};
   pane.recoverContext(cx); assert.equal(pane.context.folder,'/space');
-  globalThis.__focus = {pane:'mine',tab:'mine-tab'};
+  focus = {pane:'mine',tab:'mine-tab'};
   pane.recoverContext(cx); assert.equal(pane.context.folder,'/right'); assert.equal(reloads,1);
   assert.deepEqual(pane.page, {limit:0});
   assert.deepEqual(pane.state.issues, []); assert.equal(pane.state.detail, null); assert.equal(pane.state.lastOk, null);
-  globalThis.__focus = {pane:'other',tab:'other-tab'}; pane.recoverContext(cx, true);
+  focus = {pane:'other',tab:'other-tab'}; pane.recoverContext(cx, true);
   assert.equal(pane.context.folder,'/right');
-  delete globalThis.__focus; delete globalThis.__panes;
+  delete globalThis.herdrFixture;
+});
+
+test('recovery resets only the automatically chosen collection', () => {
+  const pane = new Kata(); pane.props = {}; pane.context = {folder:'/space',machine:null};
+  pane.state = {error:null, collection:{view:'all-open'}}; pane.unboundContext = true;
+  pane.autoCollection = true; pane.recoverable = true; pane.ownPane = 'mine';
+  pane.handle = {is_focused:()=>false}; pane.reloadList = () => {};
+  globalThis.herdrFixture = {focused:()=>({pane:'mine',tab:'tab'}), panes:()=>[{pane:'terminal',tab:'tab',terminal:'t',cwd:'/repo'}]};
+  pane.recoverContext(cx);
+  assert.equal(pane.context.folder, '/repo'); assert.equal(pane.state.collection, null);
+  delete globalThis.herdrFixture;
 });
 
 test('tick redraws on minute changes and always refreshes', () => {
