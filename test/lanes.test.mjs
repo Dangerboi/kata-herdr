@@ -105,3 +105,25 @@ test('partial writes preserve refreshed labels in either direction', async () =>
     assert.deepEqual(result.issue.labels,[from,'bug',to]);
   }
 });
+
+
+test('partial write with failed refresh has unknown labels and can recover', async () => {
+  let labels = ['needs-triage'], failRemove = true, failRefresh = true, shows = 0;
+  const run = async (_exec, args) => {
+    if (args[0] === 'show') {
+      if (++shows === 2 && failRefresh) throw new Error('refresh failed');
+      return {issue:{status:'open',labels:[...labels]}};
+    }
+    if (args[1] === 'rm' && failRemove) throw new Error('remove failed');
+    labels = args[1] === 'add' ? [...labels,args[3]] : labels.filter(x => x !== args[3]);
+  };
+  const first = await moveLane(run,null,{},'p#a','needs-triage','waiting');
+  assert.match(first.error.message,/remove failed/);
+  assert.match(first.refreshError.message,/refresh failed/);
+  assert.equal(first.issue,null);
+  assert.deepEqual(labels,['needs-triage','waiting']);
+  failRemove = false; failRefresh = false;
+  const retry = await moveLane(run,null,{},'p#a','needs-triage','waiting');
+  assert.equal(retry.error,null); assert.equal(retry.refreshError,null);
+  assert.deepEqual(retry.issue.labels,['waiting']);
+});

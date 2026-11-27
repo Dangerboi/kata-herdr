@@ -100,8 +100,9 @@ export default class Kata extends View {
   }
   initWorker(props, cx) {
     this.workerProps = props; this.workerContext = null; this.workerRuns = null; this.workerVersion = 0;
-    this.syncWorkerContext(cx); this.refreshWorker(cx);
-    cx.timer.every(1000, cx => { if (this.syncWorkerContext(cx)) this.refreshWorker(cx); });
+    this.syncWorkerContext(cx);
+    if (checking()) return;
+    this.refreshWorker(cx);
     cx.timer.every(WORKER_POLL_MS, cx => { this.syncWorkerContext(cx); this.refreshWorker(cx); });
   }
   syncWorkerContext(cx) {
@@ -595,14 +596,14 @@ export default class Kata extends View {
       setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
       if (generation !== this.generation || projectUid !== this.state.collection?.projectUid || JSON.stringify(context) !== JSON.stringify(this.context)) { cx.notify(); return; }
       if (result.issue?.uid === uid && result.issue.project_uid === projectUid) this.state.issues = this.state.issues.map(i => i.uid === uid ? {...i, ...result.issue} : i);
-      if (result.error || result.refreshError) this.board.notice = [result.error && `Move failed: ${result.error.message || result.error}`, result.refreshError && `Refresh failed: ${result.refreshError.message || result.refreshError}`, result.issue && `Labels: ${(result.issue.labels || []).join(', ') || '(none)'}`].filter(Boolean).join(' · ');
+      if (result.error || result.refreshError) this.board.notice = [result.error && `Move failed: ${result.error.message || result.error}`, result.refreshError && `Refresh failed: ${result.refreshError.message || result.refreshError}`, result.refreshError ? 'Labels: unknown' : result.issue && `Labels: ${(result.issue.labels || []).join(', ') || '(none)'}`].filter(Boolean).join(' · ');
       this.generation++; this.reloadList(cx); cx.notify();
     });
   }
   boardIntents() {
     return {
       drag: (e, cx) => { this.handle.focus(); this.board.drag = {uid:e.uid, from:e.lane, start:e.position, at:e.local, active:false, over:e.lane}; cx.notify(); },
-      move: (e, cx) => { const d = this.board.drag; if (!d) return; if (e.pressed !== 'left') { this.board.drag = null; } else if (e.position && d.start) { d.active ||= Math.hypot(e.position.x-d.start.x, e.position.y-d.start.y) > DRAG_SLOP; d.at = e.local; } cx.notify(); },
+      move: (e, cx) => { const d = this.board.drag; if (!d) return; if (e.position && d.start) { d.active ||= Math.hypot(e.position.x-d.start.x, e.position.y-d.start.y) > DRAG_SLOP; d.at = e.local; } cx.notify(); },
       hover: (e, cx) => { const d = this.board.drag; if (d) { if (e.hovered) d.over = e.lane; else if (d.over === e.lane) d.over = null; cx.notify(); } },
       drop: (_e, cx) => { const d = this.board.drag; this.board.drag = null; if (d?.active && d.over != null) this.boardMove(this.state.issues.find(i => i.uid === d.uid), d.from, d.over, cx); cx.notify(); },
       cancel: (_e, cx) => { this.board.drag = null; cx.notify(); },

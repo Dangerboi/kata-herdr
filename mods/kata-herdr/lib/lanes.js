@@ -54,7 +54,6 @@ export function done(issues, today, days = 14, max = 20) {
 }
 
 export function moveArgs(issue, from, to, lanes = DEFAULT_LANES) {
-  if (!Array.isArray(lanes) || lanes.some(label => typeof label !== 'string' || !/^[a-z0-9][a-z0-9._:-]{0,63}$/.test(label))) throw new Error('invalid lane');
   if (from === DONE || to === DONE) throw new Error('Done requires Close');
   if (![NO_LANE, ...lanes].includes(from) || ![NO_LANE, ...lanes].includes(to)) throw new Error('invalid lane');
   if (laneOf(issue, lanes) !== from) throw new Error('stale source lane');
@@ -82,6 +81,6 @@ export async function moveLane(run, exec, context, ref, from, to, lanes = DEFAUL
     const refreshed = (await run(exec, showArgs(ref), context)).issue;
     if (!refreshed || !Array.isArray(refreshed.labels)) throw new Error('invalid issue snapshot');
     issue = refreshed;
-  } catch (failure) { refreshError = failure; }
+  } catch (failure) { issue = null; refreshError = failure; }
   return {issue, error, refreshError};
 }
