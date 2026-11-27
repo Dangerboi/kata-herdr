@@ -75,6 +75,34 @@ test('selecting another list row from detail routes keys to the list and selecte
   delete globalThis.__element;
 });
 
+test('clicking a detail tab directs keyboard navigation to detail', () => {
+  const pane = new Kata(); let focused = 0;
+  pane.init({}, {focus_handle:()=>({focus(){ focused++; }}), notify(){}});
+  Object.assign(pane.state, {issues, selected:'p', focus:'list', wide:true});
+  pane.rebuild();
+  pane.handlers.showTab('links', cx);
+  assert.equal(focused, 1); assert.equal(pane.state.focus, 'detail'); assert.equal(pane.state.tab, 'links');
+  pane.key({keystroke:'left'}, cx);
+  assert.equal(pane.state.tab, 'comments'); assert.equal(pane.state.folded.size, 0);
+});
+
+test('list failures continue refreshing the selected readable detail', async () => {
+  const pane = new Kata(); pane.context = {}; pane.page = {limit:1};
+  pane.state = {issues, rows:[], selected:'p', folded:new Set(), detail:{comments:['before']}, detailError:null, lastOk:42, error:null, project:'p', listScroll:{scroll_to_item(){}}};
+  let shows = 0;
+  globalThis.__kataExec = async (_cmd, args) => args[0] === 'list'
+    ? {code:0, stdout:'x'.repeat(8388608)}
+    : {code:0, stdout:JSON.stringify({kata_api_version:1, issue:issues[0], comments:[`after${++shows}`]})};
+  const tasks = []; const context = {notify(){}, spawn(fn){ tasks.push(fn(this)); }};
+  try {
+    for (let n = 1; n <= 2; n++) {
+      pane.reloadList(context); await tasks.at(-1); await Promise.all(tasks);
+      assert.deepEqual(pane.state.detail.comments, [`after${n}`]);
+      assert.equal(pane.state.lastOk, 42); assert.equal(pane.state.error.limit, true);
+    }
+  } finally { delete globalThis.__kataExec; }
+});
+
 test('unchanged list retains its tree while detail is polled; changed rows rebuild', async () => {
   const pane = new Kata(); pane.context = {}; pane.page = {limit:0};
   pane.state = {issues:[], rows:[], selected:null, folded:new Set(), detail:null, detailError:null, lastOk:null, error:null, project:'', listScroll:{scroll_to_item(){}}};

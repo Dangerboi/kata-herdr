@@ -29,7 +29,7 @@ export default class Kata extends View {
       open: (issue, cx) => { this.handle.focus(); this.select(issue, cx); this.state.focus = 'detail'; cx.notify(); },
       follow: (ref, cx) => this.follow(ref, cx),
       refresh: cx => this.refresh(cx),
-      showTab: (tab, cx) => { this.state.tab = tab; cx.notify(); },
+      showTab: (tab, cx) => { this.handle.focus(); this.state.focus = 'detail'; this.state.tab = tab; cx.notify(); },
       back: cx => this.back(cx),
     };
     if (checking()) return;
@@ -106,6 +106,7 @@ export default class Kata extends View {
         this.state.project = project; this.state.lastOk = Date.now(); this.state.error = null;
       } catch (error) {
         if (context !== this.context) return;
+        if (this.state.selected) this.reloadDetail(cx);
         const next = error?.kind ? error : {kind: 'other', message: String(error)};
         if (JSON.stringify(next) !== JSON.stringify(this.state.error)) changed = true;
         this.state.error = next;
