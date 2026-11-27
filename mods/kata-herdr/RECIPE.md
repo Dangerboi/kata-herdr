@@ -52,12 +52,13 @@ What the picker shows when it can't start:
 
 **Open Kata** and **Open Kata Inbox** open a new pane, so they work from any terminal. **Kata: refresh** is handled by every Kata pane shown in the window and does nothing if none is shown.
 
-**Open Kata issue…** and **Kata: start agent on selected Issue** act on one Issue, but Herdr 0.1.18 sends them to every shown Kata pane without saying which one should take them. So a Kata pane takes them only when Herdr reports it as the focused pane and it is the only Kata pane Herdr lists. In every other case nothing opens and no notice appears:
+**Open Kata issue…** and **Kata: start agent on selected Issue** act on one Issue, but Herdr 0.1.18 sends them to every shown Kata pane without saying which one should take them. So a Kata pane takes them only when Herdr reports it as the focused pane and it is the only Kata pane Herdr lists. In every other case nothing opens, and each shown Kata pane shows a line under its header saying why; × dismisses it, and it also clears the next time a card or picker opens:
 
 | You ran it with | What happens | What to do |
 |---|---|---|
 | The only Kata pane focused | The card or picker opens over it | — |
-| A terminal focused | Nothing | Click into the Kata pane, then run it again |
-| Two or more Kata panes | Nothing, in any of them | Start an agent with `W` or Shift+W in the Kata pane you mean; for Open Kata issue…, close the extra Kata panes |
+| A terminal focused | Open Kata issue…: "Focus the Kata pane, then try Open Issue again." Agent: "Use W in the Kata pane with the selected Issue." | Click into the Kata pane, then run it again, or press `W` there |
+| Two or more Kata panes | Each shown Kata pane says: Open Kata issue…: "Close other Kata panes, focus the remaining pane, then try Open Issue again." Agent: "Use W in the Kata pane with the selected Issue." | Start an agent with `W` or Shift+W in the Kata pane you mean; for Open Kata issue…, close the extra Kata panes |
+| No Kata pane shown | Nothing, and no message | Run **Open Kata** first |
 
 `W` and Shift+W only reach the Kata pane you press them in.

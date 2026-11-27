@@ -58,9 +58,11 @@ The last three are handled by the Kata panes already running, and Herdr 0.1.18
 sends them to every shown Kata pane. Refresh is harmless in each. Open Kata
 issue… and the agent command act on one Issue, so a pane takes them only when
 Herdr reports it as the focused pane and it is the only Kata pane Herdr lists.
-Otherwise nothing opens: with two Kata panes, or with a terminal focused, the
-command does nothing in any of them. To start an agent then, press W or Shift+W
-in the Kata pane you mean; it only reaches that pane. The agent's
+Otherwise nothing opens, and each shown Kata pane shows a line under its header
+saying what to do instead (× dismisses it). With no Kata pane shown, nothing
+happens and there is no message. RECIPE.md lists each case. To start an agent without
+that, press W or Shift+W in the Kata pane you mean; it only reaches that pane.
+The agent's
 first message names the Issue and the `kata show` command to read it, quoted
 so any Project name reaches the shell whole; RECIPE.md has the exact text.
 
