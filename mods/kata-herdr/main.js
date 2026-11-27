@@ -397,7 +397,9 @@ export default class Kata extends View {
     cx.spawn(async cx => {
       try {
         const link = this.link;
-        const [catalog, linked] = await Promise.all([run(exec, ['projects', 'list'], context), link ? run(exec, showArgs(link), context).then(value => ({value}), error => ({error})) : null]);
+        const [catalog, linked] = link
+          ? await Promise.all([run(exec, ['projects', 'list'], context), run(exec, showArgs(link), context).then(value => ({value}), error => ({error}))])
+          : [await run(exec, ['projects', 'list'], context), null];
         if (!current()) return;
         const projects = (catalog.projects || []).filter(p => p.active !== false);
         const linkedProject = linked?.value && projects.find(p => p.uid === linked.value.issue?.project_uid);

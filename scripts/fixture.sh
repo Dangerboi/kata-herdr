@@ -10,7 +10,7 @@ if [[ ${1:-} != --inside ]]; then
   env -i PATH="$PATH" HOME="$root/home" HERDR_APP_HOME="$root/app" KATA_HOME="$root/kata" \
     XDG_CONFIG_HOME="$root/config" XDG_STATE_HOME="$root/state" XDG_DATA_HOME="$root/data" XDG_CACHE_HOME="$root/cache" \
     HC_SESSION="k${root##*.}" KATA_AUTHOR=fixture@example.invalid KATA_TELEMETRY_ENABLED=false \
-    HERDR_APP_NO_SOUND=1 TMPDIR=/tmp FIXTURE_ROOT="$root" "$0" --inside "$@"
+    HERDR_APP_NO_SOUND=1 TMPDIR=/tmp FIXTURE_ROOT="$root" KATA_LINK_CAPTURE_DIR="${KATA_LINK_CAPTURE_DIR:-}" "$0" --inside "$@"
   exit $?
 fi
 shift

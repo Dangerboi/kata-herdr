@@ -33,7 +33,7 @@ export function routeLink(click, api) {
     ? all.find(p => p.pane === source.pane && p.tab === source.tab)
     : source.terminal && all.find(p => p.tab === source.tab);
   if (!anchor) { api.notify({title: 'Split a pane in this tab, then click again.', level: 'error'}); return 'handled'; }
-  const folder = source.cwd || ''; 
+  const folder = source.cwd || '';
   // Herdr 0.1.18 does not expose a reliable address for an existing copy.
   api.run('pane.split', {pane: anchor.pane, direction: 'right', mod: 'kata-herdr',
     props: {...(folder ? {folder} : {}), machine: source.machine ?? null, space: source.space, issue: ref}});
