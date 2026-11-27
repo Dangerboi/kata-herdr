@@ -332,3 +332,11 @@ test('leaving an active saved view resets its filters, while ad-hoc and saved vi
   pane.openCollection({view:'all-open'}, {notify(){}}, 'Other');
   assert.deepEqual(pane.state.filters, filters); assert.equal(pane.state.text, 'other view');
 });
+
+test('reopening an existing saved view preserves an incompatible status without broadening it', () => {
+  const pane = new Kata(); pane.generation = 0; pane.reloadList = () => {};
+  const view = {name:'Closed work',base:{view:'all-open'},filters:{status:'closed',owner:'',labels:[]},text:''};
+  pane.state = {activeView:null,views:[view],collection:{view:'project',projectUid:'p'},filters:view.filters,text:''};
+  pane.openCollection(view.base, {notify(){}}, view.name);
+  assert.equal(pane.state.filters.status,'closed'); assert.equal(pane.state.activeView,'Closed work');
+});

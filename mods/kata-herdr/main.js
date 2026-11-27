@@ -255,7 +255,7 @@ export default class Kata extends View {
     this.unboundContext = false;
     const s = this.state; s.collection = {...key};
     if (s.activeView && !activeView) { s.filters = {status: '', owner: '', labels: []}; s.text = ''; }
-    s.filters = compatibleFilters(s.filters, key);
+    if (!activeView) s.filters = compatibleFilters(s.filters, key);
     s.activeView = activeView; s.selected = null; s.foreign = null; s.detail = null; s.detailError = null; s.issues = []; s.rows = []; s.groups = []; s.counts = {shown: 0, total: 0};
     this.invalidate(cx); cx.notify();
   }

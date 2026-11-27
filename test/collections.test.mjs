@@ -112,7 +112,7 @@ test('cap fallback is bounded to useful Project or folder filters and preserves 
   const result = await readCollection({...opts, readAll:async query => { calls.push(query); if (calls.length === 1) throw limit; return [issue({status:'closed'})]; }});
   assert.deepEqual(calls, [['list','--status','all'], ['list','--status','closed']]);
   assert.equal(result.total,null); assert.equal(result.issues.length,1);
-  for (const override of [{collection:{view:'all-open'}}, {filters}, {filters:{...filters,owner:'@me'}, actor:''}]) {
+  for (const override of [{collection:{view:'all-open'}, filters:{...filters,status:'open'}}, {filters}, {filters:{...filters,owner:'@me'}, actor:''}]) {
     let count = 0;
     await assert.rejects(readCollection({...opts,...override,readAll:async()=>{count++; throw limit;}}), error => error === limit);
     assert.equal(count,1);
@@ -122,4 +122,31 @@ test('cap fallback is bounded to useful Project or folder filters and preserves 
   let count = 0;
   await assert.rejects(readCollection({...opts,readAll:async()=>{count++; throw limit;}}), error => error === limit);
   assert.equal(count,2);
+});
+
+test('fixed Collections retry capped cross-project reads with the resolved owner and preserve membership', async () => {
+  const {listAll} = await import('../mods/kata-herdr/lib/kata.js');
+  const projects = [{id:1,uid:'p1',name:'app',metadata:{role:'inbox'}},{id:2,uid:'p2',name:'other'}];
+  const rows = [issue({uid:'match',owner:'alice',labels:['bug'],title:'Find',scheduled_on_date:day,deadline_on_date:day,closed_at:'2030-12-01T12:00:00Z'}), issue({uid:'other',project_id:2,project_uid:'p2',owner:'alice',labels:[],title:'Other',scheduled_on_date:'2030-12-02'})];
+  for (const [view, expected] of [['all-open',['match']],['inbox',['match']],['today',['match']],['upcoming',[]],['deadlines',['match']],['logbook',['match']]]) {
+    const calls = [];
+    const readAll = query => listAll(async (_cmd,args) => {
+      calls.push(args);
+      if (!args.includes('--owner=alice')) return {code:0,stdout:'x'.repeat(8388608)};
+      return {code:0,stdout:JSON.stringify({kata_api_version:1,issues:rows.map(row => ({...row,status:view === 'logbook' ? 'closed' : 'open'})),complete:true})};
+    }, {}, query, {limit:1});
+    const result = await readCollection({readAll,projects,collection:{view},filters:{status:'',owner:'@me',labels:['bug']},text:'find',actor:'alice',today:day});
+    assert.deepEqual(result.issues.map(i=>i.uid),expected,view); assert.equal(result.total,null);
+    assert.equal(calls.length,2); assert.ok(calls[1].includes('--all')); assert.equal(calls[1][calls[1].indexOf('--status')+1],view === 'logbook' ? 'closed' : 'open');
+  }
+});
+
+test('cap fallback uses only labels whose CLI encoding and case preserve the filter', async () => {
+  const calls = [];
+  const opts = {projects:[],collection:{view:'all-open'},filters:{status:'',owner:'',labels:['bug','Bug','a,b','has"quote']},today:day};
+  const result = await readCollection({...opts,readAll:async query => {calls.push(query); if (calls.length===1) throw {limit:true}; return [issue({labels:['bug','Bug','a,b','has"quote']})];}});
+  assert.deepEqual(calls[1],['list','--all','--status','open','--label=bug']); assert.equal(result.issues.length,1); assert.equal(result.total,null);
+  let count=0;
+  await assert.rejects(readCollection({...opts,filters:{...opts.filters,labels:['Bug','a,b']},readAll:async()=>{count++;throw {limit:true};}}));
+  assert.equal(count,1);
 });

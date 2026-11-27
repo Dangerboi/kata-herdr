@@ -74,10 +74,11 @@ of 64, halving as needed, and the page size that fits is remembered for as
 long as the pane stays on that folder, so a Project over 8 MiB costs one read
 per page on each refresh. `kata list` has no compact output, so one Issue over
 8 MiB can make the list unreadable here: the pane says the Issue list is too
-large and keeps showing the last list it read. If a Project or folder has an
-owner or status filter, the pane retries that read with those filters at Kata
-after a single Issue hits the limit. It shows matching Issues if they fit, and
-marks the unfiltered total as unknown. Other filters still run in the pane.
+large and keeps showing the last list it read. After a single Issue hits the
+limit, the pane retries with the owner filter, safely encoded lowercase labels,
+or a Project or folder's status filter at Kata. It shows matching Issues if
+they fit, and marks the unfiltered total as unknown. All filters still run in
+the pane.
 Browsing requires Kata daemon API 0.27.0 or later. Every list read, including
 the first unlimited one, asks for `--sort created`, and kata refuses that sort
 on older daemons. The pane then shows kata's own message (for example
@@ -133,12 +134,12 @@ herdr-app check ~/.config/herdr-app/mods/kata-herdr
 | List | Esc, or ☰ Menu in the top bar | Open the Menu: this folder, Inbox, Today, Upcoming, Deadlines, All Open, Logbook, Views and Projects |
 | Menu | Type, then ↑ ↓ and Enter | Narrow the rows, then open one; Esc clears the text, goes back a level, then closes |
 | Menu, Views | F2 | Edit or delete the highlighted saved view |
-| List | / | Search title, body and ID (not comments); Enter applies, Esc cancels |
-| List | Shift+S | Cycle the Status filter through what this Collection can show |
-| List | Shift+F | Open the Filter card (status, owner, labels, search) |
-| List | Shift+C | Clear every filter and the search |
-| List | Shift+P | Open the Menu at Projects |
-| List | Shift+I | Open Inbox, the open Issues of each Project with role inbox |
+| List or detail | / | Search title, body and ID (not comments); Enter applies, Esc cancels |
+| List or detail | Shift+S | Cycle the Status filter through what this Collection can show |
+| List or detail | Shift+F | Open the Filter card (status, owner, labels, search) |
+| List or detail | Shift+C | Clear every filter and the search |
+| List or detail | Shift+P | Open the Menu at Projects |
+| List or detail | Shift+I | Open Inbox, the open Issues of each Project with role inbox |
 | List or detail | N / Shift+N | New Issue / new child of the selected one |
 | List or detail | E | Edit title, body, owner and priority |
 | List or detail | T | Claim the selected Issue (only if nobody owns it) |

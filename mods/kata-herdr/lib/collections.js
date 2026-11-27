@@ -89,10 +89,15 @@ export async function readCollection({readAll, projects, collection, filters, te
   try { rows = await readAll(query); }
   catch (error) {
     const owner = filters.owner === '@me' ? actor : filters.owner;
-    if (!error?.limit || !['folder', 'project'].includes(view) || (!owner && !filters.status)) throw error;
+    const scoped = view === 'folder' || view === 'project';
+    // Kata lowercases label filters and its CLI parses them as CSV. Only push
+    // values unchanged by both operations; all labels are still checked locally.
+    const labels = filters.labels.filter(label => /^[a-z0-9._:/-]+$/.test(label));
+    if (!error?.limit || (!owner && !labels.length && !(scoped && filters.status))) throw error;
     const narrowed = [...query];
-    if (filters.status) narrowed[narrowed.indexOf('--status') + 1] = filters.status;
+    if (scoped && filters.status) narrowed[narrowed.indexOf('--status') + 1] = filters.status;
     if (owner) narrowed.push(`--owner=${owner}`);
+    for (const label of labels) narrowed.push(`--label=${label}`);
     rows = await readAll(narrowed); totalKnown = false;
   }
   const inbox = inboxProjectIds(projects);
