@@ -11,7 +11,7 @@ import { readCollection, activeProject, localDay, statusValues } from './lib/col
 import { readViews, saveView, deleteView, VIEWS_KEY } from './lib/filters.js';
 import { createMenu, releaseMenu, openMenu, menuKey, renderMenu, renderMenuOverlay, renderContextBar } from './view/collections.js';
 import { OpenIssueCard } from './cards/open-issue.js';
-import { renderAgentPicker, agentPickerKey, agentPickerHeight, AGENT_PICKER_WIDTH, installedAgents, canStart, agentTabName, agentTask } from './view/agent-picker.js';
+import { renderAgentPicker, agentPickerKey, AGENT_PICKER_WIDTH, installedAgents, canStart, agentTabName, agentTask } from './view/agent-picker.js';
 import { FilterCard, ViewCard } from './cards/collection.js';
 import { actionArgs, changedFields } from './lib/actions.js';
 import { CARD_WIDTH, cardProps, openCard, successTitle, failureTitle } from './cards/index.js';
@@ -105,25 +105,20 @@ export default class Kata extends View {
   openAgentPicker(cx) {
     const s = this.state;
     const issue = s.foreign ? (s.detail?.issue && {...s.detail.issue, qualified_id: s.foreign.qualified_id}) : s.issues.find(i => i.uid === s.selected);
-    const picker = {issue, folder: this.context.folder, agents: null};
-    openOverlay({mod: 'kata-herdr', kind: 'popup', width: AGENT_PICKER_WIDTH, height: Math.max(360, agentPickerHeight(picker)),
+    openOverlay({mod: 'kata-herdr', kind: 'popup', width: AGENT_PICKER_WIDTH, height: 360,
       props: {agentPicker: true, issue, folder: this.context.folder, machine: this.context.machine, kata_home: this.context.kata_home, space: this.space}});
   }
   startAgent(key, cx) {
     const s = this.picker, issue = s.issue;
     const agent = installedAgents(s).find(a => a.key === key);
     if (!canStart(s) || !agent) return;
-    if (!issue.uid || !issue.qualified_id) { s.error = 'Issue is no longer available.'; cx.notify(); return; }
     s.busy = true; s.error = null; cx.notify();
     cx.spawn(async cx => {
       try {
         const latest = (await run(exec, showArgs(issue.qualified_id), {folder: this.pickerProps.folder, machine: this.pickerProps.machine, kata_home: this.pickerProps.kata_home})).issue;
         if (!latest || latest.uid !== issue.uid || latest.status !== 'open') { if (latest?.uid === issue.uid) s.issue = {...latest, qualified_id: issue.qualified_id}; throw new Error(latest?.status === 'closed' && latest.uid === issue.uid ? 'This Issue is closed.' : 'Issue is no longer available.'); }
-        const agents = await knownAgents({on: this.pickerProps.machine});
-        const available = installedAgents({agents}).find(a => a.key === key);
-        if (!available) throw new Error('This agent is no longer installed.');
         const resolved = {...latest, qualified_id: issue.qualified_id};
-        runCommand('tab.new', {name: agentTabName(resolved), ...(this.pickerProps.space ? {space: this.pickerProps.space} : {}), ...(this.pickerProps.folder ? {folder: this.pickerProps.folder} : {}), argv: available.run, task: agentTask(resolved)});
+        runCommand('tab.new', {name: agentTabName(resolved), ...(this.pickerProps.space ? {space: this.pickerProps.space} : {}), ...(this.pickerProps.folder ? {folder: this.pickerProps.folder} : {}), argv: agent.run, task: agentTask(resolved)});
         closeOverlay(this.pickerProps.overlay);
       } catch (error) { s.error = error.message || String(error); }
       finally { s.busy = false; cx.notify(); }
@@ -189,7 +184,6 @@ export default class Kata extends View {
       cx.spawn(async cx => {
         try {
           await run(exec, showArgs(data.ref), this.context);
-          if (!this.cardProps.pane) throw new Error('Split a pane in this tab, then try again.');
           runCommand('pane.split', {pane: this.cardProps.pane, direction: 'right', mod: 'kata-herdr', props: {...(this.context.folder ? {folder: this.context.folder} : {}), machine: this.context.machine, space: this.cardProps.space, issue: data.ref}});
           closeOverlay(this.cardProps.overlay);
         } catch (error) { status.error = error.message || String(error); }
@@ -288,7 +282,6 @@ export default class Kata extends View {
     });
   }
   openIssueCard(pane, space) {
-    if (!pane) { notify({title: 'Split a pane in this tab, then try again.', level: 'error'}); return; }
     openOverlay({mod: 'kata-herdr', kind: 'dialog', modal: true, width: CARD_WIDTH, height: 0.8, props: {card: 'open-issue', project: this.state.project, ...this.context, space, pane}});
   }
   openCard(kind, target = {}) {

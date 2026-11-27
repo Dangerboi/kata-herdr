@@ -59,7 +59,5 @@ export function openRefusal(message, ref = '') {
   const raw = String(message || '').split('\n')[0].trim();
   const text = raw.replace(/^(kata:\s*)?error:\s*/i, '').replace(/[.\s]+$/, '');
   if (!text) return ref ? `Cannot open ${ref}.` : 'Cannot open that Issue.';
-  // The runtime's own sentences (e.g. "Split a pane in this tab, then try again.") read as written.
-  if (/^[A-Z].*\.$/.test(raw) && !/^(kata:\s*)?error:/i.test(raw)) return raw;
   return `Cannot open ${ref || 'that Issue'}: ${text}.`;
 }

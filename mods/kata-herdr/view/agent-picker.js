@@ -69,14 +69,6 @@ export function agentTask(issue) {
     (title ? ` Title: ${title}` : '');
 }
 
-/** Popup height for openOverlay({kind: "popup", width: AGENT_PICKER_WIDTH, height}). */
-export function agentPickerHeight(state) {
-  const rows = state?.loadError ? 1 : Math.max(1, Math.min(8, installedAgents(state).length));
-  const errorLine = state?.error || blockedReason(state) ? 1 : 0;
-  const extra = (state?.loadError ? 2 : 0) + (state?.agents?.length === 0 ? 1 : 0) + errorLine;
-  return PAD * 2 + 22 + rows * ROW_H + 18 + extra * 18 + 30 + GAP * (3 + errorLine);
-}
-
 /** Up/Down choose, Enter starts, Esc cancels. Wire it to the owner's on_key_down. */
 export function agentPickerKey(event, state, handlers, cx) {
   const key = event?.keystroke || event?.key;
