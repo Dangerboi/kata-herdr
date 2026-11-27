@@ -35,13 +35,18 @@ export function renderHeader(state, t, handlers) {
       .child(state.loading ? div().frames(SPINNER, 90).child(SPINNER[0]) : div().child('↻')));
 }
 
+/** kata refuses a request its daemon API predates; this is not a lost connection. */
+const tooOld = error => error?.code === 'daemon_api_too_old';
+
 export function renderConnectionWarning(state, t, _handlers) {
   if (!warningShown(state)) return null;
   return h_flex().h(WARNING_H).flex_none().px(14).items_center().text_size(12).text_color(t.blocked)
     .border_b(1).border_color(t.border)
     .child(div().flex_1().min_w(0).truncate().child(state.error.limit
       ? `Cannot read the full Issue list. Showing Issues as of ${when(state.lastOk)}.`
-      : `Disconnected from kata. Showing Issues as of ${when(state.lastOk)}.`));
+      : tooOld(state.error)
+        ? `Kata daemon is too old for this pane. Showing Issues as of ${when(state.lastOk)}.`
+        : `Disconnected from kata. Showing Issues as of ${when(state.lastOk)}.`));
 }
 
 export function renderFooter(state, t, _handlers) {
@@ -58,7 +63,8 @@ export function message(state) {
   const error = state.error;
   if (error && !state.lastOk) {
     if (error.kind === 'missing') return {title: "kata isn't installed", detail: "Install kata and make sure it's on PATH."};
-    if (error.kind === 'unbound') return {title: 'No kata project here', detail: 'Run kata init in this repo, then reopen.'};
+    if (error.kind === 'unbound') return {title: 'No kata project here', detail: 'Run kata init in this repo. The pane checks again every 5 seconds; Refresh checks now.'};
+    if (tooOld(error)) return {title: 'Kata daemon too old', detail: String(error.message || '').split('\n')[0], retry: true};
     if (error.limit) return {title: 'Issue list too large', detail: String(error.message || '').split('\n')[0], retry: true};
     return {title: 'Cannot reach kata', detail: String(error.message || '').split('\n')[0], retry: true};
   }
