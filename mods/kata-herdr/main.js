@@ -624,9 +624,9 @@ export default class Kata extends View {
       hover: (e, cx) => { const d = this.board.drag; if (d) { if (e.hovered) d.over = e.lane; else if (d.over === e.lane) d.over = null; cx.notify(); } },
       drop: (_e, cx) => { const d = this.board.drag; this.board.drag = null; if (d?.active && d.over != null) this.boardMove(this.state.issues.find(i => i.uid === d.uid), d.from, d.over, cx); cx.notify(); },
       cancel: (_e, cx) => { this.board.drag = null; cx.notify(); },
-      select: (issue, cx) => { this.handle.focus(); this.select(issue, cx); },
+      select: (issue, cx) => { this.handle.focus(); this.state.focus = 'list'; this.select(issue, cx); cx.notify(); },
       open: (issue, cx) => { this.select(issue, cx); this.state.focus = 'detail'; cx.notify(); },
-      choose: (lane, cx) => { const col = this.boardColumns().find(c => c.key === lane); if (col?.issues.length) this.select(col.issues[0], cx); else { this.clearSelection(); this.board.empty = lane; } cx.notify(); },
+      choose: (lane, cx) => { this.handle.focus(); this.state.focus = 'list'; const col = this.boardColumns().find(c => c.key === lane); if (col?.issues.length) this.select(col.issues[0], cx); else { this.clearSelection(); this.board.empty = lane; } cx.notify(); },
     };
   }
   boardKey(key, event, cx) {

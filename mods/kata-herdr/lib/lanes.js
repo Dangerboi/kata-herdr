@@ -22,7 +22,7 @@ export function lanesFor(project) {
   for (const entry of raw ?? []) {
     if (typeof entry !== 'string') return fallback('label is not text');
     const label = labelFor(entry);
-    if (!/^[a-z0-9][a-z0-9._:-]{0,63}$/.test(label) || labels.includes(label)) return fallback('invalid or duplicate label');
+    if (!/^[a-z0-9._:-]{1,64}$/.test(label) || labels.includes(label)) return fallback('invalid or duplicate label');
     labels.push(label);
   }
   for (const [key, max] of [['done_days', 3650], ['done_cards', 500]]) {

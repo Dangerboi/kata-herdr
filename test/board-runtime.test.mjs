@@ -15,6 +15,27 @@ function find(node, id) {
   return null;
 }
 
+for (const target of ['card-a', 'lane-head-waiting', 'lane-head-needs-triage']) {
+  test(`rendered ${target} click routes subsequent keys to the board`, () => {
+    const pane = new Kata(), issue = {uid:'a',short_id:'a',qualified_id:'p#a',status:'open',labels:['waiting']};
+    let focused = 0, notifications = 0; const moves = [];
+    pane.state = {issues:[issue],rows:[{issue}],selected:'a',focus:'detail',menu:{open:false},project:'p',projectRow:{uid:'p1'},collection:{view:'project',projectUid:'p1'},listScroll:{scroll_to_item(){}}};
+    pane.board = {enabled:true,empty:null,drag:null,pending:new Set()};
+    pane.handle = {focus(){focused++;}}; pane.reloadDetail = () => {}; pane.boardMove = (...args) => moves.push(args);
+    const cx = {notify(){notifications++;}};
+    const board = renderBoard({...pane.board,columns:pane.boardColumns(),selected:'a',width:1200},{},pane.boardIntents());
+    find(board,target).handlers.on_click({click_count:1},cx);
+    assert.equal(pane.state.focus,'list'); assert.ok(focused); assert.ok(notifications);
+    if (target === 'lane-head-needs-triage') {
+      pane.key({keystroke:'right'},cx);
+      assert.equal(pane.boardCursor().lane,'needs-info');
+    } else {
+      pane.key({keystroke:'>'},cx);
+      assert.deepEqual(moves.map(([,from,to]) => [from,to]),[['waiting',' done']]);
+    }
+  });
+}
+
 test('rendered board routes documented press, move and release into a real move', async () => {
   let labels = ['needs-triage'];
   globalThis.herdrFixture = {exec: async (_cmd, args) => {

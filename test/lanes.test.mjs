@@ -14,6 +14,14 @@ test('shared metadata, defaults and invalid shared values', () => {
   }
 });
 
+test('shared lanes accept punctuation-leading normalized labels', () => {
+  const labels = ['.Review', '_Ready', ':Next', '-Later', 'a'.repeat(64)];
+  assert.deepEqual(lanesFor({metadata:{'tern.lanes':{labels}}}).labels, ['.review', '_ready', ':next', '-later', 'a'.repeat(64)]);
+  for (const invalid of [['!'], ['.Review', '.review'], ['a'.repeat(65)]]) {
+    assert.ok(lanesFor({metadata:{'tern.lanes':{labels:invalid}}}).error);
+  }
+});
+
 test('membership follows lane order, with closed issues in Done', () => {
   const labels = ['waiting', 'bug', 'needs-triage'];
   assert.equal(laneOf({status: 'open', labels}), 'needs-triage');
@@ -88,6 +96,11 @@ test('fixture CLI executes moves and preserves unrelated labels', {skip: !proces
   const back = await moveLane(run, null, {}, ref, NO_LANE, 'needs-triage');
   assert.equal(back.error, null);
   assert.deepEqual(back.issue.labels.sort(), ['bug', 'needs-triage']);
+  const shared = lanesFor({metadata:{'tern.lanes':{labels:['needs-triage', '.review']}}});
+  assert.equal(shared.error, null);
+  const review = await moveLane(run, null, {}, ref, 'needs-triage', '.review', shared.labels);
+  assert.equal(review.error, null);
+  assert.deepEqual(review.issue.labels.sort(), ['.review', 'bug']);
 });
 
 
