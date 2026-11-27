@@ -27,10 +27,13 @@ test('a create changed in flight asks before creating another issue', async () =
   type('later again'); await t.save(); assert.equal(posts,1);
   await t.save(); assert.equal(posts,2); assert.deepEqual(t.closed,['o']);
 });
-test('a changed create draft first replays an uncertain earlier create', async () => {
+test('a changed create draft requires explicit confirmation before uncertain replay', async () => {
   const card=openCard(cardProps('create',{}),cardCx), type=text=>card.texts.get('title').state.set_value(text);
   let attempts=0; const t=setup(card,async()=>{if (++attempts===1) throw Error('lost response'); return ok({short_id:'new'});});
   type('first'); await t.save(); type('later'); await t.save();
+  assert.equal(attempts,1); assert.match(t.pane.cardStatus.remedy,/retry previous/i);
+  type('edited again'); t.pane.render({}); type('later'); await t.save(); assert.equal(attempts,1);
+  await t.save();
   assert.deepEqual(t.calls[1],t.calls[0]); assert.deepEqual(t.closed,[]);
   assert.match(t.pane.cardStatus.notice,/created/i); await t.save(); assert.equal(attempts,2);
 });
@@ -45,15 +48,43 @@ test('a close changed in flight remains available for copying without another cl
   assert.match(t.pane.cardStatus.notice,/closed/i); assert.deepEqual(t.closed,[]);
   await t.save(); type('another explanation'); await t.save(); assert.equal(t.calls.filter(args=>args[0]==='close').length,1);
 });
-test('a changed close draft first replays the uncertain close exactly', async () => {
+test('a changed close draft requires explicit confirmation before uncertain replay', async () => {
   const issue={qualified_id:'p#id',short_id:'id',revision:1,content_revision:1};
   const card=openCard(cardProps('close',{issue}),cardCx); card.reason='wontfix';
   const type=text=>card.texts.get('message').state.set_value(text); let attempts=0;
   const t=setup(card,async args=>{if (args[0]==='show') return ok(issue); if (++attempts===1) throw Error('lost'); return ok({...issue,status:'closed'});});
   type('first explanation'); await t.save(); type('later explanation'); await t.save();
+  assert.equal(attempts,1); assert.match(t.pane.cardStatus.remedy,/retry previous/i); await t.save();
   const writes=t.calls.filter(args=>args[0]==='close'); assert.deepEqual(writes[1],writes[0]);
   assert.equal(card.values().message,'later explanation'); assert.equal(t.pane.cardStatus.completed,true);
   await t.save(); assert.equal(attempts,2);
+});
+test('a known failed Kata launch does not replay the old create draft', async () => {
+  const card=openCard(cardProps('create',{}),cardCx), type=text=>card.texts.get('title').state.set_value(text);
+  let attempts=0; const t=setup(card,async()=>{if (++attempts===1) throw Error('`herdr.exec`: cannot run kata: No such file or directory (os error 2)'); return ok({short_id:'new'});});
+  type('old'); await t.save(); type('corrected'); await t.save();
+  assert.ok(t.calls[1].includes('corrected')); assert.deepEqual(t.closed,['o']);
+});
+test('a known failed Kata launch does not replay the old close draft', async () => {
+  const issue={qualified_id:'p#id',short_id:'id',revision:1,content_revision:1};
+  const card=openCard(cardProps('close',{issue}),cardCx); card.reason='wontfix';
+  const type=text=>card.texts.get('message').state.set_value(text); let attempts=0;
+  const t=setup(card,async args=>{if (args[0]==='show') return ok(issue); if (++attempts===1) throw Error('`herdr.exec`: cannot run kata: No such file or directory (os error 2)'); return ok(issue);});
+  type('old explanation'); await t.save(); type('corrected explanation'); await t.save();
+  const writes=t.calls.filter(args=>args[0]==='close'); assert.ok(writes[1].includes('--message=corrected explanation')); assert.deepEqual(t.closed,['o']);
+});
+test('detail actions use matching fresh detail while list actions use the row', () => {
+  const p=new Kata(), row={uid:'i',qualified_id:'p#id',status:'open',owner:'stale',title:'row'}, detail={uid:'i',status:'closed',owner:'',title:'fresh'};
+  p.state={selected:'i',issues:[row],detail:{issue:detail},focus:'detail',tab:'comments'};
+  const writes=[], opened=[]; p.quickWrite=(action,issue)=>writes.push([action,issue]); p.openCard=(action,target)=>opened.push([action,target.issue]);
+  const cx={notify(){}};
+  p.act('reopen',cx,null,true); assert.equal(writes[0]?.[0],'reopen'); assert.equal(writes[0]?.[1].qualified_id,'p#id');
+  p.act('edit',cx,null,true); assert.equal(opened[0]?.[1].title,'fresh');
+  p.state.detail.issue={...detail,status:'open'}; p.act('claim',cx,null,true); p.act('close',cx,null,true);
+  assert.equal(writes[1]?.[0],'claim'); assert.equal(opened[1]?.[0],'close');
+  p.act('claim',cx); assert.equal(writes.length,2);
+  p.state.detail.issue={...detail,status:'closed'}; p.key({keystroke:'r'},cx); assert.equal(writes[2]?.[0],'reopen');
+  p.state.detail.issue={...detail,uid:'other'}; p.act('reopen',cx,null,true); assert.equal(writes.length,3);
 });
 test('retained edit can revert to the opening text after its pending save', async () => {
   const issue={qualified_id:'p#id',short_id:'id',title:'old',body:'original',owner:'',priority:1};

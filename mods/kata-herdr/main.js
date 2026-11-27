@@ -34,7 +34,7 @@ export default class Kata extends View {
       follow: (ref, cx) => this.follow(ref, cx),
       refresh: cx => this.refresh(cx),
       showTab: (tab, cx) => { this.handle.focus(); this.state.focus = 'detail'; this.state.tab = tab; cx.notify(); },
-      act: (action, cx, reply) => this.act(action, cx, reply),
+      act: (action, cx, reply) => this.act(action, cx, reply, true),
       back: cx => this.back(cx),
     };
     if (checking()) return;
@@ -109,6 +109,15 @@ export default class Kata extends View {
     this.sentComment = null;
     const guard = card.kind === 'edit' || card.kind === 'close' ? card.guard() : null;
     const replay = this.pendingRequest && (this.pendingRequest.signature === signature || card.kind === 'create' || card.kind === 'close') ? this.pendingRequest : null;
+    if (replay && replay.signature !== signature && this.retryConfirmation !== signature) {
+      this.retryConfirmation = signature;
+      status.notice = card.kind === 'create'
+        ? 'The earlier Issue may already exist. Retry sends the earlier text; your changed draft stays here.'
+        : 'The Issue may already be closed. Retry sends the earlier close message; your changed draft stays here.';
+      status.remedy = 'Retry previous request'; this.noticeSignature = signature;
+      cx.notify(); return;
+    }
+    this.retryConfirmation = null;
     const duplicate = this.duplicate?.signature === signature;
     if (!duplicate) this.duplicate = null;
     status.notice = null; status.remedy = null; status.busy = true; cx.notify();
@@ -138,13 +147,13 @@ export default class Kata extends View {
         else if (card.kind === 'edit') card.accept(data, result.issue);
         else if (card.kind === 'create') {
           this.createdIssue = true;
-          status.notice = `${successTitle('create', result.issue)}. Your changed draft is still here.`;
+          status.notice = `${successTitle('create', result.issue)}. Your changed draft is here; saving it makes a new Issue.`;
           this.noticeSignature = JSON.stringify(card.values());
         }
         else if (card.kind === 'close') {
           status.completed = true;
           this.noticeSignature = null;
-          status.notice = 'Issue closed. Your later text is here to copy; it was not saved.';
+          status.notice = `${successTitle('close', result.issue || request.issue)}. Your later text is here to copy; it was not saved.`;
         }
         else if (card.kind === 'comment') {
           this.sentComment = true;
@@ -153,7 +162,7 @@ export default class Kata extends View {
         }
       } catch (error) {
         status.error = error.message || String(error);
-        this.pendingRequest = request && error.exitCode == null ? request : null;
+        this.pendingRequest = request && error.exitCode == null && error.kind !== 'missing' ? request : null;
         if (card.kind === 'create' && error.exitCode != null && error.code === 'duplicate_candidates') {
           this.duplicate = {signature};
           status.notice = duplicateNotice(error.candidates);
@@ -179,8 +188,9 @@ export default class Kata extends View {
       finally { this.writeBusy = false; }
     });
   }
-  act(action, cx, reply) {
-    const s = this.state, issue = s.issues.find(i => i.uid === s.selected);
+  act(action, cx, reply, fromDetail = false) {
+    const s = this.state, row = s.issues.find(i => i.uid === s.selected), detail = s.detail?.issue;
+    const issue = row && fromDetail && detail?.uid === row.uid ? {...row, ...detail, qualified_id: detail.qualified_id || row.qualified_id} : row;
     if (action === 'create') { this.openCard('create'); return; }
     if (!issue) return;
     if (action === 'child') { this.openCard('create', {parent: issue}); return; }
@@ -277,8 +287,8 @@ export default class Kata extends View {
     const key = event.keystroke, s = this.state;
     if (event.is_held && ['n', 'shift-n', 'e', 'x', 'c', 't', 'r', 'shift-r'].includes(key)) return;
     const actions = {n:'create', 'shift-n':'child', e:'edit', x:'close', c:'comment', t:'claim', r:'reopen'};
-    if (actions[key]) { this.act(actions[key], cx); return; }
-    if (key === 'shift-r' && s.focus === 'detail' && s.tab === 'comments') { this.act('reply', cx, s.detail?.comments?.[s.commentIndex]); return; }
+    if (actions[key]) { this.act(actions[key], cx, null, s.focus === 'detail'); return; }
+    if (key === 'shift-r' && s.focus === 'detail' && s.tab === 'comments') { this.act('reply', cx, s.detail?.comments?.[s.commentIndex], true); return; }
     if (key === 'ctrl-r') { this.refresh(cx); return; }
     if (key === 'tab') { if (s.focus === 'detail') this.back(cx); else { s.focus = 'detail'; cx.notify(); } return; }
     if (s.focus === 'detail') {
@@ -303,7 +313,7 @@ export default class Kata extends View {
   render(cx) {
     if (this.card) {
       if (this.noticeSignature && JSON.stringify(this.card.values()) !== this.noticeSignature) {
-        this.noticeSignature = null; this.duplicate = null;
+        this.noticeSignature = null; this.duplicate = null; this.retryConfirmation = null;
         this.cardStatus.notice = null; this.cardStatus.remedy = null;
       }
       const status = this.cardStatus;
