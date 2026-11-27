@@ -55,6 +55,11 @@ test('structured and launch errors preserve causes', () => {
   assert.equal(classify(new Error('cannot start kata: invalid cwd'), true), 'other');
   assert.throws(() => parse({code:0,stdout:'{"kata_api_version":2}'}), {kind:'other'});
 });
+test('unsupported daemon error from a sorted list retains the CLI explanation', async () => {
+  const message = 'paginated list requires daemon API 0.27.0 or newer; this daemon reports 0.26.0; upgrade the daemon';
+  await assert.rejects(listAll(async () => ({code:2, stderr:JSON.stringify({error:{code:'daemon_api_too_old', message}})}), {}),
+    {kind:'other', code:'daemon_api_too_old', message});
+});
 test('folded selection picks visible ancestor without changing folds; reveal is explicit', () => {
   const issues = [{uid:'p',qualified_id:'p'}, {uid:'c',qualified_id:'c',parent:{qualified_id:'p'}}, {uid:'g',qualified_id:'g',parent:{qualified_id:'c'}}, {uid:'o',qualified_id:'o',parent:{qualified_id:'missing'}}];
   const folded = new Set(['p','c']);

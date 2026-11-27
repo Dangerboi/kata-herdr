@@ -25,7 +25,7 @@ export default class Kata extends View {
     this.handle = cx.focus_handle();
     this.state.listScroll = VirtualListScrollHandle.new();
     this.handlers = {
-      select: (issue, cx) => { this.handle.focus(); this.select(issue, cx); },
+      select: (issue, cx) => { this.handle.focus(); this.state.focus = 'list'; this.select(issue, cx); },
       open: (issue, cx) => { this.handle.focus(); this.select(issue, cx); this.state.focus = 'detail'; cx.notify(); },
       follow: (ref, cx) => this.follow(ref, cx),
       refresh: cx => this.refresh(cx),
@@ -94,8 +94,9 @@ export default class Kata extends View {
       try {
         const issues = await listAll(exec, context, undefined, this.page);
         if (context !== this.context) return;
-        if (JSON.stringify(issues) !== JSON.stringify(this.state.issues)) { this.state.issues = issues; changed = true; }
-        const selected = this.rebuild();
+        const listChanged = JSON.stringify(issues) !== JSON.stringify(this.state.issues);
+        if (listChanged) { this.state.issues = issues; changed = true; }
+        const selected = listChanged ? this.rebuild() : this.state.selected;
         if (selected !== this.state.selected) {
           this.state.selected = null; this.state.detail = null; this.state.detailError = null;
           this.select(issues.find(i => i.uid === selected), cx); changed = true;

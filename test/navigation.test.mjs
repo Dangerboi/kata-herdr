@@ -4,6 +4,7 @@ import {register} from 'node:module';
 register('./host-loader.mjs', import.meta.url);
 const {default: Kata} = await import('../mods/kata-herdr/main.js');
 const {message, renderConnectionWarning} = await import('../mods/kata-herdr/view/chrome.js');
+const {renderList} = await import('../mods/kata-herdr/view/list.js');
 const issues = [{uid:'p',qualified_id:'p#p'}, {uid:'c',qualified_id:'p#c',parent:{qualified_id:'p#p'}}];
 const cx = {notify(){}};
 test('folding over selection and explicit navigation preserve visible selection', () => {
@@ -55,6 +56,42 @@ test('keyboard folding uses the local toggle', () => {
   pane.rebuild(); pane.key({keystroke:'left'}, cx);
   assert.deepEqual([...pane.state.folded], ['p']);
   pane.key({keystroke:'right'}, cx); assert.equal(pane.state.folded.size, 0);
+});
+
+test('selecting another list row from detail routes keys to the list and selected click opens detail', () => {
+  const pane = new Kata();
+  pane.init({}, {focus_handle:()=>({focus(){}}), notify(){}});
+  Object.assign(pane.state, {issues, selected:'p', focus:'detail', wide:true});
+  pane.reloadDetail = () => {}; pane.rebuild();
+  let click;
+  globalThis.__element = () => new Proxy({}, {get: (_, key) => (...args) => {
+    if (key === 'on_item_click') click = args[0];
+    return globalThis.__element();
+  }});
+  renderList(pane.state, {}, pane.handlers);
+  click('c', cx);
+  assert.equal(pane.state.focus, 'list'); assert.equal(pane.state.selected, 'c');
+  pane.key({keystroke:'up'}, cx); assert.equal(pane.state.selected, 'p');
+  click('p', cx); assert.equal(pane.state.focus, 'detail');
+  delete globalThis.__element;
+});
+
+test('unchanged list retains its tree while detail is polled; changed rows rebuild', async () => {
+  const pane = new Kata(); pane.context = {}; pane.page = {limit:0};
+  pane.state = {issues:[], rows:[], selected:null, folded:new Set(), detail:null, detailError:null, lastOk:null, error:null, project:'', listScroll:{scroll_to_item(){}}};
+  let current = issues, details = 0, builds = 0;
+  globalThis.__kataExec = async () => ({code:0, stdout:JSON.stringify({kata_api_version:1, issues:current, complete:true})});
+  pane.reloadDetail = () => details++;
+  const rebuild = pane.rebuild.bind(pane); pane.rebuild = () => { builds++; return rebuild(); };
+  let task; const context = {notify(){}, spawn(fn){ task = fn(this); }};
+  pane.reloadList(context); await task;
+  const rows = pane.state.rows;
+  pane.reloadList(context); await task;
+  assert.equal(pane.state.rows, rows); assert.equal(builds, 1); assert.equal(details, 2);
+  current = [{...issues[0], title:'changed'}, issues[1]];
+  pane.reloadList(context); await task;
+  assert.notEqual(pane.state.rows, rows); assert.equal(builds, 2); assert.equal(details, 3);
+  delete globalThis.__kataExec;
 });
 
 test('handlers omit toggle and oversized list gets specific messages', () => {
