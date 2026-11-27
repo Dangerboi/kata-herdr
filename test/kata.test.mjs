@@ -81,6 +81,9 @@ test('folder and machine are paired and explicit null stays local', () => {
   const f={space:'s',tab:'t',pane:'mod'}, panes=[{pane:'remote/p1',tab:'t',terminal:'remote/t1',cwd:'/terminal'}], spaces=[{id:'s',folder:'/space',machine:'space'}];
   assert.deepEqual(resolveFolder({},f,panes,spaces),{folder:'/terminal',machine:'remote'});
   assert.deepEqual(resolveFolder({folder:'/override',machine:null},f,panes,spaces),{folder:'/override',machine:null});
+  assert.deepEqual(resolveFolder({folder:'/override'},f,panes,spaces),{folder:'/override',machine:null});
+  assert.deepEqual(resolveFolder({machine:'box'},f,panes,spaces),{folder:'',machine:'box'});
+  assert.deepEqual(resolveFolder({},f,[{pane:'local',tab:'t',terminal:true,cwd:'/other',machine:'box'}],spaces),{folder:'/other',machine:'box'});
   assert.deepEqual(resolveFolder({}, {...f,cwd:'/focused',terminal:'box/t'},panes,spaces),{folder:'/focused',machine:'box'});
   assert.equal(canRecover({}, f, []), true);
   assert.equal(canRecover({folder:'/explicit'}, f, []), false);

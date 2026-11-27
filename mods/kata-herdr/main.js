@@ -153,10 +153,14 @@ export default class Kata extends View {
       cx.notify();
     });
   }
-  openAgentPicker(cx) {
+  selectedIssue() {
     const s = this.state;
-    s.paletteNotice = null;
-    const issue = s.foreign ? (s.detail?.issue && {...s.detail.issue, qualified_id: s.foreign.qualified_id}) : s.issues.find(i => i.uid === s.selected);
+    if (this.boardVisible() && s.focus === 'list') return this.boardCursor().issue;
+    return s.foreign ? (s.detail?.issue && {...s.detail.issue, qualified_id:s.foreign.qualified_id}) : s.issues.find(i => i.uid === s.selected);
+  }
+  openAgentPicker(cx) {
+    this.state.paletteNotice = null;
+    const issue = this.selectedIssue();
     openOverlay({mod: 'kata-herdr', kind: 'popup', width: AGENT_PICKER_WIDTH, height: 360,
       props: {agentPicker: true, issue, folder: this.context.folder, machine: this.context.machine, kata_home: this.context.kata_home, space: this.space}});
   }
@@ -360,7 +364,7 @@ export default class Kata extends View {
     });
   }
   act(action, cx, reply, fromDetail = false) {
-    const s = this.state, selected = s.foreign ? (s.detail?.issue ? {...s.detail.issue, qualified_id: s.foreign.qualified_id} : null) : s.issues.find(i => i.uid === s.selected), detail = s.detail?.issue;
+    const s = this.state, selected = this.selectedIssue(), detail = s.detail?.issue;
     const issue = selected && (s.foreign || fromDetail) && detail?.uid === selected.uid ? {...selected, ...detail, qualified_id: selected.qualified_id || detail.qualified_id} : selected;
     if (action === 'create') { this.openCard('create'); return; }
     if (!issue) return;
@@ -503,13 +507,18 @@ export default class Kata extends View {
         let result;
         let folderProject = null;
         try {
+          if (collection.view === 'folder' && this.layoutBoard && this.board.enabled) {
+            const diagnosis = await run(exec, ['daemon', 'diagnose'], context);
+            folderProject = activeProject(projects, diagnosis.project_uid);
+            if (!folderProject) throw new Error('Cannot resolve folder project');
+            collection = {view:'project', projectUid:folderProject.uid};
+          }
           result = await read(collection);
           if (!current()) return;
           if (collection.view === 'folder') {
             const diagnosis = await run(exec, ['daemon', 'diagnose'], context);
             folderProject = activeProject(projects, diagnosis.project_uid);
             if (!folderProject) throw new Error('Cannot resolve folder project');
-            if (this.layoutBoard && this.board.enabled) { collection = {view:'project', projectUid:folderProject.uid}; result = await read(collection); }
           }
         }
         catch (error) {
@@ -627,7 +636,7 @@ export default class Kata extends View {
     if (key === 'left' || key === 'right') { const next = columns[Math.max(0, Math.min(columns.length-1, index + (key === 'left' ? -1 : 1)))]; if (next.issues.length) this.select(next.issues[0], cx); else { this.clearSelection(); b.empty = next.key; } cx.notify(); return true; }
     if (key === 'up' || key === 'down') { const n = col.issues.findIndex(i => i.uid === issue?.uid); this.select(col.issues[Math.max(0, Math.min(col.issues.length-1, n + (key === 'up' ? -1 : 1)))], cx); return true; }
     if (['shift-,', 'shift-.', '<', '>'].includes(key) && !event.is_held) { const source = columns.findIndex(c => c.issues.some(i => i.uid === issue?.uid)); const dest = columns[source + (key === 'shift-,' || key === '<' ? -1 : 1)]; if (source >= 0 && dest) this.boardMove(issue, columns[source].key, dest.key, cx); return true; }
-    if (key === 'enter' && issue) { this.state.focus = 'detail'; cx.notify(); return true; }
+    if (key === 'enter') { if (issue) { this.state.focus = 'detail'; cx.notify(); } return true; }
     return false;
   }
   key(event, cx) {
@@ -654,6 +663,7 @@ export default class Kata extends View {
     if (actions[key]) { this.act(actions[key], cx, null, s.focus === 'detail'); return; }
     if (key === 'shift-r' && s.focus === 'detail' && s.tab === 'comments') { this.act('reply', cx, s.detail?.comments?.[s.commentIndex], true); return; }
     if (key === 'ctrl-r') { this.refresh(cx); return; }
+    if (key === 'tab' && this.boardVisible() && s.focus === 'list' && !issue) return;
     if (key === 'tab') { if (s.focus === 'detail') this.back(cx); else { s.focus = 'detail'; cx.notify(); } return; }
     if (s.focus === 'detail') {
       if (key === 'escape') { this.back(cx); return; }

@@ -36,3 +36,22 @@ test('rendered board routes documented press, move and release into a real move'
   assert.deepEqual(labels,['waiting']);
   assert.equal(pane.board.drag,null);
 });
+
+
+test('rendered drag moves a real fixture issue through the CLI transport', {skip: !process.env.FIXTURE_ISSUE}, async () => {
+  const {execFileSync} = await import('node:child_process');
+  const cli = args => JSON.parse(execFileSync('kata',[...args,'--json'],{encoding:'utf8'}));
+  const created = cli(['create','Independent board fixture']).issue, ref = `example-project#${created.short_id}`;
+  cli(['label','add',ref,'bug']); cli(['label','add',ref,'needs-triage']);
+  const issue = {...cli(['show',ref]).issue,qualified_id:ref};
+  globalThis.herdrFixture = {exec:async (cmd,args) => ({code:0,stdout:execFileSync(cmd,args,{encoding:'utf8'})}),setShared(){}};
+  const pane = new Kata(); pane.context = {folder:process.cwd()}; pane.generation = 0; pane.handle = {focus(){}};
+  pane.state = {issues:[issue],selected:issue.uid,project:'example-project',projectRow:{uid:issue.project_uid},collection:{view:'project',projectUid:issue.project_uid}};
+  pane.board = {enabled:true,empty:null,drag:null,pending:new Set(),notice:null}; pane.reloadList = () => {};
+  let task; const cx = {notify(){},spawn(fn){task=fn(cx);}};
+  const board = renderBoard({...pane.board,columns:pane.boardColumns(),selected:issue.uid,width:1200},{},pane.boardIntents());
+  const event = x => ({position:{x,y:0},local_position:{x,y:0},bounds:{},modifiers:{}});
+  find(board,`card-${issue.uid}`).handlers.on_mouse_down(event(0),cx);
+  board.handlers.on_mouse_move(event(8),cx); find(board,'lane-waiting').handlers.on_hover(true,cx); board.handlers.on_mouse_up(event(8),cx);
+  await task; assert.equal(pane.board.notice,null); assert.deepEqual(cli(['show',ref]).issue.labels.sort(),['bug','waiting']);
+});

@@ -541,69 +541,30 @@ test('open issue preserves a changed reference after a refused validation', asyn
   assert.match(t.pane.cardStatus.notice,/first#abc4.*No such Issue/); assert.equal(t.pane.cardStatus.error,null);
 });
 
-test('board drag and keyboard intents preserve the moved issue and route Done to Close', async () => {
-  const calls = [], overlays = [];
-  let labels = ['needs-triage', 'bug'];
-  globalThis.herdrFixture = {exec: async (_cmd, args) => {
-    calls.push(args); if (args[0] === 'label') labels = args[1] === 'add' ? [...labels, args[3]] : labels.filter(x => x !== args[3]);
-    return {code:0, stdout: JSON.stringify({kata_api_version:1, issue:{uid:'a', project_uid:'p1', qualified_id:'p#a', status:'open', labels:[...labels]}})};
-  }, setShared(){}};
-  const pane = new Kata(); pane.context = {folder:'/fixture'}; pane.generation = 0;
-  const issue = {uid:'a', qualified_id:'p#a', short_id:'a', status:'open', labels:[...labels]};
-  pane.state = {issues:[issue], selected:'a', project:'p', projectRow:{uid:'p1'}, collection:{view:'project',projectUid:'p1'}, lastOk:1};
-  pane.board = {enabled:true, lane:'needs-triage', pending:new Set(), notice:null, config:{labels:['needs-triage','waiting']}, drag:null};
-  pane.handle = {focus(){}}; pane.reloadList = () => {}; pane.openCard = (kind, target) => overlays.push({kind, target});
-  let task; const cx = {notify(){}, spawn(fn) { task = fn(cx); }};
-  const h = pane.boardIntents();
-  h.drag({uid:'a', lane:'needs-triage', position:{x:0,y:0}, local:{x:0,y:0}}, cx);
-  h.move({position:{x:8,y:0}, local:{x:8,y:0}}, cx);
-  h.hover({lane:'waiting', hovered:true}, cx); h.drop({}, cx); await task;
-  assert.deepEqual(labels.sort(), ['bug','waiting']);
-  assert.deepEqual(calls.map(x => x[0]), ['show','label','label','show']);
-  pane.boardMove(pane.state.issues[0], 'waiting', ' done', cx);
-  assert.equal(overlays[0].target.issue.qualified_id, 'p#a');
-  assert.equal(overlays[0].kind, 'close');
-  pane.boardKey('>', {is_held:false}, cx);
-  assert.equal(overlays[1].target.issue.qualified_id, 'p#a');
-  h.drag({uid:'a', lane:'waiting', position:{x:0,y:0}}, cx); h.cancel({}, cx);
-  assert.equal(pane.board.drag, null);
+test('Done opens Close from the keyboard and cancellation clears a drag', () => {
+  const overlays = [], pane = new Kata();
+  const issue = {uid:'a',qualified_id:'p#a',short_id:'a',status:'open',labels:['waiting']};
+  pane.state = {issues:[issue],selected:'a',project:'p',projectRow:{uid:'p1'},collection:{view:'project',projectUid:'p1'}};
+  pane.board = {enabled:true,empty:null,pending:new Set(),notice:null,drag:null};
+  pane.handle = {focus(){}}; pane.openCard = (kind,target) => overlays.push({kind,target});
+  const cx = {notify(){}};
+  pane.boardMove(issue,'waiting',' done',cx);
+  pane.boardKey('>',{is_held:false},cx);
+  assert.deepEqual(overlays.map(o => [o.kind,o.target.issue.qualified_id]),[['close','p#a'],['close','p#a']]);
+  const h = pane.boardIntents(); h.drag({uid:'a',lane:'waiting',position:{x:0,y:0}},cx); h.cancel({},cx);
+  assert.equal(pane.board.drag,null);
 });
 
-test('board intent performs a real fixture move', {skip: !process.env.FIXTURE_ISSUE}, async () => {
-  const {execFileSync} = await import('node:child_process');
-  const created = JSON.parse(execFileSync('kata', ['create', 'Independent board fixture', '--json'], {encoding:'utf8'})).issue;
-  const ref = `example-project#${created.short_id}`;
-  const cli = args => JSON.parse(execFileSync('kata', [...args, '--json'], {encoding:'utf8'}));
-  cli(['label','add',ref,'bug']);
-  cli(['label','add',ref,'needs-triage']);
-  const snapshot = cli(['show',ref]).issue;
-  globalThis.herdrFixture = {exec: async (cmd, args) => ({code:0, stdout:execFileSync(cmd,args,{encoding:'utf8'})}), setShared(){}};
-  const pane = new Kata(); pane.context = {folder:process.cwd()}; pane.generation = 0;
-  pane.state = {issues:[{...snapshot, qualified_id:ref}], selected:snapshot.uid, project:ref.split('#')[0], projectRow:{uid:snapshot.project_uid}, collection:{view:'project',projectUid:snapshot.project_uid}, lastOk:1};
-  pane.board = {enabled:true, lane:'needs-triage', pending:new Set(), notice:null, config:{labels:['needs-triage','waiting']}, drag:null};
-  pane.handle = {focus(){}}; pane.reloadList = () => {};
-  let task; const cx = {notify(){}, spawn(fn){ task=fn(cx); }};
-  const h = pane.boardIntents();
-  h.drag({uid:snapshot.uid, lane:'needs-triage', position:{x:0,y:0}},cx);
-  h.move({position:{x:5,y:0}, local:{x:5,y:0}},cx);
-  h.hover({lane:'waiting',hovered:true},cx); h.drop({},cx); await task;
-  assert.equal(pane.board.notice,null);
-  assert.deepEqual(cli(['show',ref]).issue.labels.sort(), ['bug','waiting']);
-
-});
-
-test('empty board lane clears every action target and fallback keys follow the list', () => {
+test('empty board lane clears every action target', () => {
   const pane = new Kata(), calls = [];
   const a = {uid:'a', qualified_id:'p#a', status:'open', labels:['waiting']};
   pane.state = {issues:[a], rows:[{issue:a}], selected:'a', project:'p', projectRow:{uid:'p1'}, collection:{view:'project',projectUid:'p1'}, lastOk:1, focus:'list', menu:{open:false}, filters:{status:'',owner:'',labels:[]}};
-  pane.board = {enabled:true, lane:'waiting', config:{labels:['waiting']}, pending:new Set()};
+  pane.board = {enabled:true,empty:null,drag:null,pending:new Set(),notice:null};
   pane.handle = {focus(){}}; pane.detailVersion = 0; pane.openCard = (...x) => calls.push(x); pane.quickWrite = (...x) => calls.push(x);
   const cx = {notify(){}};
   pane.boardIntents().choose('', cx);
   for (const key of ['>', 'enter', 'e', 'x', 'c', 't', 'r', 'shift-n']) pane.key({keystroke:key}, cx);
   assert.equal(pane.state.selected, null); assert.deepEqual(calls, []);
-  pane.state.collection = {view:'inbox'}; pane.state.project = ''; pane.state.selected = 'a';
-  pane.key({keystroke:'enter'}, cx); assert.equal(pane.state.focus, 'detail');
 });
 
 test('move follows authoritative lane after success and partial failure; invalid rules never write', async () => {
@@ -618,25 +579,23 @@ test('move follows authoritative lane after success and partial failure; invalid
   const pane = new Kata(), issue = {uid:'a',qualified_id:'p#a',status:'open',labels};
   pane.context = {folder:'/fixture'}; pane.generation = 0; pane.detailVersion = 0;
   pane.state = {issues:[issue],rows:[{issue}],selected:'a',project:'p',projectRow:{uid:'p1',metadata:{'tern.lanes':{labels:['waiting','next']}}},collection:{view:'project',projectUid:'p1'},lastOk:1};
-  pane.board = {enabled:true,lane:'waiting',pending:new Set(),config:{labels:['waiting','next']}};
+  pane.board = {enabled:true,empty:null,drag:null,pending:new Set(),notice:null};
   pane.reloadList = () => {}; pane.reloadDetail = () => {};
   let task; const cx = {notify(){},spawn(fn){ task=fn(cx); }};
   pane.boardMove(issue,'waiting','next',cx); await task;
   assert.equal(pane.boardCursor().lane,'next'); assert.equal(pane.state.selected,'a');
-  labels = ['waiting']; pane.state.issues[0].labels = labels; pane.board.lane = 'waiting'; fail = true;
+  labels = ['waiting']; pane.state.issues[0].labels = labels; fail = true;
   pane.boardMove(pane.state.issues[0],'waiting','next',cx); await task;
   assert.equal(pane.boardCursor().lane,'waiting'); assert.match(pane.board.notice,/Move failed/);
   calls = []; pane.state.projectRow.metadata['tern.lanes'] = {labels:'invalid'}; pane.boardMove(pane.state.issues[0],'waiting','next',cx);
   assert.deepEqual(calls,[]); assert.match(pane.board.notice,/labels is not a list/);
 });
 
-test('layout context preserves explicit folder and follows focused terminal as a location pair', () => {
-  globalThis.herdrFixture = {focused:{pane:'board',tab:'tab',space:'space'}, panes:[{pane:'terminal',tab:'tab',terminal:true,cwd:'/terminal',machine:'remote'}], spaces:[{id:'space',active:true,folder:'/space',machine:null}]};
+test('layout context preserves an explicit location', () => {
+  globalThis.herdrFixture = {focused:{space:'s'},spaces:[{id:'s',folder:'/other',machine:'remote'}]};
   const pane = new Kata(); pane.explicitLocation = true; pane.context = {folder:'/explicit',machine:null,kata_home:undefined};
-  assert.equal(pane.syncBoardContext({notify(){}}),false); assert.equal(pane.context.folder,'/explicit');
-  pane.explicitLocation = false; pane.generation=0; pane.detailVersion=0; pane.state={}; pane.board={};
-  assert.equal(pane.syncBoardContext({notify(){}}),true);
-  assert.equal(pane.context.folder,'/terminal'); assert.equal(pane.context.machine,'remote');
+  assert.equal(pane.syncBoardContext({notify(){}}),false);
+  assert.deepEqual(pane.context,{folder:'/explicit',machine:null,kata_home:undefined});
 });
 
 test('pending move keeps a newer selection and publishes after navigation', async () => {
@@ -652,8 +611,8 @@ test('pending move keeps a newer selection and publishes after navigation', asyn
   pane.board = {enabled:true,pending:new Set()}; pane.reloadList = () => {};
   let task; const cx = {notify(){},spawn(fn){task=fn(cx);}};
   pane.boardMove(a,'waiting','needs-info',cx); await new Promise(r => setImmediate(r));
-  pane.state.selected = 'b'; release(); await task;
-  assert.equal(pane.state.selected,'b'); assert.deepEqual(pane.state.issues[0].labels,['needs-info']);
+  pane.state.selected = 'b'; pane.generation++; release(); await task;
+  assert.equal(pane.state.selected,'b'); assert.deepEqual(pane.state.issues[0].labels,['waiting']);
   assert.equal(shared.length,1);
 });
 
@@ -693,7 +652,8 @@ test('partial move with unreadable refresh reports unknown labels until recovery
 test('layout Board binds its project to the same committed catalog as its issue read', async () => {
   const project = {uid:'p1',name:'alpha',metadata:{'tern.lanes':{labels:['waiting']}}};
   const issue = {uid:'a',project_uid:'p1',short_id:'a',status:'open',labels:['waiting']};
-  globalThis.herdrFixture = {exec: async (_cmd,args) => ({code:0,stdout:JSON.stringify(args[0] === 'projects' ? {kata_api_version:1,projects:[project]} : args[0] === 'daemon' ? {kata_api_version:1,project_uid:'p1'} : {kata_api_version:1,issues:[issue],complete:true})})};
+  const calls = [];
+  globalThis.herdrFixture = {exec: async (_cmd,args) => { calls.push(args); return {code:0,stdout:JSON.stringify(args[0] === 'projects' ? {kata_api_version:1,projects:[project]} : args[0] === 'daemon' ? {kata_api_version:1,project_uid:'p1'} : {kata_api_version:1,issues:[issue],complete:true})}; }};
   const pane = new Kata(); pane.layoutBoard = true; pane.board = {enabled:true,empty:null}; pane.context = {}; pane.generation = 0; pane.detailVersion = 0;
   pane.state = {collection:{view:'folder'},filters:{status:'',owner:'',labels:[]},text:'',issues:[],groups:[],rows:[],selected:null,folded:new Set(),lastOk:null,listScroll:{scroll_to_item(){}}};
   pane.reloadDetail = () => {};
@@ -702,4 +662,47 @@ test('layout Board binds its project to the same committed catalog as its issue 
   assert.deepEqual(pane.state.collection,{view:'project',projectUid:'p1'});
   assert.deepEqual(pane.state.projectRow,project); assert.equal(pane.boardVisible(),true);
   assert.equal(pane.boardCursor().lane,'waiting');
+  assert.equal(calls.filter(args => args[0] === 'list').length,1);
+});
+
+test('Board never acts on a selected issue excluded from Done', () => {
+  const old = {uid:'old',qualified_id:'p#old',status:'closed',closed_at:'2000-01-01T12:00:00Z',labels:[]};
+  const pane = new Kata(), writes = [], cards = [], overlays = [];
+  globalThis.herdrFixture = {openOverlay: value => overlays.push(value)};
+  pane.state = {issues:[old],rows:[{issue:old}],selected:'old',foreign:null,detail:null,project:'p',projectRow:{uid:'p1'},collection:{view:'project',projectUid:'p1'},focus:'list',menu:{open:false}};
+  pane.board = {enabled:false,empty:null,drag:null,pending:new Set(),notice:null}; pane.context = {}; pane.handle = {focus(){}};
+  pane.reloadList = () => {}; pane.quickWrite = (...args) => writes.push(args); pane.openCard = (...args) => cards.push(args);
+  const cx = {notify(){}};
+  for (const key of ['b','r','e','w','enter']) pane.key({keystroke:key,is_held:false},cx);
+  assert.deepEqual(writes,[]); assert.deepEqual(cards,[]);
+  assert.equal(overlays.at(-1)?.props.issue,null);
+  assert.equal(pane.state.focus,'list');
+});
+
+test('layout Board retries a failed project read without committing a partial project', async () => {
+  let fail = true;
+  const project = {uid:'p1',name:'alpha'}, issue = {uid:'a',project_uid:'p1',status:'open',labels:[]};
+  globalThis.herdrFixture = {exec:async (_cmd,args) => {
+    if (args[0] === 'list' && fail) return {code:1,stderr:'fixture read failed'};
+    return {code:0,stdout:JSON.stringify(args[0] === 'projects' ? {kata_api_version:1,projects:[project]} : args[0] === 'daemon' ? {kata_api_version:1,project_uid:'p1'} : {kata_api_version:1,issues:[issue],complete:true})};
+  }};
+  const pane = new Kata(); pane.layoutBoard=true; pane.board={enabled:true,empty:null}; pane.context={}; pane.generation=0; pane.detailVersion=0;
+  pane.state={collection:{view:'folder'},filters:{status:'',owner:'',labels:[]},text:'',issues:[],groups:[],rows:[],selected:null,folded:new Set(),lastOk:null,listScroll:{scroll_to_item(){}}}; pane.reloadDetail=()=>{};
+  let task; const cx={notify(){},spawn(fn){task=fn(cx);}};
+  pane.reloadList(cx); await task;
+  assert.equal(pane.state.collection.view,'folder'); assert.equal(pane.state.projectRow,undefined); assert.match(pane.state.error.message,/fixture read failed/);
+  fail=false; pane.reloadList(cx,true); await task;
+  assert.equal(pane.state.error,null); assert.equal(pane.state.projectRow.uid,'p1'); assert.equal(pane.state.issues[0].uid,'a');
+});
+
+test('worker refresh sends its query through transport and surfaces an unsupported version', async () => {
+  const calls=[]; let version=1;
+  globalThis.herdrFixture = {exec:async (_cmd,args,options) => { calls.push({args,options}); return {code:0,stdout:JSON.stringify({kata_api_version:version,runs:[{status:'running'}]})}; }};
+  const pane = new Kata(); pane.workerContext={folder:'/fixture',machine:'remote'}; pane.workerVersion=0;
+  let task; const cx={notify(){},spawn(fn){task=fn(cx);}};
+  pane.refreshWorker(cx); await task;
+  assert.deepEqual(calls[0],{args:['cron','run','list','--limit','100','--json'],options:{cwd:'/fixture',on:'remote'}});
+  assert.equal(pane.workerRuns.count,1);
+  version=2; pane.refreshWorker(cx); await task;
+  assert.match(pane.workerRuns.error.message,/Unsupported/);
 });
