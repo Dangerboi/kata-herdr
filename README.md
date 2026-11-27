@@ -68,7 +68,7 @@ herdr-app check ~/.config/herdr-app/mods/kata-herdr
 
 ## Development
 
-`scripts/check.sh` runs the unit tests (`node --test test/`). Then it builds
+`scripts/check.sh` runs the unit tests (`npm test`). Then it builds
 a throwaway kata home and repo with `scripts/fixture.sh` and runs
 `herdr-app check` against them. The fixture never touches your own kata data
 or Herdr home. Hosted CI runs the Node tests; native Herdr checks run locally.
