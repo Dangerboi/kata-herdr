@@ -248,6 +248,9 @@ These work in the list and the detail.
 | Shift+I | Show the Inbox |
 | Esc (list) | Open the Collection menu |
 
+Shift+G and Shift+X hold the Filter and Clear keys that Shift+F and Shift+C
+held before, so Shift+F and Shift+C can open Pages.
+
 ### Pages
 
 Shift plus a letter opens a Page in place of the list. Plain C still opens the
@@ -266,7 +269,8 @@ On a Page:
 |---|---|---|
 | Any | ↑ ↓ or j k | Move the selection |
 | Any | R or Ctrl+R | Read again |
-| Any | Esc or Backspace | Back to the list |
+| Any | Shift+C, D, F or K | Open that Page; Esc comes back here |
+| Any | Esc or Backspace | Back to the Page shown before, with its row still selected, otherwise to the list |
 | Credentials | N | New Issue token: kata writes it straight to a new file and the pane never shows it |
 | Credentials | X | Revoke the selected token, after you confirm |
 | Daemons | Enter | Use the selected daemon in this pane |

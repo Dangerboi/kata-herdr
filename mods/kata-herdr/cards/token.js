@@ -1,8 +1,9 @@
 // New Issue token: an Issue-scoped API token that Kata writes straight to a file.
 // The secret never passes through this card: there is no value field, and values() returns only
-// {actor, name?, issue, expiresIn, tokenFile} for the runtime to hand to operator-session's create(),
-// which checks the path does not exist yet and words every refusal. Prefilled with props.issue
-// when the Credentials Page was opened from a selected Issue.
+// {actor, name?, issue, expiresIn, tokenFile} for the runtime to hand to `kata tokens create`.
+// The card checks only that the path is absolute and names a file. Kata refuses a token file that
+// already exists, and the runtime words that refusal. Prefilled with props.issue when the
+// Credentials Page was opened from a selected Issue.
 import { Form, field } from './form.js';
 import { refValue } from './copy.js';
 
