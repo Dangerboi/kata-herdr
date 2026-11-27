@@ -1,0 +1,39 @@
+// New Issue: title, Markdown body, priority, labels and parent (prefilled by Shift+N).
+import { Form, field, segmented } from './form.js';
+import { PRIORITIES, refValue, splitLabels } from './copy.js';
+
+export class CreateCard extends Form {
+  constructor(props, cx) {
+    super(props, cx);
+    this.kind = 'create';
+    this.priority = null;
+    const parent = this.props.parent;
+    this.text('title', {placeholder: 'What needs doing', submits: true}, cx);
+    this.text('body', {placeholder: 'Details, steps, links (Markdown)', rows: 6}, cx);
+    this.text('labels', {placeholder: 'bug, ui', submits: true}, cx);
+    this.text('parent', {placeholder: '#ab12', value: parent?.short_id ? `#${parent.short_id}` : '', submits: true}, cx);
+    this.focusFirst(cx, 'title');
+  }
+  seed() {}
+  values() {
+    const body = this.value('body'), parent = refValue(this.value('parent'));
+    const out = {title: this.value('title').trim(), labels: splitLabels(this.value('labels'))};
+    if (body.trim()) out.body = body;
+    if (this.priority !== null) out.priority = this.priority;
+    if (parent) out.parent = parent;
+    return out;
+  }
+  invalid() { return this.value('title').trim() ? null : 'Give the Issue a title.'; }
+  render(status, t, h) {
+    const parent = this.props.parent;
+    return this.frame({t, h, status, title: parent ? 'New child Issue' : 'New Issue', ref: parent?.short_id ? `under #${parent.short_id}` : '',
+      primary: 'Create', fields: [
+        field(t, 'Title', this.input('title', t), 'Required. Enter creates it.'),
+        field(t, 'Body', this.input('body', t).h(132), 'Markdown. Optional.'),
+        field(t, 'Priority', segmented('kata-create-priority', PRIORITIES, this.priority, t, 3, p => { this.priority = p; }),
+          '0 is most urgent. — uses the project default.'),
+        field(t, 'Labels', this.input('labels', t), 'Comma-separated.'),
+        field(t, 'Parent', this.input('parent', t), parent ? 'Clear it to make a top-level Issue.' : 'An Issue ID such as #ab12. Optional.'),
+      ]});
+  }
+}

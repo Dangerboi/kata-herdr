@@ -46,6 +46,11 @@ test('learned page size persists across calls while fresh callers start unlimite
   assert.ok(calls.every(c => c.args.slice(0,3).join(' ') === 'list --status open'));
   assert.ok(calls.some(c => c.args.includes('opaque / +=')));
 });
+test('json option precedes positional separator for writes', async () => {
+  let call;
+  await run(async (...args) => { call = args; return {code:0, stdout:'{"kata_api_version":1}'}; }, ['create', '--body=-x\ny', '--', '-title'], {folder:'/fixture'});
+  assert.deepEqual(call[1], ['create', '--body=-x\ny', '--json', '--', '-title']);
+});
 test('structured errors preserve causes', () => {
   for (const [code,kind] of [['project_not_initialized','unbound'],['daemon_unavailable','unreachable'],['issue_not_found','other']]) assert.throws(() => parse({code:1,stderr:JSON.stringify({error:{code,message:'/not found/repo'}})}), {kind,code});
   const message = 'paginated list requires daemon API 0.27.0 or newer; this daemon reports 0.26.0; upgrade the daemon';

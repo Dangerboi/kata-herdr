@@ -105,12 +105,35 @@ function tabs(state, comments, links, t, handlers) {
     .child(tab('comments', 'Comments', comments)).child(tab('links', 'Links', links));
 }
 
-function commentList(detail, t) {
+/** A small text action; the key in the tooltip is the same one the pane answers to. */
+function action(id, label, key, t, run) {
+  return div().id(id).flex_none().h(22).px(8).flex().items_center().rounded(5).text_size(12).text_color(t.muted).cursor_pointer()
+    .hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip(`${label} (${key})`).on_click((_e, cx) => run(cx)).child(label);
+}
+
+/** Edit, Claim, Close or Reopen, Comment: the writes on this Issue, under its title. */
+function actions(issue, t, handlers) {
+  const closed = issue.status === 'closed';
+  return h_flex().flex_none().gap(2).items_center().ml(-8)
+    .child(action('kata-act-edit', 'Edit', 'E', t, cx => handlers.act?.('edit', cx)))
+    .when(!issue.owner && !closed, el => el.child(action('kata-act-claim', 'Claim', 'T', t, cx => handlers.act?.('claim', cx))))
+    .child(closed ? action('kata-act-reopen', 'Reopen', 'R', t, cx => handlers.act?.('reopen', cx))
+      : action('kata-act-close', 'Close', 'X', t, cx => handlers.act?.('close', cx)))
+    .child(action('kata-act-comment', 'Comment', 'C', t, cx => handlers.act?.('comment', cx)));
+}
+
+function commentList(detail, state, t, handlers) {
   const comments = detail.comments || [];
-  if (!comments.length) return div().text_size(12).text_color(t.dim).child('No comments yet.');
+  if (!comments.length) return div().text_size(12).text_color(t.dim).child('No comments yet. C adds one.');
+  // The comment Shift+R replies to is marked only while the detail has the keyboard.
+  const cursor = state.focus === 'detail' ? state.commentIndex : -1;
   return v_flex().flex_none().gap(12)
-    .children(comments.map(comment => v_flex().flex_none().gap(4).pl(10).border_l(2).border_color(t.border)
-      .child(div().text_size(11).text_color(t.dim).child(`${comment.author || 'unknown'} · ${when(comment.created_at)}${comment.edited_at ? ' · edited' : ''}`))
+    .children(comments.map((comment, index) => v_flex().flex_none().gap(4).pl(10).border_l(2).border_color(index === cursor ? t.accent : t.border)
+      .child(h_flex().id(`kata-comment-head-${comment.uid}`).gap(8).items_center().cursor_pointer()
+        .on_click((_e, cx) => handlers.selectComment?.(index, cx))
+        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(`${comment.author || 'unknown'} · ${when(comment.created_at)}${comment.edited_at ? ' · edited' : ''}`))
+        .child(div().id(`kata-reply-${comment.uid}`).flex_none().text_size(11).text_color(index === cursor ? t.accent : t.dim).cursor_pointer()
+          .hover(s => s.text_color(t.accent)).on_click((_e, cx) => { cx.stop_propagation(); handlers.act?.('reply', cx, comment); }).child('Reply')))
       .child(TextView.markdown(`kata-comment-${comment.uid}`, comment.body || '').selectable(true))))
     .when(Boolean(detail.comments_truncated), el => el.child(div().text_size(11).text_color(t.dim).child('Older comments are not shown.')));
 }
@@ -145,6 +168,7 @@ export function renderDetail(state, t, handlers) {
     .child(h_flex().flex_none().gap(8).items_center()
       .child(div().flex_none().text_size(13).text_color(t.dim).child(shortRef(issue)))
       .child(div().flex_1().min_w(0).text_size(16).font_semibold().text_color(issue.status === 'closed' ? t.muted : t.foreground).child(issue.title || '(untitled)')))
+    .child(actions(issue, t, handlers))
     .when(Boolean(state.detailError), el => el.child(div().text_size(11).text_color(t.blocked).child(`Cannot refresh ${ref}: ${String(state.detailError).split('\n')[0]}.`)))
     .child(facts(detail, state, t, handlers, width))
     .child(body
@@ -152,5 +176,5 @@ export function renderDetail(state, t, handlers) {
       : div().text_size(12).text_color(t.dim).child('No body yet.'))
     .when(children.length > 0, el => el.child(childrenTable(children, state, t, handlers)))
     .child(tabs(state, (detail.comments || []).length, links.length, t, handlers))
-    .child(state.tab === 'links' ? linkList(links, state, t, handlers) : commentList(detail, t)));
+    .child(state.tab === 'links' ? linkList(links, state, t, handlers) : commentList(detail, state, t, handlers)));
 }

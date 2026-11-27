@@ -49,13 +49,16 @@ export function renderConnectionWarning(state, t, _handlers) {
         : `Disconnected from kata. Showing Issues as of ${when(state.lastOk)}.`));
 }
 
+// The write keys come first: they are what the footer is there to teach.
+const WRITE_HINTS = 'N new · E edit · T claim · X close · C comment';
 export function renderFooter(state, t, _handlers) {
-  const hints = state.focus === 'detail'
-    ? (state.wide ? '←→ tab · Tab list · Esc list · Ctrl+R refresh' : '←→ tab · Esc back · Ctrl+R refresh')
-    : '↑↓ move · ←→ fold · Enter open · Tab detail · Ctrl+R refresh';
+  const comments = state.tab === 'comments' && (state.detail?.comments || []).length > 0;
+  const hints = state.action ? state.action : state.focus === 'detail'
+    ? `${comments ? '↑↓ comment · Shift+R reply · ' : ''}${WRITE_HINTS} · ←→ tab · ${state.wide ? 'Tab list' : 'Esc back'}`
+    : `${WRITE_HINTS} · ↑↓ move · ←→ fold · Enter open · Ctrl+R refresh`;
   const index = state.rows.findIndex(row => row.issue.uid === state.selected);
   return h_flex().h(FOOTER_H).flex_none().px(14).gap(8).items_center().border_t(1).border_color(t.border).text_size(11).text_color(t.dim)
-    .child(div().flex_1().min_w(0).truncate().child(hints))
+    .child(div().flex_1().min_w(0).truncate().when(Boolean(state.action), el => el.text_color(t.muted)).child(hints))
     .when(state.rows.length > 0, el => el.child(div().flex_none().child(`${index >= 0 ? index + 1 : 0} of ${state.rows.length}`)));
 }
 
@@ -69,7 +72,7 @@ export function message(state) {
     return {title: 'Cannot reach kata', detail: String(error.message || '').split('\n')[0], retry: true};
   }
   if (!state.lastOk) return {title: 'Loading issues…'};
-  return {title: 'No Issues', detail: 'Create one with kata create.'};
+  return {title: 'No Issues', detail: 'N creates one.', create: true};
 }
 
 export function renderEmpty(state, t, handlers) {
@@ -79,5 +82,8 @@ export function renderEmpty(state, t, handlers) {
     .when(Boolean(m.detail), el => el.child(div().max_w(480).text_size(12).text_color(t.dim).text_center().child(m.detail)))
     .when(Boolean(m.retry), el => el.child(div().id('kata-retry').mt(6).h(26).px(12).flex().items_center().rounded(6)
       .bg(t.solid).text_color(t.solid_foreground).text_size(12).cursor_pointer().hover(s => s.opacity(0.9))
-      .on_click((_e, cx) => handlers.refresh(cx)).child('Retry')));
+      .on_click((_e, cx) => handlers.refresh(cx)).child('Retry')))
+    .when(Boolean(m.create), el => el.child(div().id('kata-empty-create').mt(6).h(26).px(12).flex().items_center().rounded(6)
+      .bg(t.solid).text_color(t.solid_foreground).text_size(12).cursor_pointer().hover(s => s.opacity(0.9))
+      .on_click((_e, cx) => handlers.act?.('create', cx)).child('New Issue')));
 }

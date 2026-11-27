@@ -1,16 +1,19 @@
 import { View } from 'gpui-kit';
 import { h_flex, v_flex, VirtualListScrollHandle } from 'gpui-base';
-import { checking, exec, focused, nextCommand, panes, props as herdrProps, spaces, theme } from 'herdr';
+import { checking, closeOverlay, exec, focused, nextCommand, notify, openOverlay, panes, props as herdrProps, setShared, shared, spaces, theme, window } from 'herdr';
 import { resolveFolder, canRecover, recoveredFolder } from './lib/folder.js';
 import { run, listAll, showArgs } from './lib/kata.js';
 import { visibleRows, reveal } from './lib/tree.js';
 import { renderList } from './view/list.js';
 import { renderDetail } from './view/detail.js';
 import { renderHeader, renderFooter, renderEmpty, renderConnectionWarning } from './view/chrome.js';
+import { actionArgs, editConflict } from './lib/actions.js';
+import { CARD_WIDTH, cardProps, openCard, successTitle, failureTitle, pendingLabel } from './cards/index.js';
 
 export default class Kata extends View {
   init(initial, cx) {
-    const props = initial || herdrProps() || {};
+    const props = {...(initial || {}), ...(herdrProps() || {})};
+    if (props.card) { this.initCard(props, cx); return; }
     const initialFocus = focused(), initialPanes = panes();
     const location = resolveFolder(props, initialFocus, initialPanes, spaces());
     this.props = props;
@@ -21,7 +24,7 @@ export default class Kata extends View {
     this.minute = Math.floor(Date.now() / 60000);
     this.state = {size: {width: 0, height: 0}, wide: false, project: '', issues: [], rows: [], selected: null,
       folded: new Set(), detail: null, detailError: null, tab: 'comments', focus: 'list',
-      loading: false, error: null, lastOk: null};
+      loading: false, error: null, lastOk: null, commentIndex: 0};
     this.handle = cx.focus_handle();
     this.state.listScroll = VirtualListScrollHandle.new();
     this.handlers = {
@@ -30,9 +33,12 @@ export default class Kata extends View {
       follow: (ref, cx) => this.follow(ref, cx),
       refresh: cx => this.refresh(cx),
       showTab: (tab, cx) => { this.handle.focus(); this.state.focus = 'detail'; this.state.tab = tab; cx.notify(); },
+      selectComment: (index, cx) => { this.state.commentIndex = index; cx.notify(); },
+      act: (action, cx, reply) => this.act(action, cx, reply),
       back: cx => this.back(cx),
     };
     if (checking()) return;
+    this.changed = shared('kata-herdr.changed');
     this.reloadList(cx);
     cx.timer.every(5000, cx => this.tick(cx));
     cx.spawn(async cx => { for (;;) { const command = await nextCommand(); if (command === 'focus') { this.handle.focus(); this.recoverContext(cx, true); } } });
@@ -62,9 +68,78 @@ export default class Kata extends View {
     const result = visibleRows(this.state.issues, this.state.folded, this.state.selected);
     this.state.rows = result.rows; return result.selected;
   }
+  initCard(props, cx) {
+    this.card = openCard(props, cx);
+    this.cardProps = props;
+    this.context = {folder: props.folder, machine: props.machine, kata_home: props.kata_home};
+    this.cardStatus = {busy: false, loading: false, error: null, conflict: false};
+    if (checking() || !['edit', 'close'].includes(props.card)) return;
+    this.cardStatus.loading = true;
+    cx.spawn(async cx => {
+      try {
+        const data = await run(exec, showArgs(props.issue.qualified_id || props.issue.short_id), this.context);
+        this.card.seed(data.issue); this.openedIssue = data.issue;
+      } catch (error) { this.cardStatus.error = error.message || String(error); }
+      finally { this.cardStatus.loading = false; cx.notify(); }
+    });
+  }
+  async close() { this.card?.release(); }
+  saveCard(cx) {
+    const card = this.card, status = this.cardStatus;
+    if (status.busy || status.loading) return;
+    const invalid = card.invalid();
+    if (invalid) { status.error = invalid; cx.notify(); return; }
+    const data = card.values(), signature = JSON.stringify(data);
+    if (signature !== this.cardSignature) { this.cardSignature = signature; this.cardKey = `herdr-${Date.now()}-${Math.random().toString(36).slice(2)}`; }
+    status.busy = true; status.error = null; cx.notify();
+    cx.spawn(async cx => {
+      try {
+        if (card.kind === 'edit') {
+          const latest = (await run(exec, showArgs(data.ref), this.context)).issue;
+          if (editConflict(this.openedIssue, latest)) {
+            this.openedIssue = latest; status.conflict = true;
+            return;
+          }
+        }
+        const result = await run(exec, actionArgs(card.kind, {...data, idempotencyKey: this.cardKey}), this.context);
+        setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
+        notify({title: successTitle(card.kind === 'comment' && data.reply ? 'reply' : card.kind, result.issue || this.cardProps.issue), level: 'success'});
+        closeOverlay(this.cardProps.overlay);
+      } catch (error) { status.error = error.message || String(error); }
+      finally { status.busy = false; cx.notify(); }
+    });
+  }
+  openCard(kind, target = {}) {
+    openOverlay({mod: 'kata-herdr', kind: 'dialog', modal: true, width: CARD_WIDTH, height: 0.8,
+      props: {...cardProps(kind, target), ...this.context}});
+  }
+  quickWrite(action, issue, cx) {
+    if (this.writeBusy || !issue) return;
+    this.writeBusy = true; this.state.action = pendingLabel(action, issue); cx.notify();
+    cx.spawn(async cx => {
+      try {
+        const result = await run(exec, actionArgs(action, {ref: issue.qualified_id || issue.short_id}), this.context);
+        setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
+        this.reloadList(cx);
+        notify({title: successTitle(action, result.issue || issue), level: 'success'});
+      } catch (error) { notify({title: failureTitle(action, issue), body: error.message || String(error), level: 'error'}); }
+      finally { this.writeBusy = false; this.state.action = null; cx.notify(); }
+    });
+  }
+  act(action, cx, reply) {
+    const s = this.state, issue = s.issues.find(i => i.uid === s.selected);
+    if (action === 'create') { this.openCard('create'); return; }
+    if (!issue) return;
+    if (action === 'claim' || action === 'reopen') { this.quickWrite(action, issue, cx); return; }
+    if (action === 'reply') { if (reply) this.openCard('comment', {issue, reply}); return; }
+    if (['edit', 'close', 'comment'].includes(action)) {
+      this.openCard(action, {issue: action === 'close' && s.detail?.issue?.uid === issue.uid ? {...issue, ...s.detail.issue} : issue});
+    }
+  }
   select(issue, cx) {
     if (!issue || this.state.selected === issue.uid) return;
     this.state.selected = issue.uid; this.state.detail = null; this.state.detailError = null;
+    this.state.commentIndex = 0;
     this.reloadDetail(cx);
     const index = this.state.rows.findIndex(row => row.issue.uid === issue.uid);
     if (index >= 0) this.state.listScroll.scroll_to_item(index);
@@ -130,7 +205,7 @@ export default class Kata extends View {
         const detail = await run(exec, showArgs(target), context);
         if (context === this.context && this.state.selected === uid && this.state.issues.some(i => i.uid === uid && i.qualified_id === target)) {
           changed = JSON.stringify(this.state.detail) !== JSON.stringify(detail) || Boolean(this.state.detailError);
-          this.state.detail = detail; this.state.detailError = null;
+          this.state.detail = detail; this.state.detailError = null; this.state.commentIndex = Math.max(0, Math.min(this.state.commentIndex, (detail.comments?.length || 1) - 1));
         }
       } catch (error) {
         if (context === this.context && this.state.selected === uid) { const message = error.message || String(error); changed = this.state.detailError !== message; this.state.detailError = message; }
@@ -142,11 +217,27 @@ export default class Kata extends View {
   }
   key(event, cx) {
     const key = event.keystroke, s = this.state;
+    const issue = s.issues.find(i => i.uid === s.selected);
+    if (event.is_held && ['n', 'shift-n', 'e', 'x', 'c', 't', 'r', 'shift-r'].includes(key)) return;
+    if (key === 'n') { this.openCard('create'); return; }
+    if (key === 'shift-n' && issue) { this.openCard('create', {parent: issue}); return; }
+    if (key === 'e' && issue) { this.openCard('edit', {issue}); return; }
+    if (key === 'x' && issue) { this.openCard('close', {issue: s.detail?.issue?.uid === issue.uid ? {...issue, ...s.detail.issue} : issue}); return; }
+    if (key === 'c' && issue) { this.openCard('comment', {issue}); return; }
+    if (key === 't' && issue) { this.quickWrite('claim', issue, cx); return; }
+    if (key === 'r' && issue) { this.quickWrite('reopen', issue, cx); return; }
+    if (key === 'shift-r' && issue && s.focus === 'detail' && s.tab === 'comments') {
+      const reply = s.detail?.comments?.[s.commentIndex]; if (reply) this.openCard('comment', {issue, reply}); return;
+    }
     if (key === 'ctrl-r') { this.refresh(cx); return; }
     if (key === 'tab') { if (s.focus === 'detail') this.back(cx); else { s.focus = 'detail'; cx.notify(); } return; }
     if (s.focus === 'detail') {
       if (key === 'escape') { this.back(cx); return; }
       else if (key === 'left' || key === 'right') s.tab = s.tab === 'comments' ? 'links' : 'comments';
+      else if (s.tab === 'comments' && (key === 'up' || key === 'down')) {
+        const count = s.detail?.comments?.length || 0;
+        s.commentIndex = Math.max(0, Math.min(count - 1, s.commentIndex + (key === 'up' ? -1 : 1)));
+      }
       cx.notify(); return;
     }
     const index = s.rows.findIndex(row => row.issue.uid === s.selected), row = s.rows[index];
@@ -160,6 +251,9 @@ export default class Kata extends View {
     } else if (row && (key === 'right' || key === 'l') && s.folded.has(row.issue.uid)) this.toggle(row.issue, cx);
   }
   render(cx) {
+    if (this.card) return this.card.render(this.cardStatus, theme(), {save: cx => this.saveCard(cx), cancel: () => { if (!this.cardStatus.busy) closeOverlay(this.cardProps.overlay); }});
+    const changed = shared('kata-herdr.changed');
+    if (!checking() && changed !== this.changed) { this.changed = changed; cx.spawn(async cx => this.reloadList(cx)); }
     const s = this.state, t = theme(), h = this.handlers;
     let body = h_flex().flex_1().min_h(0).min_w(0);
     if (!s.lastOk && (s.loading || s.error) || s.lastOk && !s.issues.length) body = body.child(renderEmpty(s, t, h));

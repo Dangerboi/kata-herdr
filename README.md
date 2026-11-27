@@ -9,8 +9,21 @@ priority, title, children, owner, age). Next to it, or in place of it when the
 pane is narrow, is the selected Issue: its facts, Markdown body, children, and
 Comments and Links tabs. The pane reads kata again every 5 seconds while the pane is open, so changes made anywhere show up there.
 
-The data comes from the `kata` CLI (`kata list` and `kata show` with `--json`),
-run in the pane's folder. Nothing is written to kata yet. List reads start with
+The pane also writes. You can create, edit, claim, close and reopen Issues,
+and comment on them. Create, edit, close and comment open a card over the
+window. A card keeps your text when kata refuses the save, and shows kata's
+reason above its buttons. Each copy of the pane re-reads after a save.
+
+Everything goes through the `kata` CLI (`kata list`, `show`, `create`, `edit`,
+`claim`, `close`, `reopen` and `comment`, with `--json`), run in the pane's
+folder. Text is passed as separate arguments, never through a shell. A close is
+sent with the revision you saw (`--if-match`), so kata refuses it if that
+revision has changed. Content edits use a separate revision and do not always
+advance this guard. Kata's `edit` has no atomic guard, so the edit card reads
+the Issue again before saving. If it changed, the card says so and keeps your
+text, and a second Ctrl+S saves it over the change.
+
+List reads start with
 one unlimited request. Herdr 0.1.18 clips exec output at 8 MiB, sometimes in
 the middle of a UTF-8 character; a clipped JSON response is retried in pages
 of 64, halving as needed, and the page size that fits is remembered for as
@@ -65,6 +78,20 @@ herdr-app check ~/.config/herdr-app/mods/kata-herdr
 | Detail | ← → | Switch between Comments and Links |
 | Detail | Esc | Back to the list |
 | Anywhere | Ctrl+R | Read kata again |
+| List or detail | N / Shift+N | New Issue / new child of the selected one |
+| List or detail | E | Edit title, body, owner and priority |
+| List or detail | T | Claim the selected Issue (only if nobody owns it) |
+| List or detail | X / R | Close (Done, Won't fix or Duplicate) / reopen |
+| List or detail | C | Comment |
+| Detail, Comments tab | ↑ ↓, then Shift+R | Pick a comment, then reply to it |
+| Card | Tab / Shift+Tab | Next / previous field |
+| Card | Ctrl+S (⌘S) | Save |
+| Card | Esc | Cancel |
+
+Kata asks a close to explain itself: Done needs a 40-character message and at
+least one line of evidence (`commit:<sha>`, `pr:<url>` or `test:<command>`).
+Won't fix needs 60 characters, and Duplicate needs 20 plus the other Issue's ID.
+The close card counts the characters as you type.
 
 ## Development
 
