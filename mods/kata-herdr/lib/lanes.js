@@ -9,10 +9,9 @@ function labelFor(text) {
   return text.toLowerCase().trim().split(/\s+/u).join('-').replace(/[^a-z0-9._:-]/g, '');
 }
 
-// Accept the project object from `kata projects show --json` (or its envelope).
-// An invalid shared value is ignored as a whole, with an error for the caller.
-export function lanesFor(value) {
-  const project = value?.project ?? value;
+// A project row from `kata projects list --json`. An invalid shared value is
+// ignored as a whole, with an error for the caller.
+export function lanesFor(project) {
   const shared = project?.metadata?.['tern.lanes'];
   const fallback = error => ({labels: [...DEFAULT_LANES], done_days: 14, done_cards: 20, error});
   if (shared == null) return fallback(null);

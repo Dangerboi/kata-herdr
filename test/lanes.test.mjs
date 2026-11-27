@@ -5,7 +5,7 @@ import {DEFAULT_LANES, NO_LANE, DONE, lanesFor, laneOf, done, moveArgs, moveLane
 
 test('shared metadata, defaults and invalid shared values', () => {
   assert.deepEqual(lanesFor({metadata: {}}).labels, DEFAULT_LANES);
-  assert.deepEqual(lanesFor({project: {metadata: {'tern.lanes': {labels: ['In Review', 'waiting'], done_days: 2, done_cards: 4}}}}), {labels: ['in-review', 'waiting'], done_days: 2, done_cards: 4, error: null});
+  assert.deepEqual(lanesFor({metadata: {'tern.lanes': {labels: ['In Review', 'waiting'], done_days: 2, done_cards: 4}}}), {labels: ['in-review', 'waiting'], done_days: 2, done_cards: 4, error: null});
   assert.equal(lanesFor({metadata: {'tern.lanes': null}}).error, null);
   for (const value of [[], {labels: 'x'}, {labels: ['X', 'x']}, {labels: ['!']}, {done_days: 0}, {done_cards: 501}, {done_days: 1.5}]) {
     const result = lanesFor({metadata: {'tern.lanes': value}});

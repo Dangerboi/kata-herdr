@@ -13,15 +13,13 @@
 //     empty:    key of the Lane chosen while it holds no card (header, chip, ← →), or null;
 //               only read when nothing is selected. The cursor is cursorOf(columns, selected, empty).
 //     drag:     null | {uid, from, at: {x, y}, active, over}
-//               at     = pointer position relative to the Board root (event.local_position), unzoomed
+//               at     = pointer position relative to the Board root (event.local_position)
 //               active = past the slop: the floating copy and the Lane tint are drawn
 //               over   = key of the Lane under the pointer (from hover intents), or null
-//     pending:  uids whose move is in flight (Set or array); drawn dimmed, not draggable
+//     pending:  Set of uids whose move is in flight; drawn dimmed, not draggable
 //     notice:   one line shown above the Lanes (e.g. a failed move), or null
 //     filtered: true when the context line shows a status, owner, label or search filter
 //               (contextChips(state).length > 0); empty Lanes then say no card matches
-//     zoom:     settings().zoom, default 1; the floating copy divides `at` by it
-//     scroll:   gpui-base ScrollHandle made in init(), for the horizontal Lane row (optional)
 //   }
 //   Column = {key, name, tone, issues, total}  (tone is a theme() key)
 //
@@ -79,7 +77,6 @@ export function boardColumns(issues, config, today) {
 }
 
 const call = (intents, name, ...args) => { const fn = intents?.[name]; if (typeof fn === 'function') fn(...args); };
-const isPending = (board, uid) => board.pending instanceof Set ? board.pending.has(uid) : (board.pending ?? []).includes(uid);
 const domId = key => key === NO_LANE ? 'none' : key === DONE ? 'done' : key.replace(/[^a-z0-9_-]/gi, '_');
 const point = p => p ? {x: p.x, y: p.y} : null;
 
@@ -127,7 +124,7 @@ function cardBody(issue, column, t, {selected = false, lanes = []} = {}) {
 }
 
 function card(issue, column, board, t, intents, lanes) {
-  const selected = issue.uid === board.selected, pending = isPending(board, issue.uid);
+  const selected = issue.uid === board.selected, pending = !!board.pending?.has(issue.uid);
   const lifted = board.drag?.active && board.drag.uid === issue.uid;
   const draggable = column.key !== DONE && !pending;
   return div().id(`card-${issue.uid}`).flex_none().w_full().p(8).rounded(8).bg(t.surface)
@@ -202,9 +199,8 @@ function floating(board, t) {
   const column = board.columns.find(c => c.key === drag.from);
   const issue = column?.issues.find(i => i.uid === drag.uid);
   if (!issue) return null;
-  const zoom = Number(board.zoom) > 0 ? Number(board.zoom) : 1;
   // No handlers and no id: the copy must never take the pointer from the Lanes under it.
-  return div().absolute().left(drag.at.x / zoom + 8).top(drag.at.y / zoom + 8).w(CARD_W).p(8).rounded(8)
+  return div().absolute().left(drag.at.x + 8).top(drag.at.y + 8).w(CARD_W).p(8).rounded(8)
     .bg(t.popover || t.surface).border_1().border_color(t[column.tone] || t.accent).shadow_lg().opacity(0.92)
     .child(cardBody(issue, column, t, {lanes: board.columns.map(c => c.key)}));
 }
@@ -223,10 +219,8 @@ export function renderBoard(board, t, intents) {
         ? lane(column, board, t, intents, lanes, {width: '100%', header: false})
         : div().text_size(12).text_color(t.dim).child('No Lanes')));
   } else {
-    let row = h_flex().id('board-lanes').flex_1().min_h(0).min_w(0).items_start().gap(LANE_GAP).p(10).overflow_x_scrollbar()
+    content = h_flex().id('board-lanes').flex_1().min_h(0).min_w(0).items_start().gap(LANE_GAP).p(10).overflow_x_scrollbar()
       .children(columns.map(column => lane(column, board, t, intents, lanes, {current})));
-    if (board.scroll) row = row.track_scroll(board.scroll);
-    content = row;
   }
   const lifted = floating(board, t);
   return v_flex().id('board').relative().flex_1().size_full().min_h(0).min_w(0).bg(t.canvas || t.background)
