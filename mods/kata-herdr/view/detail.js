@@ -41,8 +41,8 @@ function facts(detail, state, t, handlers, width) {
   out.push(fact('Priority', issue.priority === null || issue.priority === undefined
     ? tone(t.dim).child('none') : tone(t[priorityTone(issue.priority)]).child(`P${issue.priority}`), t));
   out.push(fact('Owner', issue.owner ? tone(t.foreground).child(issue.owner) : tone(t.muted).child('unassigned'), t));
-  // Older daemons send labels at the top level as rows.
-  const labels = Array.isArray(issue.labels) ? issue.labels : (detail.labels || []).map(row => row?.label).filter(Boolean);
+  // `kata show --json` sends labels at the top level as {label, author, created_at} rows, on 0.24 and older daemons.
+  const labels = (detail.labels || []).map(row => row?.label).filter(Boolean);
   out.push(fact('Labels', labels.length
     ? h_flex().flex_wrap().gap(4).children(labels.map(label => chip(label, t)))
     : tone(t.dim).child('none'), t));

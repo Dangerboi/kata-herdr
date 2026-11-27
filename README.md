@@ -11,23 +11,27 @@ Comments and Links tabs. The pane reads kata again every 5 seconds while the pan
 
 The pane also writes. You can create, edit, claim, close and reopen Issues,
 and comment on them. Create, edit, close and comment open a card over the
-window. A card keeps your text when kata refuses the save, and shows kata's
-reason above its buttons. Its fields are held while it reads or saves. If the
-card cannot read the Issue, its button becomes Retry. Each copy of the pane
-re-reads after a save.
+window, filled from the Issue as the list shows it and ready to type in. While
+a save is out the buttons wait and the fields stay yours. A card keeps your
+text when kata refuses the save, and shows kata's reason above its buttons.
+Each copy of the pane re-reads after a save.
 
 Everything goes through the `kata` CLI (`kata list`, `show`, `create`, `edit`,
 `claim`, `close`, `reopen` and `comment`, with `--json`), run in the pane's
-folder. Text is passed as separate arguments, never through a shell. A close is
-sent with the revision you saw (`--if-match`), so kata refuses it if that
-revision has changed. Content edits use a separate revision and do not always
-advance this guard. Kata's `edit` has no atomic guard, so the edit card reads
-the Issue again before saving. If an edit or close finds the Issue changed, the
-card says so and keeps your text, and a second Ctrl+S applies it to the newer
-version.
+folder. Text is passed as separate arguments, never through a shell. Before an
+edit or a close, the card reads the Issue once. If someone has changed it since
+you opened the card, the card names what changed, keeps your text, and its
+button becomes Save anyway or Close #ab12 anyway; pressing it applies your
+text. An edit compares only the fields you changed. A close compares both of
+the Issue's revisions, so a rewritten title or body counts, and is sent with
+`--if-match` so kata refuses it if the Issue moves again. Kata's `edit` has no
+such guard, so an edit landing between that read and yours still wins.
 
-List reads start at 64 Issues per page and reduce the page size when output
-reaches Herdr's 8 MiB limit. A single Issue above that limit cannot be loaded.
+If kata finds open Issues with the same title as a new one, the create card
+lists them and its button becomes Create anyway. Changing the text drops that
+offer. Each save carries an idempotency key: when a save fails without a reply
+from kata and you have not changed anything, saving again resends the same
+request, so kata does not apply it twice.
 
 List reads start with
 one unlimited request. Herdr 0.1.18 clips exec output at 8 MiB, sometimes in
@@ -91,14 +95,14 @@ herdr-app check ~/.config/herdr-app/mods/kata-herdr
 | List or detail | C | Comment |
 | Detail, Comments tab | ↑ ↓, then Shift+R | Pick a comment, then reply to it |
 | Card | Tab / Shift+Tab | Next / previous field |
-| Card | Ctrl+S (⌘S) | Save (Retry, if the card could not read the Issue) |
+| Card | Ctrl+S (⌘S), or Enter in a one-line field | Save |
 | Card | Esc | Cancel |
 
 Kata asks a close to explain itself: Done needs a 40-character message and at
 least one line of evidence (`commit:<sha>`, `pr:<url>` or `test:<command>`).
 Won't fix needs 60 characters, and Duplicate needs 20 plus the other Issue's ID.
-The close card counts the characters as you type, as a guide; kata does the
-real check and the card shows its reason if the message is short.
+Kata measures the message itself; if it is short, the card shows kata's reason
+and keeps the message.
 
 ## Development
 

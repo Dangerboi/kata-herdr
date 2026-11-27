@@ -8,12 +8,10 @@ export class CommentCard extends Form {
   constructor(props, cx) {
     super(props, cx);
     this.kind = 'comment';
-    this.issue = this.props.issue || {};
     this.reply = this.props.reply || null;
-    this.text('body', {placeholder: this.reply ? 'Your reply (Markdown)' : 'Your comment (Markdown)', rows: 8}, cx);
+    this.text('body', {placeholder: this.reply ? 'Your reply (Markdown)' : 'Your comment (Markdown)', rows: 8, tab: 1}, cx);
     this.focusFirst(cx, 'body');
   }
-  seed() {}
   values() {
     const out = {ref: this.issue.qualified_id || this.issue.short_id, body: this.value('body')};
     if (this.reply?.uid) out.reply = this.reply.uid;
@@ -21,7 +19,6 @@ export class CommentCard extends Form {
   }
   invalid() { return this.value('body').trim() ? null : this.reply ? 'Write a reply first.' : 'Write a comment first.'; }
   render(status, t, h) {
-    this.lock(status);
     const ref = this.issue.short_id ? `#${this.issue.short_id}` : '', reply = this.reply;
     const fields = [];
     if (reply) fields.push(v_flex().flex_none().gap(2).pl(10).py(2).border_l(2).border_color(t.border)
