@@ -7,7 +7,23 @@ tern-kata for Herdr: browse and edit kata issues as a Herdr mod
 terminal. The pane shows that folder's kata Project as a nested list (id,
 priority, title, children, owner, age). Next to it, or in place of it when the
 pane is narrow, is the selected Issue: its facts, Markdown body, children, and
-Comments and Links tabs. The pane reads kata again every 5 seconds while the pane is open, so changes made anywhere show up there.
+Comments and Links tabs.
+
+While the pane is open it reads kata again so changes made anywhere show up
+there. A folder or a single Project is read every 5 seconds. Inbox, Today,
+Upcoming, Deadlines, All Open and Logbook read every open or closed Issue across
+Projects, so they are read every 30 seconds instead, and a change elsewhere can
+take that long to appear. Ctrl+R reads at once. A saved view refreshes at the
+rate of its Base.
+
+The Menu (Esc, or ☰ in the top bar) switches between this folder, the fixed
+Collections above, any Project, and saved views. A saved view is a name, a Base
+(one of those Collections or a Project) and the filters and search. Views are
+kept under `kata-herdr.views` in Herdr's shared state, which every Kata pane
+reads when it draws. A view saved from this folder keeps the folder's
+Project, even when it has no Issues yet. A folder with no Kata Project shows All
+Open instead, so a view saved there starts with All Open as its Base; the card
+lists every Project if you want one of them.
 
 The pane also writes. You can create, edit, claim, close and reopen Issues,
 and comment on them. Create, edit, close and comment open a card over the

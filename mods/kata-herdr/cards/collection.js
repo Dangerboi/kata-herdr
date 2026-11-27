@@ -3,14 +3,22 @@
 //   filter: props {card: 'filter', filters, text}               values() {filters, text}
 //   view:   props {card: 'view', previous?, base, folderProject?, filters, text, names, projects}
 //           values() {previousName, view}; h.delete(cx) runs after Ctrl+D is pressed twice.
+//           base is the pane's Collection as it is, {view: 'folder'} included. folderProject is the
+//           Project Kata binds the folder to, whether or not it has Issues, and null only when the
+//           folder is unbound. projects is the active catalog; every one is a Base choice.
+//           A folder base saves as its Project; with no folderProject the card asks for a Base.
 // The runtime writes shared('kata-herdr.views') with saveView/deleteView; nothing here writes.
+import { div } from 'gpui-kit';
+import { RadioGroup, Radio } from 'gpui-base';
 import { Form, field, segmented } from './form.js';
 import { splitLabels } from './copy.js';
-import { FIXED, statusValues } from '../lib/collections.js';
+import { FIXED, cmp, statusValues } from '../lib/collections.js';
 import { cleanString, validateFilters, validateView } from '../lib/filters.js';
 
 export const STATUSES = [{value: '', label: 'Any'}, {value: 'open', label: 'Open'}, {value: 'closed', label: 'Closed'}];
 export const NAME_MAX = 64;
+// The Project list: rows shown before it scrolls, and its Tab stops, which sit between Base (2–8) and the filters.
+const PROJECT_ROWS = 5, PROJECT_ROW_H = 26, PROJECT_TAB = 20, PROJECT_TABS = 50;
 /** Characters as a person counts them (a CJK character or an emoji is one), the unit validateView limits. */
 const length = text => [...text].length;
 const EMPTY = {status: '', owner: '', labels: []};
@@ -26,7 +34,9 @@ class FilterFields extends Form {
     this.text('labels', {placeholder: 'Any label', value: (f.labels || []).join(', '), submits}, cx);
     this.text('search', {placeholder: 'No search', value: this.props.text || '', submits}, cx);
   }
-  clampStatus(base) { if (!statusValues(base).includes(this.status)) this.status = ''; }
+  /** No Base yet (an unbound folder's new view) narrows nothing until one is picked. */
+  statuses(base) { return base ? statusValues(base) : statusValues({view: 'project'}); }
+  clampStatus(base) { if (!this.statuses(base).includes(this.status)) this.status = ''; }
   filters() { return {status: this.status, owner: this.value('owner').trim(), labels: splitLabels(this.value('labels'))}; }
   search() { return this.value('search').trim(); }
   filterInvalid() {
@@ -34,7 +44,7 @@ class FilterFields extends Form {
     return cleanString(this.search()) ? null : 'Remove control characters from Search.';
   }
   filterFields(t, id, tab, base) {
-    const values = statusValues(base), fixed = FIXED.find(f => f.view === base?.view);
+    const values = this.statuses(base), fixed = FIXED.find(f => f.view === base?.view);
     return [
       field(t, 'Status', segmented(`${id}-status`, STATUSES.filter(s => values.includes(s.value)), this.status, t, tab, v => { this.status = v; }),
         fixed ? (base.view === 'logbook' ? 'Logbook shows closed Issues only.' : `${fixed.title} shows open Issues only.`) : ''),
@@ -61,27 +71,42 @@ export class ViewCard extends FilterFields {
     super(previous ? {...props, filters: previous.filters, text: previous.text} : props, cx);
     this.kind = 'view';
     this.previous = previous;
-    // {view: 'folder'} is runtime-only: a view saves the folder's resolved Project, or All Open when none is known.
-    const base = previous?.base || this.props.base || {view: 'all-open'}, folder = this.props.folderProject;
-    this.base = base.view !== 'folder' ? {...base} : folder?.uid ? {view: 'project', projectUid: folder.uid} : {view: 'all-open'};
-    // The Project the card opened with stays a Base choice while the user tries fixed ones.
-    this.projectBase = this.base.view === 'project' ? {...this.base} : null;
+    // {view: 'folder'} is runtime-only: a view saves the Project Kata binds the folder to. An
+    // unbound folder has none, so the card waits for a Base rather than guess one.
+    const base = previous?.base || this.props.base || null, folder = this.props.folderProject;
+    this.base = base?.view !== 'folder' ? base && {...base} : folder?.uid ? {view: 'project', projectUid: folder.uid} : null;
+    // The last Project picked comes back when the user returns to Project from a fixed Collection.
+    this.projectUid = this.base?.view === 'project' ? this.base.projectUid : folder?.uid || null;
     this.clampStatus(this.base);
     this.confirming = false;
     this.text('name', {placeholder: 'Name', value: previous?.name || '', submits: true}, cx);
     this.focusFirst(cx, 'name');
   }
   name() { return this.value('name').trim(); }
+  /** Active Projects by name; a saved view's missing Project stays listed so the user sees what it pointed at. */
+  projects() {
+    const list = (this.props.projects || []).filter(p => p.active !== false)
+      .sort((a, b) => cmp(String(a.name).toLowerCase(), String(b.name).toLowerCase()) || cmp(a.uid, b.uid));
+    const uid = this.base?.view === 'project' ? this.base.projectUid : null;
+    if (uid && !list.some(p => p.uid === uid)) list.push({uid, name: '(Project gone)', gone: true});
+    return list;
+  }
   baseOptions() {
     const options = FIXED.map(f => ({value: f.view, label: f.title}));
-    if (this.projectBase) {
-      const project = (this.props.projects || []).find(p => p.uid === this.projectBase.projectUid);
-      options.unshift({value: 'project', label: project?.name || '(Project gone)'});
-    }
+    if (this.projects().length) options.unshift({value: 'project', label: 'Project'});
     return options;
   }
-  pickBase(value) { this.base = value === 'project' ? {...this.projectBase} : {view: value}; this.clampStatus(this.base); }
+  pickBase(value) {
+    if (value === 'project') {
+      const projects = this.projects(), uid = projects.some(p => p.uid === this.projectUid) ? this.projectUid : projects[0]?.uid;
+      if (!uid) return;
+      this.base = {view: 'project', projectUid: uid};
+    } else this.base = {view: value};
+    this.clampStatus(this.base);
+  }
+  pickProject(uid) { this.projectUid = uid; this.base = {view: 'project', projectUid: uid}; this.clampStatus(this.base); }
   view() {
+    if (!this.base) return {name: this.name(), base: null, filters: this.filters(), text: this.search()};
     const base = this.base.view === 'project' ? {view: 'project', projectUid: this.base.projectUid} : {view: this.base.view};
     return {name: this.name(), base, filters: this.filters(), text: this.search()};
   }
@@ -93,6 +118,7 @@ export class ViewCard extends FilterFields {
     if (FIXED.some(f => f.title.toLowerCase() === lower || f.view === lower)) return `"${name}" is a built-in Collection.`;
     const previous = this.previous?.name.toLowerCase();
     if ((this.props.names || []).some(n => n.toLowerCase() === lower && n.toLowerCase() !== previous)) return `A view named "${name}" already exists.`;
+    if (!this.base) return 'Pick a Base: this folder has no Kata Project.';
     const filters = this.filterInvalid(); if (filters) return filters;
     try { validateView(this.view()); } catch (error) { return `${error.message}.`; }
     return null;
@@ -107,6 +133,24 @@ export class ViewCard extends FilterFields {
     if (this.confirming && key !== 'escape') { this.confirming = false; cx.notify(); }
     super.key(event, cx);
   }
+  /** One row per Project, in a box that scrolls past PROJECT_ROWS, so a long catalog never pushes the filters away. */
+  projectField(t) {
+    const projects = this.projects(), uid = this.base.projectUid, gone = projects.find(p => p.uid === uid)?.gone;
+    const list = RadioGroup.new('kata-view-project').axis('vertical').accessibility_label('kata-view-project')
+      .flex().flex_col().gap(1).children(projects.map((p, i) => {
+        const on = p.uid === uid;
+        return Radio.new(`kata-view-project-${i}`).checked(on).tab_index(PROJECT_TAB + Math.min(i, PROJECT_TABS - 1))
+          .set_position(i + 1, projects.length).h(PROJECT_ROW_H).flex_none().px(10).flex().items_center().rounded(5).text_size(12.5)
+          .when(on, el => el.bg(t.selected).text_color(t.foreground).font_medium())
+          .when(!on, el => el.text_color(p.gone ? t.dim : t.muted).cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground)))
+          .on_change((_checked, cx) => { if (!p.gone) { this.pickProject(p.uid); cx.notify(); } })
+          .child(div().flex_1().min_w(0).truncate().child(p.name));
+      }));
+    const box = div().id('kata-view-projects').w_full().flex_none().p(2).rounded(7).border_1().border_color(t.input).bg(t.background)
+      .when(projects.length > PROJECT_ROWS, el => el.h(PROJECT_ROWS * (PROJECT_ROW_H + 1) + 4).overflow_y_scroll())
+      .child(list);
+    return field(t, 'Project', box, gone ? 'This Project is gone. Pick another, or Ctrl+D to delete.' : 'The view opens nothing if its Project is gone.');
+  }
   render(status, t, h) {
     const n = length(this.name());
     return this.frame({t, h, status, title: this.previous ? 'Edit view' : 'Save view', ref: this.previous?.name || '',
@@ -114,10 +158,10 @@ export class ViewCard extends FilterFields {
       notice: this.confirming ? `Press Ctrl+D again to delete "${this.previous.name}".` : '',
       fields: [
         field(t, 'Name', this.input('name', t, 1), 'Shown under Views in the Menu.', n ? {text: `${n}/${NAME_MAX}`, ok: n <= NAME_MAX} : null),
-        field(t, 'Base', segmented('kata-view-base', this.baseOptions(), this.base.view, t, 2, v => this.pickBase(v)),
-          this.base.view !== 'project' ? '' : (this.props.projects || []).some(p => p.uid === this.base.projectUid)
-            ? 'The view opens nothing if its Project is gone.' : 'This Project is gone. Pick another Base, or Ctrl+D to delete.'),
-        ...this.filterFields(t, 'kata-view', 10, this.base),
+        field(t, 'Base', segmented('kata-view-base', this.baseOptions(), this.base?.view ?? null, t, 2, v => this.pickBase(v), {wrap: true}),
+          this.base ? '' : 'This folder has no Kata Project. Pick what the view shows.'),
+        ...(this.base?.view === 'project' ? [this.projectField(t)] : []),
+        ...this.filterFields(t, 'kata-view', PROJECT_TAB + PROJECT_TABS, this.base),
       ]});
   }
 }

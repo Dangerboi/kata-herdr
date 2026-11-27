@@ -152,12 +152,15 @@ export function button(id, text, {t, primary = false, disabled = false, tab = 0,
 }
 
 /** One choice from a few, as a native radio group drawn as a segmented control. Each option is a tab stop from `tab`. */
-function segmented(id, options, selected, t, tab, pick, handles) {
+export function segmented(id, options, selected, t, tab, pick, config = {}) {
+  const handles = Array.isArray(config) ? config : config.handles || [];
+  const wrap = !Array.isArray(config) && config.wrap;
   return RadioGroup.new(id).axis('horizontal').accessibility_label(id).flex().flex_row().flex_none().self_start().gap(2).p(2).rounded(7).bg(t.raised)
+    .when(wrap, el => el.w_full().flex_wrap())
     .children(options.map((option, index) => {
       const on = option.value === selected;
       return Radio.new(`${id}-${index}`).checked(on).tab_index(tab + index).set_position(index + 1, options.length)
-        .track_focus(handles[index]).focus(s => s.text_color(t.accent))
+        .when(Boolean(handles[index]), el => el.track_focus(handles[index]).focus(s => s.text_color(t.accent)))
         .h(26).min_w(36).px(10).flex().items_center().justify_center().rounded(5).text_size(12)
         .when(on, el => el.bg(t.background).text_color(t.foreground).font_medium())
         .when(!on, el => el.text_color(t.muted).cursor_pointer().hover(s => s.text_color(t.foreground)))
