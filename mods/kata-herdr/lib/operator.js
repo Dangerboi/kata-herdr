@@ -1,0 +1,73 @@
+// The caller supplies run(args, context), which appends --json and selects the
+// execution machine and workspace. These builders never invoke a shell.
+const required = (value, name) => {
+  if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} is required`);
+  return value.trim();
+};
+
+export const tokenListArgs = () => ['tokens', 'list'];
+export const federationStatusArgs = () => ['federation', 'status'];
+export const daemonStatusArgs = () => ['daemon', 'status'];
+export const revokeTokenArgs = id => {
+  const value = String(id ?? '');
+  if (!/^[1-9]\d*$/.test(value)) throw new Error('token id must be a positive integer');
+  return ['tokens', 'revoke', value];
+};
+export function createTokenArgs({actor, name, issue, expiresIn, tokenFile}) {
+  const args = ['tokens', 'create', `--actor=${required(actor, 'actor')}`];
+  if (typeof name === 'string' && name.trim()) args.push(`--name=${name.trim()}`);
+  args.push(`--issue=${required(issue, 'issue')}`, `--expires-in=${required(expiresIn, 'expires-in')}`, `--token-file=${required(tokenFile, 'token-file')}`);
+  return args;
+}
+
+// Explicit allowlists keep plaintext and unknown future fields out of page state.
+const pick = (source, keys) => Object.fromEntries(keys.filter(k => source?.[k] !== undefined).map(k => [k, source[k]]));
+const tokenFields = ['id', 'actor', 'name', 'created_at', 'expires_at', 'last_used_at', 'revoked_at'];
+export function tokenDisplay(token) {
+  const result = pick(token, tokenFields);
+  if (token?.scope) result.scope = pick(token.scope, ['kind', 'project_uid', 'root_issue_uid']);
+  return result;
+}
+export const tokenListDisplay = response => (response.tokens ?? []).map(tokenDisplay);
+
+const federationFields = ['project_id', 'project_uid', 'project_name', 'role', 'enabled', 'push_enabled', 'bound_actor', 'hub_project_id', 'hub_project_uid', 'capabilities', 'credential_status', 'provider_status', 'credential_expires_at', 'pending_push_count', 'enrollment_count', 'live_claim_count', 'pending_claim_count', 'active_quarantine_count', 'unresolved_violation_count', 'recent_violation_count', 'last_sync_at', 'last_successful_sync_at', 'last_pull_started_at', 'last_pull_success_at', 'last_push_started_at', 'last_push_success_at', 'last_error_at', 'has_sync_error', 'last_reset_at'];
+export const federationDisplay = response => (response.statuses ?? []).map(row => pick(row, federationFields));
+
+// Accept parsed TOML from the runtime's config reader. This is a catalog, not
+// effective selection: KATA_SERVER, workspace overrides and --daemon can win.
+export function daemonCatalogDisplay(config) {
+  return (config?.daemon ?? []).map(entry => {
+    let endpoint = '';
+    if (entry.local === true) endpoint = 'local';
+    else if (typeof entry.url === 'string') {
+      try { endpoint = new URL(entry.url).host; } catch { /* invalid URL */ }
+    }
+    return {name: entry.name, endpoint, local: entry.local === true,
+      hasToken: Boolean(entry.token || entry.token_file || entry.token_env),
+      active: entry.name === config.active_daemon};
+  });
+}
+
+// CLI diagnosis is the authority for the effective selected target. Omit
+// endpoint, error text and arbitrary config sources, which may carry secrets.
+export function daemonStatusDisplay(response) {
+  return {selected: response.selected ? pick(response.selected, ['state', 'source', 'kind', 'profile', 'observed_instance_uid', 'project', 'project_uid', 'writable', 'binary_version', 'runtime_version']) : null};
+}
+
+export async function listTokens(run, context) {
+  return tokenListDisplay(await run(tokenListArgs(), context));
+}
+export async function createToken(run, context, input) {
+  const response = await run(createTokenArgs(input), context);
+  return tokenDisplay(response.token);
+}
+export async function revokeToken(run, context, id) {
+  const response = await run(revokeTokenArgs(id), context);
+  return tokenDisplay(response.token);
+}
+export async function readFederation(run, context) {
+  return federationDisplay(await run(federationStatusArgs(), context));
+}
+export async function readDaemonStatus(run, context) {
+  return daemonStatusDisplay(await run(daemonStatusArgs(), context));
+}
