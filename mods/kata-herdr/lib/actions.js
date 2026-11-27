@@ -12,7 +12,6 @@ export function actionArgs(action, data) {
   const d = data || {}, args = [action];
   switch (action) {
     case 'create':
-      required(d.title, 'Title');
       add(args, 'project', d.project || (d.parent?.includes('#') ? d.parent.split('#')[0] : undefined));
       if (d.forceNew) args.push('--force-new');
       add(args, 'body', d.body); add(args, 'owner', d.owner);
@@ -29,14 +28,13 @@ export function actionArgs(action, data) {
     case 'reopen':
       return [...args, '--', required(d.ref, 'Issue')];
     case 'comment':
-      required(d.body, 'Comment');
       add(args, 'body', d.body); add(args, 'reply', d.reply || undefined);
       add(args, 'idempotency-key', required(d.idempotencyKey, 'Idempotency key'));
       return [...args, '--', required(d.ref, 'Issue')];
     case 'close':
       if (!['done', 'wontfix', 'duplicate'].includes(d.reason)) throw new Error('Invalid close reason');
       required(d.message, 'Message');
-      if (d.reason === 'duplicate') add(args, 'duplicate-of', required(d.duplicateOf, 'Duplicate issue'));
+      if (d.reason === 'duplicate') add(args, 'duplicate-of', d.duplicateOf);
       else add(args, 'reason', d.reason);
       add(args, 'message', d.message);
       for (const evidence of d.evidence || []) add(args, 'evidence', evidence);

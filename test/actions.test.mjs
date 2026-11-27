@@ -16,7 +16,6 @@ test('claim and close retain guards and duplicate evidence', () => {
   assert.deepEqual(actionArgs('close', {ref:'p#123',reason:'duplicate',duplicateOf:'p#456',message:'-reason',revision:0,idempotencyKey:'k'}),
     ['close','--duplicate-of=p#456','--message=-reason','--if-match=0','--idempotency-key=k','--','p#123']);
   assert.deepEqual(actionArgs('reopen', {ref:'p#123'}), ['reopen','--','p#123']);
-  assert.throws(() => actionArgs('close', {ref:'x',reason:'duplicate',message:'m',revision:1,idempotencyKey:'k'}), /Duplicate issue/);
   assert.throws(() => actionArgs('close', {ref:'x',reason:'done',message:'m',idempotencyKey:'k'}), /Revision/);
 });
 

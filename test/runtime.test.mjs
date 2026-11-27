@@ -36,6 +36,17 @@ test('an unparseable successful write refreshes other panes', async () => {
   const t=setup(card,async()=>({code:0,stdout:'garbage'}));
   await t.save(); assert.match(t.pane.cardStatus.error,/Invalid kata JSON/); assert.equal(t.changes.length,1);
 });
+test('real edit card guards the patch captured before the read', async () => {
+  const issue={qualified_id:'p#id',short_id:'id',title:'old',body:'old body',owner:'',priority:1};
+  const card=openCard(cardProps('edit',{issue}),cardCx);
+  const type=(name,text)=>card.texts.get(name).state.set_value(text);
+  type('body','draft');
+  let finish; const t=setup(card,args=>args[0]==='show' ? new Promise(r=>finish=r) : Promise.resolve(ok(issue)));
+  const pending=t.save(); type('title','new title');
+  finish(ok({...issue,title:'teammate title'})); await pending;
+  assert.deepEqual(t.calls.at(-1),['edit','--body=draft','--json','--','p#id']);
+  assert.deepEqual(t.closed,[]);
+});
 test('edit conflict keeps draft and acknowledges only touched fields', async () => {
   let data={ref:'p#id',body:'draft'};
   const card={kind:'edit', shown:{body:'old',owner:''}, invalid:()=>null, values:()=>data, guard:()=>Object.keys(data).filter(k=>k!=='ref')};
@@ -47,7 +58,7 @@ test('edit conflict keeps draft and acknowledges only touched fields', async () 
 });
 test('uncertain edit retry detects an intervening change and retains the draft', async () => {
   let body='old', edits=0;
-  const card={kind:'edit',issue:{short_id:'id'},shown:{body:'old'},invalid:()=>null,values:()=>({ref:'p#id',body:'my draft'})};
+  const card={kind:'edit',issue:{short_id:'id'},shown:{body:'old'},guard:()=>['body'],invalid:()=>null,values:()=>({ref:'p#id',body:'my draft'})};
   const t=setup(card,async args=>{
     if (args[0]==='show') return ok({body});
     edits++; body='my draft';

@@ -101,6 +101,7 @@ export default class Kata extends View {
       cx.notify(); return;
     }
     this.sentComment = null;
+    const guard = card.kind === 'edit' || card.kind === 'close' ? card.guard() : null;
     const replay = this.pendingRequest?.signature === signature ? this.pendingRequest : null;
     const duplicate = this.duplicate?.signature === signature;
     if (!duplicate) this.duplicate = null;
@@ -110,8 +111,7 @@ export default class Kata extends View {
       try {
         if (card.kind === 'edit' || (card.kind === 'close' && !request)) {
           const latest = (await run(exec, showArgs(data.ref), this.context)).issue;
-          const keys = card.kind === 'edit' ? ['title', 'body', 'owner', 'priority'].filter(key => Object.hasOwn(data, key)) : card.guard();
-          const changed = changedFields(card.shown, latest, keys);
+          const changed = changedFields(card.shown, latest, guard);
           if (changed.length) {
             for (const key of changed) card.shown[key] = latest[key];
             status.notice = conflictNotice(card.kind, changed, card.issue);
