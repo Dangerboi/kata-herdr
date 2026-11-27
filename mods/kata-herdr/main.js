@@ -176,7 +176,7 @@ export default class Kata extends View {
       const base = this.context;
       const result = await this.operator.stageSwitch(row.name);
       if (this.context !== base || !result.ok) return;
-      this.resetContext(result.context); this.operator.refresh(); this.reloadList(cx); cx.notify();
+      this.resetContext(result.context); this.operator.refresh(); this.reloadList(cx, true); cx.notify();
     });
   }
   initAgentPicker(props, cx) {

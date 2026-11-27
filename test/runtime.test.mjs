@@ -780,7 +780,7 @@ test('operator page navigation preserves pane state and daemon switches apply on
   pane.context = {folder:'/fixture', daemon:'old'}; pane.generation = 0; pane.detailVersion = 0; pane.navigationVersion = 0;
   pane.state = {issues:[{uid:'i'}], rows:[{issue:{uid:'i'}}], selected:'i', collection:{view:'all-open'}, filters:{status:'',owner:'',labels:[]}, text:'', projects:[], views:[]};
   pane.state.projectRow = {uid:'old'}; pane.board = {empty:'old', drag:{}, notice:'old'};
-  pane.handle = {focus(){}}; pane.reloadList = () => {};
+  pane.handle = {focus(){}}; let manualReload = false; pane.reloadList = (_cx, manual) => {manualReload = manual;};
   let finish; const staged = new Promise(resolve => {finish = resolve;});
   pane.operator = {stageSwitch: () => staged, setContext(ctx) { this.context = ctx; }, refresh(){}, leave(){}, input:()=>({rows:[],cursor:0})};
   const tasks=[]; const cx={notify(){},spawn(fn){ tasks.push(fn(cx)); }};
@@ -789,7 +789,7 @@ test('operator page navigation preserves pane state and daemon switches apply on
   assert.equal(pane.context.daemon,'old'); assert.equal(pane.state.selected,'i');
   pane.operator.stageSwitch = async () => ({ok:true,context:{folder:'/fixture',daemon:'new'}});
   pane.pageAction('switch',{name:'new'},cx); await tasks.pop();
-  assert.equal(pane.context.daemon,'new'); assert.equal(pane.state.selected,null); assert.deepEqual(pane.state.issues,[]);
+  assert.equal(pane.context.daemon,'new'); assert.equal(manualReload,true); assert.equal(pane.state.selected,null); assert.deepEqual(pane.state.issues,[]);
   assert.equal(pane.state.projectRow, null); assert.equal(pane.board.empty,null); assert.equal(pane.board.drag,null); assert.equal(pane.board.notice,null);
   pane.closePage(cx); assert.equal(pane.operatorPage,null);
 });
