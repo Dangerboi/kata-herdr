@@ -918,3 +918,51 @@ test('uncertain second token creation keeps the new draft and blocks another sub
   await t.save(); assert.match(t.pane.cardStatus.error,/may have been created/i); assert.equal(data.tokenFile,'/fixture/two');
   await t.save(); assert.equal(t.calls.length,2); assert.deepEqual(t.closed,[]);
 });
+
+test('remote folder switch uses the scoped list project identity when diagnosis omits it', async () => {
+  const pane=new Kata(); const project={uid:'remote-uid',id:7,name:'remote',active:true};
+  globalThis.herdrFixture={exec:async (_cmd,args)=>{
+    const data=args.includes('projects') ? {projects:[project]} : args.includes('diagnose') ? {state:'ready'} : {issues:[{uid:'i',project_uid:'remote-uid',project_id:7,project_name:'remote'}],complete:true};
+    return {code:0,stdout:JSON.stringify({kata_api_version:1,...data})};
+  }};
+  await pane.readSwitchInitial({folder:'/fixture',daemon:'remote'});
+});
+
+test('credentials polling does not depend on keyboard focus and retains last rows on failure', async () => {
+  const pane=new Kata(); let requests=0; pane.operatorPage='credentials'; pane.handle={is_focused:()=>false};
+  pane.operator={refresh:async()=>{requests++;}}; pane.layoutBoard=false; pane.state={collection:{view:'none'}}; pane.lastAggregateRead=Date.now(); pane.minute=Math.floor(Date.now()/60000); pane.reloadList=()=>{};
+  const tasks=[]; const cx={notify(){},spawn(fn){tasks.push(fn());}};
+  pane.tick(cx); await Promise.all(tasks); assert.equal(requests,1);
+});
+
+test('Config treats discarded saved-view records as broken while collection reads remain tolerant', async () => {
+  const pane=new Kata(); pane.context={folder:'/fixture',kata_home:'/fixture'};
+  globalThis.herdrFixture={shared:()=>({version:1,views:[{name:'bad'},null]}),readTextFile:async()=>null,exec:async()=>({code:0,stdout:''})};
+  const cx={notify(){}}; const session=pane.makeOperator(cx); await session.open('config');
+  const row=session.input().rows.find(r=>r.label==='Saved views'); assert.equal(row.status,'broken'); assert(!JSON.stringify(row).includes('bad'));
+  const {readViews}=await import('../mods/kata-herdr/lib/filters.js'); assert.deepEqual(readViews({version:1,views:[{name:'bad'},null]}).views,[]);
+});
+
+test('remote scoped rows resolve Board project without diagnosis and empty unknown stays unbound to a project', async () => {
+  const project={uid:'remote-uid',id:7,name:'remote',active:true}; let rows=[{uid:'i',project_uid:'remote-uid',project_id:7,project_name:'remote',status:'open'}], diagnoses=0;
+  globalThis.herdrFixture={exec:async (_cmd,args)=>{
+    if(args.includes('diagnose')) diagnoses++;
+    const data=args.includes('projects') ? {projects:[project]} : args.includes('diagnose') ? {state:'ready'} : {issues:rows,complete:true};
+    return {code:0,stdout:JSON.stringify({kata_api_version:1,...data})};
+  }};
+  const pane=new Kata(); pane.context={folder:'/fixture',daemon:'remote'}; pane.generation=0; pane.detailVersion=0; pane.layoutBoard=true; pane.board={enabled:true,empty:null};
+  pane.state={collection:{view:'folder'},filters:{status:'',owner:'',labels:[]},text:'',issues:[],groups:[],rows:[],selected:null,folded:new Set(),lastOk:null,listScroll:{scroll_to_item(){}}}; pane.reloadDetail=()=>{};
+  let task; const cx={notify(){},spawn(fn){task=fn(cx);}}; pane.reloadList(cx); await task;
+  assert.equal(pane.state.projectRow.uid,'remote-uid'); assert.equal(pane.state.collection.projectUid,'remote-uid'); assert.equal(diagnoses,0);
+  rows=[]; pane.state.collection={view:'folder'}; pane.reloadList(cx); await task;
+  assert.equal(diagnoses,1); assert.equal(pane.state.collection.view,'folder'); assert.equal(pane.state.projectRow,null); assert.equal(pane.state.error,null);
+});
+
+test('unfocused credentials polling sees external revocation and preserves rows on failed refresh', async () => {
+  let revoked=false, fail=false;
+  globalThis.herdrFixture={exec:async()=>fail ? {code:1,stderr:'unavailable'} : {code:0,stdout:JSON.stringify({kata_api_version:1,tokens:[{id:1,actor:'worker',revoked_at:revoked?'2026-01-01T00:00:00Z':null}]})}};
+  const pane=new Kata(); pane.context={folder:'/fixture'}; pane.handle={is_focused:()=>false}; pane.operatorPage='credentials'; pane.layoutBoard=false; pane.state={collection:{view:'none'}}; pane.lastAggregateRead=Date.now(); pane.minute=Math.floor(Date.now()/60000); pane.reloadList=()=>{};
+  const tasks=[]; const cx={notify(){},spawn(fn){tasks.push(fn(cx));}}; pane.operator=pane.makeOperator(cx); await pane.operator.open('credentials');
+  revoked=true; pane.tick(cx); await Promise.all(tasks.splice(0)); assert.ok(pane.operator.input().rows[0].revoked_at);
+  fail=true; pane.lastCredentialRead=0; pane.tick(cx); await Promise.all(tasks.splice(0)); assert.equal(pane.operator.input().status,'error'); assert.ok(pane.operator.input().rows[0].revoked_at);
+});

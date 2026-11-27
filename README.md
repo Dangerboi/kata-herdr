@@ -255,6 +255,8 @@ held before, so Shift+F and Shift+C can open Pages.
 
 Shift plus a letter opens a Page in place of the list. Plain C still opens the
 Comment card; only Shift+C opens Credentials.
+An open Credentials Page refreshes about every 30 seconds, including when its
+pane is hidden, because Herdr does not report pane visibility to the mod.
 
 | Keys | Page |
 |---|---|

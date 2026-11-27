@@ -145,7 +145,7 @@ export default class Kata extends View {
   }
   makeOperator(cx) {
     return createOperatorSession({exec, run, readTextFile,
-      readViews: async () => { const value = shared(VIEWS_KEY); return value == null ? null : readViews(value).views; },
+      readViews: async () => { const value = shared(VIEWS_KEY); if (value == null) return null; const views = readViews(value).views; if (views.length !== value.views.length) throw new Error('Invalid saved view records'); return views; },
       onChange: () => cx.notify(), onMutation: () => setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`)}, this.context);
   }
   openPage(name, cx) {
@@ -184,13 +184,11 @@ export default class Kata extends View {
     if (!Array.isArray(catalog.projects)) throw new Error('Invalid project list response');
     const projects = catalog.projects.filter(p => p.active !== false);
     const filters = {status:'', owner:'', labels:[]};
-    const read = collection => readCollection({readAll: query => listAll(exec, context, query), projects, collection, filters, text:'', today:localDay(new Date())});
+    let folderRows;
+    const read = collection => readCollection({readAll: async query => { const rows = await listAll(exec, context, query); if (collection.view === 'folder') folderRows = rows; return rows; }, projects, collection, filters, text:'', today:localDay(new Date())});
     try {
       await read({view:'folder'});
-      const diagnosis = await run(exec, ['daemon', 'diagnose'], context);
-      const project = activeProject(projects, diagnosis.project_uid);
-      if (!project) throw new Error('Cannot resolve folder project');
-      if (this.layoutBoard && this.board?.enabled) await read({view:'project', projectUid:project.uid});
+      if (!folderRows.length) await run(exec, ['daemon', 'diagnose'], context);
     } catch (error) {
       if (error.kind !== 'unbound') throw error;
       await read({view:'all-open'});
@@ -263,7 +261,8 @@ export default class Kata extends View {
   }
   refresh(cx) { if (!this.recoverContext(cx)) this.reloadList(cx, true); }
   tick(cx) {
-    if (this.operatorPage === 'credentials' && this.handle.is_focused?.() && Date.now() - (this.lastCredentialRead || 0) >= 30000) { this.lastCredentialRead = Date.now(); cx.spawn(async () => this.operator.refresh()); }
+    // The host does not expose pane visibility; an open Credentials page polls even when hidden.
+    if (this.operatorPage === 'credentials' && Date.now() - (this.lastCredentialRead || 0) >= 30000) { this.lastCredentialRead = Date.now(); cx.spawn(async () => this.operator.refresh()); }
     if (this.layoutBoard) { this.syncBoardContext(cx); this.reloadList(cx, true); return; }
     const minute = Math.floor(Date.now() / 60000);
     if (minute !== this.minute) { this.minute = minute; cx.notify(); }
