@@ -1,8 +1,8 @@
 // Edit an Issue's title, body, owner and priority. Kata's edit has no revision guard, so the
 // runtime re-reads the Issue before saving and, when its revision moved, sets status.conflict
-// instead of saving; a second Ctrl+S then saves this text over it. A write landing between that
+// instead of saving; a second Save then applies this text over it. A write landing between that
 // re-read and the edit still wins silently: a small window, accepted.
-import { Form, field, segmented } from './form.js';
+import { Form, field } from './form.js';
 import { PRIORITIES } from './copy.js';
 
 const norm = p => p === null || p === undefined || p === '' ? null : Number(p);
@@ -38,20 +38,22 @@ export class EditCard extends Form {
     if (this.priority !== o.priority) out.priority = this.priority === null ? '-' : this.priority;
     return out;
   }
+  /** Nothing to edit until the first read fills the fields. */
+  waiting() { return !this.opened; }
   invalid() {
     if (!this.opened) return 'Still reading the Issue.';
     if (!this.value('title').trim()) return 'The title cannot be empty.';
     return Object.keys(this.values()).length > 1 ? null : 'Nothing changed.';
   }
   render(status, t, h) {
+    this.lock(status);
     const ref = this.issue.short_id ? `#${this.issue.short_id}` : '';
     return this.frame({t, h, status, title: 'Edit', ref: [ref, this.issue.title].filter(Boolean).join('  '), primary: 'Save',
-      notice: status?.conflict ? 'Changed since you opened it. Ctrl+S saves your version over it.' : '',
       fields: [
         field(t, 'Title', this.input('title', t)),
         field(t, 'Body', this.input('body', t).h(168), 'Markdown.'),
         field(t, 'Owner', this.input('owner', t), 'Who is working on it.'),
-        field(t, 'Priority', segmented('kata-edit-priority', PRIORITIES, this.priority, t, 4, p => { this.priority = p; }),
+        field(t, 'Priority', this.choice('kata-edit-priority', PRIORITIES, this.priority, t, 4, p => { this.priority = p; }),
           '0 is most urgent. — clears it.'),
       ]});
   }

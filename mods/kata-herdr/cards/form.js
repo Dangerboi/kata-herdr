@@ -3,7 +3,7 @@
 // never loses what was typed. No Kata calls here: the runtime saves, this only draws and reads.
 import { div } from 'gpui-kit';
 import { v_flex, h_flex, Button, Input, InputState, Textarea, TextareaState, RadioGroup, Radio } from 'gpui-base';
-import { refusalLine } from './copy.js';
+import { refusalLine, readFailureLine, CONFLICT_NOTICE } from './copy.js';
 
 export const CARD_WIDTH = 520, FOOTER_H = 44;
 
@@ -14,12 +14,21 @@ export class Form {
     this.texts = new Map();   // name -> {state, multi}
     this.focused = null;
     this.h = null;            // the runtime's {save, cancel}, refreshed on every render
+    this.status = null;       // the runtime's card status, kept so a lock holds before the next render
+    this.locked = false;      // as of this render: a read or a save is out, so no field or option may change
+    this.kept = new Map();    // name -> the last value accepted while unlocked
   }
   /** One retained text field. Created only from init. */
   text(name, {placeholder = '', value = '', rows = 0, submits = false} = {}, cx) {
     const state = rows ? TextareaState.new({placeholder, value, rows}) : InputState.new({placeholder, value});
     if (rows) state.set_soft_wrap(true);
-    state.on('change', (_e, cx) => cx.notify());
+    this.kept.set(name, value);
+    // A change that gets past a disabled field while locked is put back, so the text sent is the text shown.
+    state.on('change', (_e, cx) => {
+      if (!this.holding()) this.kept.set(name, state.value());
+      else if (state.value() !== this.kept.get(name)) state.set_value(this.kept.get(name));
+      cx.notify();
+    });
     state.on('focus', (_e, cx) => { this.focused = name; cx.notify(); });
     state.on('blur', (_e, cx) => { if (this.focused === name) this.focused = null; cx.notify(); });
     if (submits) state.on('submit', (_e, cx) => this.h?.save(cx));
@@ -27,13 +36,30 @@ export class Form {
     return state;
   }
   value(name) { return this.texts.get(name)?.state.value() ?? ''; }
-  set(name, value) { this.texts.get(name)?.state.set_value(value == null ? '' : String(value)); }
+  /** The runtime's fill (edit's first read); allowed while locked. */
+  set(name, value) {
+    const text = value == null ? '' : String(value), field = this.texts.get(name); if (!field) return;
+    this.kept.set(name, text); field.state.set_value(text);
+  }
   /** Puts the keyboard in the first field once the dialog is mounted. */
   focusFirst(cx, name = this.texts.keys().next().value) {
     const state = this.texts.get(name)?.state; if (!state) return;
     state.focus(); cx.timer.after(120, () => state.focus());
   }
-  release() { for (const {state} of this.texts.values()) state.release(); this.texts.clear(); this.handle?.release(); }
+  /** Card-specific lock on top of loading and busy (the edit card before its first read). */
+  waiting() { return false; }
+  /**
+   * Holds every field and option while a read or a save is out. Each card calls it first in
+   * render, before it builds its fields; returns whether the card is locked.
+   */
+  lock(status) { this.status = status || null; return this.locked = this.holding(); }
+  /** Live, from the status object the runtime mutates, so it also covers the gap before a render. */
+  holding() { return Boolean(this.status?.busy) || Boolean(this.status?.loading) || this.waiting(); }
+  /** A segmented control whose options are held with the fields. */
+  choice(id, options, selected, t, tab, pick) {
+    return segmented(id, options, selected, t, tab, value => { if (!this.holding()) pick(value); }, this.locked);
+  }
+  release() { for (const {state} of this.texts.values()) state.release(); this.texts.clear(); this.kept.clear(); this.handle?.release(); }
 
   /** Tab and Shift+Tab walk the native tab order; Ctrl/Cmd+S saves; Esc cancels. */
   key(event, cx) {
@@ -55,6 +81,7 @@ export class Form {
   input(name, t) {
     const {state, multi} = this.texts.get(name), focused = this.focused === name;
     const el = (multi ? Textarea.new(state) : Input.new(state).h(32).items_center())
+      .disabled(this.locked).when(this.locked, el => el.opacity(0.6))
       .w_full().px(10).when(multi, el => el.py(8)).rounded(6).border_1().border_color(focused ? t.accent : t.input)
       .bg(t.background).text_size(13).text_color(t.foreground);
     // Input and Textarea own their focus: they join the Tab order where they sit, without a tab_index.
@@ -62,11 +89,15 @@ export class Form {
   }
 
   /** The whole dialog: head, fields, error line, footer. */
-  frame({title, ref, fields, primary, notice, status, h, t, hint = 'Ctrl+S saves · Esc cancels'}) {
+  frame({title, ref, fields, primary, notice = '', status, h, t, hint = 'Ctrl+S saves · Esc cancels'}) {
     this.h = h;
-    const busy = Boolean(status?.busy), loading = Boolean(status?.loading);
-    // The card's own check reads as written; anything else is kata refusing the write.
-    const error = !status?.error ? '' : status.error === this.invalid?.() ? status.error : refusalLine(status.error);
+    const busy = Boolean(status?.busy), loading = Boolean(status?.loading), retry = Boolean(status?.retryRead) && !busy && !loading;
+    this.lock(status);
+    // The card's own check reads as written; a failed first read offers Retry; anything else is kata refusing the write.
+    const error = !status?.error ? '' : retry ? readFailureLine(status.error)
+      : status.error === this.invalid?.() ? status.error : refusalLine(status.error);
+    if (status?.conflict) notice = CONFLICT_NOTICE(primary);
+    if (retry) { primary = 'Retry'; hint = 'Ctrl+S retries · Esc cancels'; }
     return v_flex().id('kata-card').track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .size_full().min_h(0).bg(t.popover).text_color(t.foreground).text_size(13)
       .child(h_flex().flex_none().px(16).pt(16).gap(8).items_center()
@@ -105,15 +136,16 @@ export function button(id, text, {t, primary = false, disabled = false, tab = 0}
     .on_click((_e, cx) => { if (!disabled) action(cx); }).child(text);
 }
 
-/** One choice from a few, as a native radio group drawn as a segmented control. */
-export function segmented(id, options, selected, t, tab, pick) {
+/** One choice from a few, as a native radio group drawn as a segmented control. `disabled` holds the choice. */
+export function segmented(id, options, selected, t, tab, pick, disabled = false) {
   return RadioGroup.new(id).axis('horizontal').accessibility_label(id).flex().flex_row().flex_none().self_start().gap(2).p(2).rounded(7).bg(t.raised)
     .children(options.map((option, index) => {
       const on = option.value === selected;
-      return Radio.new(`${id}-${index}`).checked(on).tab_index(tab + index).set_position(index + 1, options.length)
-        .h(26).min_w(36).px(10).flex().items_center().justify_center().rounded(5).text_size(12).cursor_pointer()
+      return Radio.new(`${id}-${index}`).checked(on).disabled(disabled).tab_index(tab + index).set_position(index + 1, options.length)
+        .h(26).min_w(36).px(10).flex().items_center().justify_center().rounded(5).text_size(12)
         .when(on, el => el.bg(t.background).text_color(t.foreground).font_medium())
-        .when(!on, el => el.text_color(t.muted).hover(s => s.text_color(t.foreground)))
-        .on_change((_checked, cx) => { pick(option.value); cx.notify(); }).child(option.label);
+        .when(!on && !disabled, el => el.text_color(t.muted).cursor_pointer().hover(s => s.text_color(t.foreground)))
+        .when(!on && disabled, el => el.text_color(t.dim))
+        .on_change((_checked, cx) => { if (!disabled) pick(option.value); cx.notify(); }).child(option.label);
     }));
 }

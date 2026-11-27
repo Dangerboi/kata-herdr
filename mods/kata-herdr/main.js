@@ -1,13 +1,13 @@
 import { View } from 'gpui-kit';
 import { h_flex, v_flex, VirtualListScrollHandle } from 'gpui-base';
-import { checking, closeOverlay, exec, focused, nextCommand, notify, openOverlay, panes, props as herdrProps, setShared, shared, spaces, theme, window } from 'herdr';
+import { checking, closeOverlay, exec, focused, nextCommand, notify, openOverlay, panes, props as herdrProps, setShared, shared, spaces, theme } from 'herdr';
 import { resolveFolder, canRecover, recoveredFolder } from './lib/folder.js';
 import { run, listAll, showArgs } from './lib/kata.js';
 import { visibleRows, reveal } from './lib/tree.js';
 import { renderList } from './view/list.js';
 import { renderDetail } from './view/detail.js';
 import { renderHeader, renderFooter, renderEmpty, renderConnectionWarning } from './view/chrome.js';
-import { actionArgs, editConflict } from './lib/actions.js';
+import { actionArgs, editConflict, closeConflict } from './lib/actions.js';
 import { CARD_WIDTH, cardProps, openCard, successTitle, failureTitle, pendingLabel } from './cards/index.js';
 
 export default class Kata extends View {
@@ -74,66 +74,100 @@ export default class Kata extends View {
     this.context = {folder: props.folder, machine: props.machine, kata_home: props.kata_home};
     this.cardStatus = {busy: false, loading: false, error: null, conflict: false};
     if (checking() || !['edit', 'close'].includes(props.card)) return;
-    this.cardStatus.loading = true;
+    this.readCard(cx);
+  }
+  readCard(cx) {
+    const props = this.cardProps, status = this.cardStatus;
+    if (status.loading || status.busy) return;
+    status.loading = true; status.retryRead = false; status.error = null; cx.notify();
     cx.spawn(async cx => {
       try {
         const data = await run(exec, showArgs(props.issue.qualified_id || props.issue.short_id), this.context);
+        if (this.card.kind === 'close' && props.issue.revision != null) {
+          this.initialCloseConflict = props.issue.content_revision != null
+            ? closeConflict(props.issue, data.issue)
+            : String(props.issue.revision) !== String(data.issue.revision);
+        }
         this.card.seed(data.issue); this.openedIssue = data.issue;
-      } catch (error) { this.cardStatus.error = error.message || String(error); }
-      finally { this.cardStatus.loading = false; cx.notify(); }
+      } catch (error) { status.error = error.message || String(error); status.retryRead = true; }
+      finally { status.loading = false; cx.notify(); }
     });
   }
   async close() { this.card?.release(); }
   saveCard(cx) {
     const card = this.card, status = this.cardStatus;
     if (status.busy || status.loading) return;
+    if (status.retryRead) { this.readCard(cx); return; }
+    status.error = null; status.conflict = false;
     const invalid = card.invalid();
     if (invalid) { status.error = invalid; cx.notify(); return; }
     const data = card.values(), signature = JSON.stringify(data);
     if (signature !== this.cardSignature) { this.cardSignature = signature; this.cardKey = `herdr-${Date.now()}-${Math.random().toString(36).slice(2)}`; }
-    status.busy = true; status.error = null; cx.notify();
+    status.busy = true; cx.notify();
     cx.spawn(async cx => {
       try {
-        if (card.kind === 'edit') {
+        if (card.kind === 'edit' || card.kind === 'close') {
           const latest = (await run(exec, showArgs(data.ref), this.context)).issue;
-          if (editConflict(this.openedIssue, latest)) {
-            this.openedIssue = latest; status.conflict = true;
+          if ((card.kind === 'edit' ? editConflict(this.openedIssue, latest, data) : closeConflict(this.openedIssue, latest)) || this.initialCloseConflict) {
+            this.initialCloseConflict = false;
+            // Acknowledge only the fields in this edit. An untouched field may
+            // be edited later, and still needs comparison with what was shown.
+            this.openedIssue = card.kind === 'edit'
+              ? Object.assign({}, this.openedIssue, ...['title', 'body', 'owner', 'priority'].filter(field => Object.hasOwn(data, field)).map(field => ({[field]: latest[field]})))
+              : latest;
+            status.conflict = true;
+            if (card.kind === 'close') card.seed(latest);
             return;
           }
         }
+        if (card.kind === 'create' && typeof data.parent === 'string' && data.parent.includes('#')) data.project = data.parent.split('#')[0];
         const result = await run(exec, actionArgs(card.kind, {...data, idempotencyKey: this.cardKey}), this.context);
         setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
         notify({title: successTitle(card.kind === 'comment' && data.reply ? 'reply' : card.kind, result.issue || this.cardProps.issue), level: 'success'});
-        closeOverlay(this.cardProps.overlay);
-      } catch (error) { status.error = error.message || String(error); }
+        if (JSON.stringify(card.values()) === signature) closeOverlay(this.cardProps.overlay);
+      } catch (error) {
+        status.error = error.message || String(error);
+        if (card.kind === 'close') {
+          try {
+            const latest = (await run(exec, showArgs(data.ref), this.context)).issue;
+            if (closeConflict(this.openedIssue, latest)) { this.openedIssue = latest; card.seed(latest); status.conflict = true; }
+          } catch { /* Keep the original refusal and draft. */ }
+        }
+      }
       finally { status.busy = false; cx.notify(); }
     });
   }
   openCard(kind, target = {}) {
+    const props = cardProps(kind, target);
+    if (kind === 'close' && target.issue) props.issue = {...target.issue};
     openOverlay({mod: 'kata-herdr', kind: 'dialog', modal: true, width: CARD_WIDTH, height: 0.8,
-      props: {...cardProps(kind, target), ...this.context}});
+      props: {...props, ...this.context}});
   }
   quickWrite(action, issue, cx) {
-    if (this.writeBusy || !issue) return;
+    if (!issue) return;
+    if (this.writeBusy) { notify({title: 'Another Issue action is still running', level: 'error'}); return; }
     this.writeBusy = true; this.state.action = pendingLabel(action, issue); cx.notify();
     cx.spawn(async cx => {
       try {
         const result = await run(exec, actionArgs(action, {ref: issue.qualified_id || issue.short_id}), this.context);
         setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
-        this.reloadList(cx);
         notify({title: successTitle(action, result.issue || issue), level: 'success'});
       } catch (error) { notify({title: failureTitle(action, issue), body: error.message || String(error), level: 'error'}); }
       finally { this.writeBusy = false; this.state.action = null; cx.notify(); }
     });
   }
   act(action, cx, reply) {
-    const s = this.state, issue = s.issues.find(i => i.uid === s.selected);
+    const s = this.state, selected = s.issues.find(i => i.uid === s.selected);
+    const detail = s.detail?.issue;
+    const issue = selected && detail && (detail.uid === selected.uid) ? {...selected, ...detail, qualified_id: selected.qualified_id || detail.qualified_id} : selected;
     if (action === 'create') { this.openCard('create'); return; }
     if (!issue) return;
+    if (action === 'child') { this.openCard('create', {parent: issue}); return; }
+    if (action === 'claim' && (issue.owner || issue.status === 'closed') || action === 'close' && issue.status === 'closed' || action === 'reopen' && issue.status !== 'closed') return;
     if (action === 'claim' || action === 'reopen') { this.quickWrite(action, issue, cx); return; }
     if (action === 'reply') { if (reply) this.openCard('comment', {issue, reply}); return; }
     if (['edit', 'close', 'comment'].includes(action)) {
-      this.openCard(action, {issue: action === 'close' && s.detail?.issue?.uid === issue.uid ? {...issue, ...s.detail.issue} : issue});
+      this.openCard(action, {issue});
     }
   }
   select(issue, cx) {
@@ -217,18 +251,10 @@ export default class Kata extends View {
   }
   key(event, cx) {
     const key = event.keystroke, s = this.state;
-    const issue = s.issues.find(i => i.uid === s.selected);
     if (event.is_held && ['n', 'shift-n', 'e', 'x', 'c', 't', 'r', 'shift-r'].includes(key)) return;
-    if (key === 'n') { this.openCard('create'); return; }
-    if (key === 'shift-n' && issue) { this.openCard('create', {parent: issue}); return; }
-    if (key === 'e' && issue) { this.openCard('edit', {issue}); return; }
-    if (key === 'x' && issue) { this.openCard('close', {issue: s.detail?.issue?.uid === issue.uid ? {...issue, ...s.detail.issue} : issue}); return; }
-    if (key === 'c' && issue) { this.openCard('comment', {issue}); return; }
-    if (key === 't' && issue) { this.quickWrite('claim', issue, cx); return; }
-    if (key === 'r' && issue) { this.quickWrite('reopen', issue, cx); return; }
-    if (key === 'shift-r' && issue && s.focus === 'detail' && s.tab === 'comments') {
-      const reply = s.detail?.comments?.[s.commentIndex]; if (reply) this.openCard('comment', {issue, reply}); return;
-    }
+    const actions = {n:'create', 'shift-n':'child', e:'edit', x:'close', c:'comment', t:'claim', r:'reopen'};
+    if (actions[key]) { this.act(actions[key], cx); return; }
+    if (key === 'shift-r' && s.focus === 'detail' && s.tab === 'comments') { this.act('reply', cx, s.detail?.comments?.[s.commentIndex]); return; }
     if (key === 'ctrl-r') { this.refresh(cx); return; }
     if (key === 'tab') { if (s.focus === 'detail') this.back(cx); else { s.focus = 'detail'; cx.notify(); } return; }
     if (s.focus === 'detail') {
@@ -253,7 +279,7 @@ export default class Kata extends View {
   render(cx) {
     if (this.card) return this.card.render(this.cardStatus, theme(), {save: cx => this.saveCard(cx), cancel: () => { if (!this.cardStatus.busy) closeOverlay(this.cardProps.overlay); }});
     const changed = shared('kata-herdr.changed');
-    if (!checking() && changed !== this.changed) { this.changed = changed; cx.spawn(async cx => this.reloadList(cx)); }
+    if (!checking() && changed !== this.changed) { this.changed = changed; cx.spawn(async cx => this.reloadList(cx, true)); }
     const s = this.state, t = theme(), h = this.handlers;
     let body = h_flex().flex_1().min_h(0).min_w(0);
     if (!s.lastOk && (s.loading || s.error) || s.lastOk && !s.issues.length) body = body.child(renderEmpty(s, t, h));

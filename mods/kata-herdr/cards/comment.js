@@ -21,6 +21,7 @@ export class CommentCard extends Form {
   }
   invalid() { return this.value('body').trim() ? null : this.reply ? 'Write a reply first.' : 'Write a comment first.'; }
   render(status, t, h) {
+    this.lock(status);
     const ref = this.issue.short_id ? `#${this.issue.short_id}` : '', reply = this.reply;
     const fields = [];
     if (reply) fields.push(v_flex().flex_none().gap(2).pl(10).py(2).border_l(2).border_color(t.border)

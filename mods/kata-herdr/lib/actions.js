@@ -13,6 +13,7 @@ export function actionArgs(action, data) {
   switch (action) {
     case 'create':
       required(d.title, 'Title');
+      add(args, 'project', d.project);
       add(args, 'body', d.body); add(args, 'owner', d.owner);
       add(args, 'priority', d.priority); add(args, 'parent', d.parent || undefined);
       for (const label of d.labels || []) add(args, 'label', label);
@@ -48,11 +49,18 @@ export function actionArgs(action, data) {
 
 // Edit has no atomic CLI revision guard. A second save may accept the newly
 // observed revision, but another writer can still race between show and edit.
-export function editConflict(openedRevision, currentRevision) {
-  if (typeof openedRevision === 'object' && openedRevision && typeof currentRevision === 'object' && currentRevision) {
-    return editConflict(openedRevision.revision, currentRevision.revision) ||
-      editConflict(openedRevision.content_revision, currentRevision.content_revision);
-  }
-  if (!supplied(openedRevision) || !supplied(currentRevision)) throw new Error('Revision is required');
-  return String(openedRevision) !== String(currentRevision);
+const normalized = (field, value) => field === 'priority'
+  ? (value == null || value === '' || value === '-' ? null : Number(value))
+  : (value == null ? '' : String(value));
+export function editConflict(before, latest, patch) {
+  if (!before || !latest) throw new Error('Issue snapshot is required');
+  return ['title', 'body', 'owner', 'priority'].some(field =>
+    Object.hasOwn(patch, field) && normalized(field, before[field]) !== normalized(field, latest[field]));
+}
+export function closeConflict(before, latest) {
+  if (!before || !latest || !supplied(before.revision) || !supplied(latest.revision) ||
+      !supplied(before.content_revision) || !supplied(latest.content_revision)) throw new Error('Revision is required');
+  return String(before.revision) !== String(latest.revision) ||
+    String(before.content_revision) !== String(latest.content_revision) ||
+    editConflict(before, latest, Object.fromEntries(['title', 'body', 'owner', 'priority'].filter(field => Object.hasOwn(before, field)).map(field => [field, true])));
 }

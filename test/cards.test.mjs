@@ -36,7 +36,7 @@ test('create card keeps literal text and prefills the parent', () => {
   type(card, 'title', ' -雪 title '); type(card, 'body', '-first\nsecond'); type(card, 'labels', 'a, b');
   card.priority = 0;
   assert.equal(card.invalid(), null);
-  assert.deepEqual(card.values(), {title: '-雪 title', body: '-first\nsecond', labels: ['a', 'b'], priority: 0, parent: 'ab12'});
+  assert.deepEqual(card.values(), {title: '-雪 title', body: '-first\nsecond', labels: ['a', 'b'], priority: 0, parent: 'p#ab12'});
 });
 
 test('edit card sends only changed fields and never reseeds over typed text', () => {
@@ -50,12 +50,12 @@ test('edit card sends only changed fields and never reseeds over typed text', ()
   assert.deepEqual(card.values(), {ref: 'p#ab12', body: 'New body', priority: '-'});
 });
 
-test('close card enforces kata minimums per reason and carries the opened revision', () => {
+test('close card delegates message length to Kata and carries the current revision', () => {
   const card = openCard(cardProps('close', {issue: {qualified_id: 'p#ab12', short_id: 'ab12', revision: 7}}), cx);
   type(card, 'message', 'x'.repeat(39));
   assert.equal(card.invalid(), 'Add at least one line of evidence.');
   type(card, 'evidence', 'commit:abc1234');
-  assert.match(card.invalid(), /at least 40 characters \(39 so far\)/);
+  assert.equal(card.invalid(), null);
   type(card, 'message', 'x'.repeat(40));
   assert.deepEqual(card.values(), {ref: 'p#ab12', reason: 'done', message: 'x'.repeat(40), revision: 7, evidence: ['commit:abc1234']});
   card.reason = 'duplicate';
@@ -63,7 +63,8 @@ test('close card enforces kata minimums per reason and carries the opened revisi
   type(card, 'duplicate', '#cd34');
   assert.deepEqual(card.values(), {ref: 'p#ab12', reason: 'duplicate', message: 'x'.repeat(40), revision: 7, duplicateOf: 'cd34'});
   card.reason = 'wontfix';
-  assert.match(card.invalid(), /at least 60/);
+  assert.equal(card.invalid(), null);
+  card.seed({revision:8}); assert.equal(card.values().revision, 8);
 });
 
 test('comment card replies to the chosen comment', () => {

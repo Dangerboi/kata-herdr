@@ -9,7 +9,7 @@ export const splitLabels = text => [...new Set(String(text || '').split(',').map
 /** Evidence lines: `commit:abc123`, `pr:https://…`, `test:go test ./...`; blanks dropped. */
 export const evidenceLines = text => String(text || '').split('\n').map(s => s.trim()).filter(Boolean);
 
-/** Characters as a person counts them (a CJK character or an emoji is one). */
+/** Characters as a person counts them (a CJK character or an emoji is one). Advisory: kata decides. */
 export const length = text => [...String(text || '').trim()].length;
 
 export const excerpt = (text, max = 140) => {
@@ -19,7 +19,7 @@ export const excerpt = (text, max = 140) => {
 
 export const PRIORITIES = [{value: null, label: '—'}, ...[0, 1, 2, 3, 4].map(p => ({value: p, label: String(p)}))];
 
-/** Kata's own minimum message lengths for each close reason. */
+/** Kata's minimum message lengths for each close reason, for the advisory counter. Kata checks the real rule. */
 export const REASONS = [
   {value: 'done', label: 'Done', min: 40, hint: 'What was done and how it was checked.'},
   {value: 'wontfix', label: "Won't fix", min: 60, hint: 'Why it will not be done.'},
@@ -32,6 +32,16 @@ export function refusalLine(message) {
   const text = String(message || '').split('\n')[0].trim().replace(/^(kata:\s*)?error:\s*/i, '').replace(/[.\s]+$/, '');
   return text ? `Cannot save: ${text}.` : 'Cannot save.';
 }
+
+/** A first read that failed; the card's primary button reads it again. */
+export function readFailureLine(message) {
+  const text = String(message || '').split('\n')[0].trim().replace(/^(kata:\s*)?error:\s*/i, '').replace(/[.\s]+$/, '');
+  return text ? `Cannot read the Issue: ${text}. Retry reads it again.` : 'Cannot read the Issue. Retry reads it again.';
+}
+
+/** Edit and close, when the Issue changed after the card read it. Nothing typed is lost. */
+export const CONFLICT_NOTICE = primary =>
+  `Someone changed this Issue after you opened it. Your text is kept: check it, then ${primary} again to apply it to the newer version, or Esc to leave it.`;
 
 const ref = item => item?.short_id ? `#${item.short_id}` : 'the Issue';
 

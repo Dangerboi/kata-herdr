@@ -12,7 +12,9 @@ Comments and Links tabs. The pane reads kata again every 5 seconds while the pan
 The pane also writes. You can create, edit, claim, close and reopen Issues,
 and comment on them. Create, edit, close and comment open a card over the
 window. A card keeps your text when kata refuses the save, and shows kata's
-reason above its buttons. Each copy of the pane re-reads after a save.
+reason above its buttons. Its fields are held while it reads or saves. If the
+card cannot read the Issue, its button becomes Retry. Each copy of the pane
+re-reads after a save.
 
 Everything goes through the `kata` CLI (`kata list`, `show`, `create`, `edit`,
 `claim`, `close`, `reopen` and `comment`, with `--json`), run in the pane's
@@ -20,8 +22,12 @@ folder. Text is passed as separate arguments, never through a shell. A close is
 sent with the revision you saw (`--if-match`), so kata refuses it if that
 revision has changed. Content edits use a separate revision and do not always
 advance this guard. Kata's `edit` has no atomic guard, so the edit card reads
-the Issue again before saving. If it changed, the card says so and keeps your
-text, and a second Ctrl+S saves it over the change.
+the Issue again before saving. If an edit or close finds the Issue changed, the
+card says so and keeps your text, and a second Ctrl+S applies it to the newer
+version.
+
+List reads start at 64 Issues per page and reduce the page size when output
+reaches Herdr's 8 MiB limit. A single Issue above that limit cannot be loaded.
 
 List reads start with
 one unlimited request. Herdr 0.1.18 clips exec output at 8 MiB, sometimes in
@@ -85,13 +91,14 @@ herdr-app check ~/.config/herdr-app/mods/kata-herdr
 | List or detail | C | Comment |
 | Detail, Comments tab | ↑ ↓, then Shift+R | Pick a comment, then reply to it |
 | Card | Tab / Shift+Tab | Next / previous field |
-| Card | Ctrl+S (⌘S) | Save |
+| Card | Ctrl+S (⌘S) | Save (Retry, if the card could not read the Issue) |
 | Card | Esc | Cancel |
 
 Kata asks a close to explain itself: Done needs a 40-character message and at
 least one line of evidence (`commit:<sha>`, `pr:<url>` or `test:<command>`).
 Won't fix needs 60 characters, and Duplicate needs 20 plus the other Issue's ID.
-The close card counts the characters as you type.
+The close card counts the characters as you type, as a guide; kata does the
+real check and the card shows its reason if the message is short.
 
 ## Development
 
