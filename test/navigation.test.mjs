@@ -178,7 +178,7 @@ test('empty project uses generic empty copy', async () => {
   try {
     pane.reloadList(context); await task;
     assert.equal(pane.state.project, '');
-    assert.deepEqual(message(pane.state), {title:'No Issues', detail:'Create one with kata create.'});
+    assert.deepEqual(message(pane.state), {title:'No Issues', detail:'N creates one.', create:true});
   } finally { delete globalThis.__kataExec; }
 });
 
