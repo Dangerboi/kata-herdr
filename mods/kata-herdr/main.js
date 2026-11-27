@@ -527,7 +527,9 @@ export default class Kata extends View {
           folderProject = activeProject(projects, uid);
           if (folderProject && this.layoutBoard && this.board.enabled) {
             collection = {view:'project', projectUid:folderProject.uid};
+            const totalUnknown = result.total === null;
             result = await read(collection, folderRows);
+            if (totalUnknown) result.total = null;
           }
         }
         if (!current()) return;
@@ -634,6 +636,7 @@ export default class Kata extends View {
     };
   }
   boardKey(key, event, cx) {
+    key = ({h:'left', j:'down', k:'up', l:'right'})[key] ?? key;
     const columns = this.boardColumns(), b = this.board, cursor = this.boardCursor(), index = Math.max(0, columns.findIndex(c => c.key === cursor.lane)), col = columns[index];
     const issue = cursor.issue;
     if (key === 'escape') { b.drag = null; cx.notify(); return true; }

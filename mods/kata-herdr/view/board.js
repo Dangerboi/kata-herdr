@@ -77,7 +77,7 @@ export function boardColumns(issues, config, today) {
 }
 
 const call = (intents, name, ...args) => { const fn = intents?.[name]; if (typeof fn === 'function') fn(...args); };
-const domId = key => key === NO_LANE ? 'none' : key === DONE ? 'done' : key.replace(/[^a-z0-9_-]/gi, '_');
+const domId = key => key === NO_LANE ? '~none' : key === DONE ? '~done' : encodeURIComponent(key);
 const point = p => p ? {x: p.x, y: p.y} : null;
 
 /**

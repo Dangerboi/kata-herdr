@@ -20,15 +20,38 @@ function content(node) {
   return (node?.nodes ?? []).flatMap(content);
 }
 
+test('Board h j k l navigate like arrows without using the hidden list', () => {
+  const a={uid:'a',status:'open',labels:['needs-triage']}, b={uid:'b',status:'open',labels:['needs-triage']}, other={uid:'other',status:'open',labels:[]};
+  const pane=new Kata(); pane.board={enabled:true,empty:null,pending:new Set()}; pane.detailVersion=0;
+  pane.state={issues:[a,b,other],rows:[{issue:other},{issue:a,hasChildren:true},{issue:b}],selected:'a',focus:'list',menu:{open:false},projectRow:{uid:'p'},collection:{view:'project',projectUid:'p'},folded:new Set(),listScroll:{scroll_to_item(){}}};
+  pane.reloadDetail=()=>{}; let hidden=0; pane.follow=()=>hidden++; pane.toggle=()=>hidden++;
+  const cx={notify(){}}; const key=keystroke=>pane.key({keystroke},cx);
+  key('j'); assert.equal(pane.state.selected,'b');
+  key('k'); assert.equal(pane.state.selected,'a');
+  key('h'); assert.equal(pane.state.selected,'other');
+  key('l'); assert.equal(pane.state.selected,'a');
+  assert.equal(hidden,0);
+  pane.state.focus='detail'; pane.state.tab='comments'; key('l'); assert.equal(pane.state.tab,'comments'); assert.equal(pane.state.selected,'a');
+});
+
 test('Done count includes only eligible cards before applying its cap', () => {
   const closed = (uid, closed_at) => ({uid,short_id:uid,status:'closed',closed_at});
   const issues = [closed('new','2026-01-20T12:00:00Z'), closed('edge','2026-01-06T12:00:00Z'), closed('old','2026-01-01T12:00:00Z'), closed('bad','invalid')];
   for (const [cap, expected] of [[1,'1 of 2'], [3,'2']]) {
     const columns = boardColumns(issues,{labels:[],done_days:14,done_cards:cap},'2026-01-20');
     const board = renderBoard({columns,selected:null,width:1200},{},{});
-    assert.ok(content(find(board,'lane-head-done')).includes(expected));
+    assert.ok(content(find(board,'lane-head-~done')).includes(expected));
     assert.deepEqual(columns.at(-1).issues.map(i => i.uid), cap === 1 ? ['new'] : ['new','edge']);
     assert.equal(columns.at(-1).total,2);
+  }
+});
+
+test('valid lane names and sentinels have distinct rendered IDs', () => {
+  const columns=boardColumns([],{labels:['none','done','x:y','x_y']},'2026-01-20');
+  for (const width of [1200,500]) {
+    const board=renderBoard({columns,selected:null,width},{},{}), ids=[];
+    const walk = node => { if (!node || typeof node !== 'object') return; if(node.id) ids.push(node.id); for(const child of node.nodes ?? []) walk(child); };
+    walk(board); assert.equal(new Set(ids).size,ids.length);
   }
 });
 

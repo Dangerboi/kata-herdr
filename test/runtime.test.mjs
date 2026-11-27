@@ -665,6 +665,18 @@ test('layout Board binds its project to the same committed catalog as its issue 
   assert.equal(calls.filter(args => args[0] === 'list').length,1);
 });
 
+test('layout Board preserves unknown total after a narrowed oversized folder read', async () => {
+  const {countLine} = await import('../mods/kata-herdr/view/collections.js');
+  const project={uid:'p1',name:'alpha'}, issue={uid:'a',project_uid:'p1',short_id:'a',status:'open',labels:['waiting']}, calls=[];
+  globalThis.herdrFixture={exec:async (_cmd,args)=>{ calls.push(args); if(args[0] === 'projects') return {code:0,stdout:JSON.stringify({kata_api_version:1,projects:[project]})}; if(args[0] === 'list' && args.includes('all')) return {code:0,stdout:'x'.repeat(8*1024*1024)}; return {code:0,stdout:JSON.stringify({kata_api_version:1,issues:[issue],complete:true})}; }};
+  const pane=new Kata(); pane.layoutBoard=true; pane.board={enabled:true,empty:null}; pane.context={}; pane.generation=0; pane.detailVersion=0;
+  pane.state={collection:{view:'folder'},filters:{status:'open',owner:'',labels:[]},text:'',issues:[],groups:[],rows:[],selected:null,folded:new Set(),lastOk:null,listScroll:{scroll_to_item(){}}}; pane.reloadDetail=()=>{};
+  let task; const cx={notify(){},spawn(fn){task=fn(cx);}}; pane.reloadList(cx); await task;
+  assert.equal(pane.state.error,null); assert.equal(pane.boardVisible(),true); assert.equal(pane.boardCursor().lane,'waiting');
+  assert.equal(pane.state.counts.total,null); assert.equal(countLine(pane.state),'1 Issue shown; total unknown');
+  assert.equal(calls.filter(args=>args[0]==='list' && args.includes('open')).length,1);
+});
+
 test('layout Board resolves a remote folder from unfiltered list rows without diagnosing', async () => {
   const project = {uid:'p1',name:'alpha'}, issue = {uid:'a',project_uid:'p1',short_id:'a',status:'open',labels:['waiting']}, calls = [];
   globalThis.herdrFixture = {exec:async (_cmd,args,options) => { calls.push({args,options}); return {code:0,stdout:JSON.stringify(args[0] === 'projects' ? {kata_api_version:1,projects:[project]} : args[0] === 'daemon' ? {kata_api_version:1} : {kata_api_version:1,issues:[issue],complete:true})}; }};
