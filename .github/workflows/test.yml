@@ -1,0 +1,12 @@
+name: Test
+on: pull_request
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm test
+      - run: node -e 'JSON.parse(require("fs").readFileSync("layouts/kata-herdr.json", "utf8"))'

@@ -1,0 +1,12 @@
+{
+  "place": "none",
+  "focusable": true,
+  "link_handlers": [{"kind":"url", "pattern":"^(kata://|https://kata\\.invalid/)"}],
+  "palette": [
+    {"title":"Open Kata", "command":"pane.split", "args":{"direction":"right", "mod":"kata-herdr"}, "words":"kata issues"},
+    {"title":"Open Kata Inbox", "command":"pane.split", "args":{"direction":"right", "mod":"kata-herdr", "props":{"view":"inbox"}}},
+    {"title":"Open Kata issue…", "command":"kata-herdr.open-issue", "words":"kata issue link"},
+    {"title":"Kata: refresh", "command":"kata-herdr.refresh"},
+    {"title":"Kata: start agent on selected Issue", "command":"kata-herdr.agent"}
+  ]
+}

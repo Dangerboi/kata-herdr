@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200">
+  <!-- Kata Herdr: Herdr's main layout with a Kata Board column and a worker status row on the right -->
+  <rect width="320" height="200" fill="#16181d"/>
+  <!-- sidebar: brand, spaces, agents, footer -->
+  <rect width="64" height="200" fill="#1d2027"/>
+  <rect x="64" width="1" height="200" fill="#2c3039"/>
+  <circle cx="8" cy="8" r="2" fill="#ff5f57"/><circle cx="15" cy="8" r="2" fill="#febc2e"/><circle cx="22" cy="8" r="2" fill="#28c840"/>
+  <g fill="#3a3f4a">
+    <rect x="8" y="22" width="44" height="5" rx="2" fill="#4c5260"/>
+    <rect x="8" y="33" width="38" height="4" rx="2"/><rect x="8" y="42" width="30" height="4" rx="2"/>
+    <rect x="8" y="98" width="40" height="4" rx="2"/><rect x="8" y="107" width="34" height="4" rx="2"/>
+    <rect x="8" y="186" width="26" height="4" rx="2"/>
+  </g>
+  <!-- tab bar -->
+  <rect x="65" width="255" height="15" fill="#1d2027"/>
+  <rect x="65" y="15" width="255" height="1" fill="#2c3039"/>
+  <rect x="70" y="4" width="28" height="7" rx="3" fill="#353a45"/><rect x="101" y="4" width="22" height="7" rx="3" fill="#262a32"/>
+  <!-- terminal pane -->
+  <rect x="69" y="19" width="120" height="170" rx="4" fill="#111318" stroke="#2c3039"/>
+  <rect x="69" y="19" width="120" height="9" rx="4" fill="#1a1d23"/>
+  <g fill="#5d6574">
+    <rect x="74" y="33" width="60" height="3" rx="1"/><rect x="74" y="40" width="88" height="3" rx="1"/>
+    <rect x="74" y="47" width="44" height="3" rx="1"/><rect x="74" y="54" width="72" height="3" rx="1" fill="#7fb37a"/>
+  </g>
+  <!-- right column: Board (weight 2) -->
+  <rect x="193" y="19" width="123" height="152" rx="4" fill="#111318" stroke="#2c3039"/>
+  <g>
+    <rect x="198" y="25" width="36" height="2" fill="#d7a64a"/>
+    <rect x="238" y="25" width="36" height="2" fill="#a08ae0"/>
+    <rect x="278" y="25" width="33" height="2" fill="#5fa3e0"/>
+  </g>
+  <g fill="#232731">
+    <rect x="198" y="31" width="36" height="20" rx="2"/><rect x="198" y="54" width="36" height="20" rx="2"/>
+    <rect x="238" y="31" width="36" height="20" rx="2" stroke="#7aa2f7" stroke-width="0.8"/>
+    <rect x="278" y="31" width="33" height="20" rx="2"/><rect x="278" y="54" width="33" height="20" rx="2"/><rect x="278" y="77" width="33" height="20" rx="2"/>
+  </g>
+  <g fill="#5d6574">
+    <rect x="201" y="35" width="10" height="2" fill="#d7a64a"/><rect x="201" y="40" width="26" height="2"/>
+    <rect x="201" y="58" width="10" height="2" fill="#d7a64a"/><rect x="201" y="63" width="22" height="2"/>
+    <rect x="241" y="35" width="10" height="2" fill="#a08ae0"/><rect x="241" y="40" width="28" height="2"/>
+    <rect x="281" y="35" width="10" height="2" fill="#5fa3e0"/><rect x="281" y="40" width="24" height="2"/>
+    <rect x="281" y="58" width="10" height="2" fill="#5fa3e0"/><rect x="281" y="63" width="20" height="2"/>
+    <rect x="281" y="81" width="10" height="2" fill="#5fa3e0"/><rect x="281" y="86" width="25" height="2"/>
+  </g>
+  <!-- worker status row (40 px) -->
+  <rect x="193" y="175" width="123" height="14" rx="4" fill="#1d2027" stroke="#2c3039"/>
+  <circle cx="200" cy="182" r="2" fill="#7fb37a"/>
+  <rect x="205" y="181" width="48" height="2" rx="1" fill="#8a92a0"/>
+  <rect x="257" y="181" width="36" height="2" rx="1" fill="#5d6574"/>
+  <!-- status bar -->
+  <rect x="65" y="192" width="255" height="8" fill="#1d2027"/>
+</svg>
