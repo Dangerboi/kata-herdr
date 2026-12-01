@@ -149,6 +149,16 @@ export default class KataHerdr extends View {
   async run(cx) {
     let brief = 0;
     for (;;) {
+      if (this.location.machine) {
+        // serve runs on this machine and reads this machine's folders: a Pane for a folder on another one would show the wrong one.
+        this.status = `This space is on ${this.location.machine}, and kata-herdr runs tern-kata on this computer only. Focus a terminal on this computer, or open Kata from one.`;
+        this.remote = true;
+        cx.notify();
+        await new Promise((resolve) => { this.reopen = resolve; });
+        this.reopen = null;
+        this.remote = false;
+        continue;
+      }
       let ended;
       let began = 0;
       try {
@@ -199,7 +209,10 @@ export default class KataHerdr extends View {
     const next = resolveFolder(this.props, focus, panes(), spaces());
     if (next.folder === this.location.folder && next.machine === this.location.machine) return;
     this.location = next;
-    if (!this.sock) return; // a Pane that is opening or closed opens for the new folder next
+    if (!this.sock) {
+      if (this.remote) this.reopen?.(); // the Board waited on a terminal of another machine: open it for this one
+      return; // a Pane that is opening or closed opens for the new folder next
+    }
     this.moved = true;
     cx.timer.after(0, () => this.closeSocket());
   }
