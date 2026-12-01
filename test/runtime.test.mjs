@@ -147,7 +147,7 @@ test('Open Kata issue… with a Kata pane focused asks for a terminal, since a b
   assert.match(t.dialog.status.error, /Focus a terminal/);
 });
 
-test('Open Kata issue… opens nothing for a reference changed during the lookup, or a Project serve refuses', async () => {
+test('Open Kata issue… opens nothing for a reference changed during the lookup, a Project serve refuses, or a closed terminal', async () => {
   let t = dialogFixture({focus: {pane: 'p1', terminal: 't1', tab: 't', space: 's', cwd: '/repo'}, exec: answers('web')});
   const typed = t.dialog.field;
   const value = typed.value.bind(typed);
@@ -161,6 +161,12 @@ test('Open Kata issue… opens nothing for a reference changed during the lookup
   await t.open('#ab12');
   assert.ok(!t.calls.some(c => c[0] === 'run'));
   assert.match(t.dialog.status.error, /can't open Issues of the Project "a\/b"/);
+
+  t = dialogFixture({focus: {pane: 'p1', terminal: 't1', tab: 't', space: 's', cwd: '/repo'}, exec: answers('web')});
+  globalThis.herdr.panes = () => []; // the terminal closed while kata looked the Issue up
+  await t.open('#ab12');
+  assert.ok(!t.calls.some(c => c[0] === 'run'));
+  assert.match(t.dialog.status.error, /terminal closed/);
 });
 
 test('the Worker block keeps its folder while the focus is on a mod, as the Board does', async () => {

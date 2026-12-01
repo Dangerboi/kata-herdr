@@ -41,6 +41,8 @@ export class OpenIssueDialog {
         if (this.field.value() !== text) { this.status.error = 'The reference changed while it was looked up. Press Open again.'; return; }
         const refused = unservable(issue);
         if (refused) { this.status.error = refused; return; }
+        // The terminal it opens beside may have closed while kata looked the Issue up.
+        if (!panes().some(p => p.pane === this.anchor.pane)) { this.status.error = 'The terminal closed. Focus a terminal, then open the Issue again.'; return; }
         runCommand('pane.split', issueSplit(this.anchor, this.context, issue));
         closeOverlay(this.props.overlay);
       } catch (error) {
