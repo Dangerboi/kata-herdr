@@ -45,3 +45,10 @@ test('handles malformed recognized URLs and missing source anchors with notices'
   for (const c of [click('https://kata.invalid/x/no'), {...click(), source: {...click().source, pane: null, terminal: null}}, {...click(), source: {...click().source, tab: 'other'}}]) assert.equal(routeLink(c, api), 'handled');
   assert.equal(api.calls.length, 3); assert.ok(api.calls.every(c => c[0] === 'notice'));
 });
+test('a link to a Project whose name serve refuses says so instead of opening a failed Pane', () => {
+  const api = fake([sourcePane]);
+  assert.equal(routeLink(click('https://kata.invalid/a%2Fb/abc4'), api), 'handled');
+  assert.equal(api.calls.length, 1);
+  assert.equal(api.calls[0][0], 'notice');
+  assert.match(api.calls[0][1].title, /can't open Issues of the Project "a\/b"/);
+});

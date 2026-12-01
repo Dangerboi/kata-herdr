@@ -1,0 +1,178 @@
+// The mod's runtime under node: main.js's connection (the Board following the focus, a remote serve through its tunnel), the
+// Open Kata issue… dialog and the Worker block, against stand-ins for Herdr's modules (test/stubs).
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+const stub = name => new URL(`./stubs/${name}.mjs`, import.meta.url).href;
+registerHooks({resolve: (specifier, context, next) =>
+  specifier === 'herdr' ? {url: stub('herdr'), shortCircuit: true}
+  : specifier === 'websocket' ? {url: stub('websocket'), shortCircuit: true}
+  : specifier === 'gpui-kit' || specifier === 'gpui-base' ? {url: stub('gpui'), shortCircuit: true}
+  : next(specifier, context)});
+const {default: KataHerdr} = await import('../mods/kata-herdr/main.js');
+const {OpenIssueDialog} = await import('../mods/kata-herdr/open-issue.js');
+const {WorkerBlock} = await import('../mods/kata-herdr/view/worker-block.js');
+const {tunnelName, tunnelPort} = await import('../mods/kata-herdr/lib/remote.js');
+
+async function until(check, what) {
+  for (let i = 0; i < 400; i++) { if (check()) return; await new Promise(r => setTimeout(r, 5)); }
+  assert.fail(`timed out waiting for ${what}`);
+}
+// A cx whose timers run at once (sleeps, the heartbeat's every is never called back) and whose tasks run detached.
+function fakeCx() {
+  const cx = {notify() {}, focus_handle: () => ({focus() {}}), spawn: fn => { fn(cx); },
+    timer: {after: (_ms, fn) => { setTimeout(() => fn(cx), 1); return {cancel() {}}; }, every: () => ({cancel() {}})}};
+  return cx;
+}
+// A socket that stays open until closed.
+function fakeSocket(url) {
+  let end;
+  const ended = new Promise((_, reject) => { end = reject; });
+  ended.catch(() => {}); // a socket closed before anyone read it
+  return {url, closed: false, read: () => ended, write: async () => {}, close: async function () { this.closed = true; end(new Error('closed')); }};
+}
+const endpoint = url => JSON.stringify({url, token: 'T', pid: 42, protocol: 3, version: 'dev'});
+const cwdOf = url => decodeURIComponent(/[?&]cwd=([^&]*)/.exec(url)?.[1] ?? '');
+
+test('a Board whose focus moves while it connects opens its Pane for the new folder, not the old one', async () => {
+  let focus = {cwd: '/repo/a', pane: 'p1', tab: 't', space: 's', terminal: 't1'};
+  let release;
+  const sockets = [];
+  globalThis.herdr = {
+    focused: () => focus, panes: () => [], spaces: () => [{id: 's', machine: null, folder: '/'}],
+    readTextFile: async () => endpoint('ws://127.0.0.1:41000/pane'),
+    connect: url => {
+      const sock = fakeSocket(url);
+      sockets.push(sock);
+      // The first handshake is slow: the focus moves while it runs.
+      return sockets.length === 1 ? new Promise(r => { release = () => r(sock); }) : Promise.resolve(sock);
+    },
+  };
+  const pane = new KataHerdr();
+  const cx = fakeCx();
+  pane.init({view: 'board'}, cx);
+  await until(() => release, 'the first connect');
+  focus = {...focus, cwd: '/repo/b', pane: 'p2', terminal: 't2'};
+  pane.follow(cx);
+  release();
+  await until(() => sockets.length === 2, 'a second connect');
+  assert.equal(cwdOf(sockets[0].url), '/repo/a');
+  assert.equal(sockets[0].closed, true, 'the Pane opened for the old folder is closed');
+  assert.equal(cwdOf(sockets[1].url), '/repo/b');
+  await until(() => pane.sock === sockets[1], 'the Pane for /repo/b');
+  await pane.close();
+});
+
+test('a Pane in another machine\'s space reaches its serve through an ssh tunnel, on another port when one ends at once', async () => {
+  const machine = 'ubuntu-coder', rport = 41234;
+  const live = [{name: tunnelName(machine, 41000, 30000)}]; // a tunnel to a serve that restarted
+  const calls = [];
+  let runs = 0;
+  const sockets = [];
+  globalThis.herdr = {
+    focused: () => null, panes: () => [],
+    spaces: () => [{id: `${machine}/sp1`, machine, folder: '/home/me'}],
+    machines: () => [{name: null}, {name: machine}],
+    exec: async (cmd, args, opts) => {
+      calls.push(['exec', cmd, args, opts?.on]);
+      if (cmd === 'printenv') return {code: 0, stdout: '/home/me\n'};
+      if (cmd === 'ps') return {code: 0, stdout: 'tern-kata\n'};
+      return {code: 1, stderr: 'unexpected'};
+    },
+    readTextFile: async (path, opts) => {
+      calls.push(['read', path, opts?.on]);
+      return endpoint(`ws://127.0.0.1:${rport}/pane`);
+    },
+    hc: async args => {
+      calls.push(['hc', ...args]);
+      if (args[0] === 'ls') return {code: 0, stdout: JSON.stringify({terminals: [...live]})};
+      if (args[0] === 'machine') return {code: 0, stdout: JSON.stringify({machines: [{name: machine, target: 'ubuntu-coder', via: false}]})};
+      if (args[0] === 'kill') { live.splice(live.findIndex(t => t.name === args[1]), 1); return {code: 0, stdout: ''}; }
+      if (args[0] === 'run') {
+        // The first tunnel ends as it starts (its local port is taken); the second stays up.
+        if (++runs === 2) live.push({name: args[args.indexOf('--name') + 1]});
+        return {code: 0, stdout: ''};
+      }
+      return {code: 1, stderr: 'unexpected'};
+    },
+    connect: async url => {
+      if (!url.startsWith(`ws://127.0.0.1:${tunnelPort(machine, rport, 1)}/pane?`)) throw new Error('connection refused');
+      const sock = fakeSocket(url);
+      sockets.push(sock);
+      return sock;
+    },
+  };
+  const pane = new KataHerdr();
+  // As a link pane opened by the Linux app stores it: no machine, its space as that app names it.
+  pane.init({folder: '/home/me/repo', machine: null, space: 'sp1', issue: 'web#ab12'}, fakeCx());
+  await until(() => sockets.length === 1, 'the Pane through the tunnel');
+  assert.deepEqual(calls.find(c => c[0] === 'read'), ['read', '/home/me/.cache/tern-kata/serve.json', machine]);
+  assert.ok(calls.some(c => c[0] === 'hc' && c[1] === 'kill' && c[2] === tunnelName(machine, 41000, 30000)), 'the tunnel to the old serve is stopped');
+  const tunnelRuns = calls.filter(c => c[0] === 'hc' && c[1] === 'run');
+  assert.deepEqual(tunnelRuns.map(c => c.at(-2)), [0, 1].map(a => `127.0.0.1:${tunnelPort(machine, rport, a)}:127.0.0.1:${rport}`));
+  assert.ok(tunnelRuns.every(c => c.at(-1) === 'ubuntu-coder'));
+  assert.equal(cwdOf(sockets[0].url), '/home/me/repo');
+  assert.match(sockets[0].url, /issue=web%2Fab12/);
+  await pane.close();
+});
+
+function dialogFixture({focus, exec}) {
+  const calls = [];
+  globalThis.herdr = {
+    focused: () => focus, panes: () => [{pane: 'p1', tab: 't', terminal: 't1', cwd: '/repo'}],
+    spaces: () => [{id: 's', machine: null, folder: '/'}],
+    exec: async (cmd, args, opts) => { calls.push(['exec', args, opts]); return exec(args); },
+    run: (...args) => calls.push(['run', ...args]), closeOverlay: id => calls.push(['close', id]),
+  };
+  const dialog = new OpenIssueDialog({overlay: 'o'}, fakeCx());
+  let task;
+  const cx = {notify() {}, spawn: fn => { task = fn(cx); }};
+  return {dialog, calls, open: async text => { dialog.field.set_value(text); dialog.open(cx); await task; }};
+}
+const kata = value => ({code: 0, stdout: JSON.stringify({kata_api_version: 1, ...value})});
+const answers = name => args => args[0] === 'show' ? kata({issue: {short_id: 'ab12', project_id: 3}}) : kata({project: {id: 3, name}});
+
+test('Open Kata issue… from a layout terminal block opens beside a pane in its tab, by Project name', async () => {
+  const t = dialogFixture({focus: {pane: null, terminal: 't5', tab: 't', space: 's', cwd: '/repo'}, exec: answers('web')});
+  await t.open('#ab12');
+  assert.deepEqual(t.calls.filter(c => c[0] !== 'exec'), [
+    ['run', 'pane.split', {pane: 'p1', direction: 'right', mod: 'kata-herdr', props: {folder: '/repo', machine: null, space: 's', issue: 'web#ab12'}}],
+    ['close', 'o']]);
+});
+
+test('Open Kata issue… with a Kata pane focused asks for a terminal, since a bare id has no Project there', async () => {
+  const t = dialogFixture({focus: {pane: 'k1', terminal: null, tab: 't', space: 's', cwd: null}, exec: answers('web')});
+  await t.open('#ab12');
+  assert.equal(t.calls.length, 0);
+  assert.match(t.dialog.status.error, /Focus a terminal/);
+});
+
+test('Open Kata issue… opens nothing for a reference changed during the lookup, or a Project serve refuses', async () => {
+  let t = dialogFixture({focus: {pane: 'p1', terminal: 't1', tab: 't', space: 's', cwd: '/repo'}, exec: answers('web')});
+  const typed = t.dialog.field;
+  const value = typed.value.bind(typed);
+  let reads = 0;
+  typed.value = () => (++reads > 1 ? '#cd34' : value()); // the person typed on while kata looked #ab12 up
+  await t.open('#ab12');
+  assert.ok(!t.calls.some(c => c[0] === 'run'));
+  assert.match(t.dialog.status.error, /changed while it was looked up/);
+
+  t = dialogFixture({focus: {pane: 'p1', terminal: 't1', tab: 't', space: 's', cwd: '/repo'}, exec: answers('a/b')});
+  await t.open('#ab12');
+  assert.ok(!t.calls.some(c => c[0] === 'run'));
+  assert.match(t.dialog.status.error, /can't open Issues of the Project "a\/b"/);
+});
+
+test('the Worker block keeps its folder while the focus is on a mod, as the Board does', async () => {
+  let focus = {cwd: '/repo/a', pane: 'p1', tab: 't', space: 's', terminal: 't1'};
+  globalThis.herdr = {focused: () => focus, panes: () => [{pane: 'p9', tab: 't', terminal: 't9', cwd: '/repo/z'}],
+    spaces: () => [{id: 's', machine: null, folder: '/'}], checking: true};
+  const block = new WorkerBlock({view: 'worker'}, fakeCx());
+  assert.equal(block.context.folder, '/repo/a');
+  focus = {pane: 'k1', tab: 't', space: 's', terminal: null, cwd: null}; // a Kata pane
+  assert.equal(block.sync(), false);
+  assert.equal(block.context.folder, '/repo/a');
+  focus = {cwd: '/repo/b', pane: 'p2', tab: 't', space: 's', terminal: 't2'};
+  assert.equal(block.sync(), true);
+  assert.equal(block.context.folder, '/repo/b');
+});

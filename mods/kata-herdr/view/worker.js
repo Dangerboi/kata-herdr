@@ -3,7 +3,7 @@
 // label, and what the newest recorded Kata cron runs say. A live labeled
 // terminal is not proof of the worker's lock, so nothing here claims more.
 //
-// Render contract (the runtime in main.js owns polling, folder and popup):
+// Render contract (view/worker-block.js owns polling, folder and popup):
 //   worker = workerState(terminals(), machine)       or workerState(null) when terminals() throws
 //   runs   = null (first read pending) | {error} | runningCount(await run(exec, WORKER_ARGS, ctx))
 //   renderWorkerRow({worker, runs}, t, {open})        open(cx): the row was clicked

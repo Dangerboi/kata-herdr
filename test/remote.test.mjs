@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {aliveCommand, aliveFrom, localUrl, sshTarget, staleTunnels, tunnelArgs, tunnelName, tunnelPort, urlPort} from '../mods/kata-herdr/lib/remote.js';
+import {aliveCommand, aliveFrom, localUrl, sshTarget, tunnelArgs, tunnelName, tunnelPort, tunnels, urlPort} from '../mods/kata-herdr/lib/remote.js';
 
 test('the tunnel connects to serve on its own loopback port with the endpoint path kept', () => {
   const url = 'ws://127.0.0.1:41234/pane';
@@ -9,18 +9,27 @@ test('the tunnel connects to serve on its own loopback port with the endpoint pa
   assert.equal(urlPort('http://127.0.0.1:80/'), null);
 });
 
-test('Panes for one machine share its tunnel; a serve on a new port gets a new one and the old ones are stopped', () => {
-  const name = tunnelName('ubuntu-coder', 41234);
-  assert.equal(name, tunnelName('ubuntu-coder', 41234));
-  assert.equal(tunnelPort('ubuntu-coder', 41234), tunnelPort('ubuntu-coder', 41234));
-  assert.notEqual(name, tunnelName('ubuntu-coder', 41235));
-  assert.notEqual(name, tunnelName('vps', 41234));
-  assert.match(name, /^[a-z0-9_-]{1,32}$/, 'hc names allow 32 of a-z 0-9 - _');
-  assert.match(tunnelName('A very long machine name, with spaces', 65535), /^[a-z0-9_-]{1,32}$/);
-  const port = tunnelPort('vps', 50000);
-  assert.ok(port >= 20000 && port < 60000);
-  const listing = {terminals: [{name}, {name: tunnelName('ubuntu-coder', 41000)}, {name: tunnelName('vps', 41000)}, {name: 'tern-kata-serve'}, {address: 't9'}]};
-  assert.deepEqual(staleTunnels(listing, 'ubuntu-coder', name), [tunnelName('ubuntu-coder', 41000)]);
+test('every Pane for a machine finds the tunnel to its serve, its local port, and the tunnels to a serve that is gone', () => {
+  for (const name of [tunnelName('ubuntu-coder', 65535, 59999), tunnelName('A very long machine name, with spaces', 65535, 59999)]) {
+    assert.match(name, /^[a-z0-9_-]{1,32}$/, 'hc names allow 32 of a-z 0-9 - _');
+  }
+  const listing = {terminals: [
+    {name: tunnelName('ubuntu-coder', 41000, 30000)}, // to a serve that restarted
+    {name: tunnelName('ubuntu-coder', 41234, 45000)}, // a duplicate another Pane started on its second port
+    {name: tunnelName('ubuntu-coder', 41234, 25000)},
+    {name: tunnelName('vps', 41234, 21000)},
+    {name: 'tern-kata-serve'}, {address: 't9'},
+  ]};
+  assert.deepEqual(tunnels(listing, 'ubuntu-coder', 41234).map(t => [t.rport, t.lport]), [[41234, 25000], [41234, 45000], [41000, 30000]]);
+  assert.deepEqual(tunnels(listing, 'vps', 41234).map(t => t.lport), [21000]);
+  assert.deepEqual(tunnels(null, 'vps', 1), []);
+});
+
+test('a tunnel that ended as it started is tried again on another local port, the same one in every Pane', () => {
+  const ports = [0, 1, 2, 3].map(attempt => tunnelPort('ubuntu-coder', 41234, attempt));
+  assert.equal(new Set(ports).size, 4);
+  assert.deepEqual(ports, [0, 1, 2, 3].map(attempt => tunnelPort('ubuntu-coder', 41234, attempt)));
+  for (const port of ports) assert.ok(port >= 20000 && port < 60000);
 });
 
 test('the tunnel forwards through the ssh target hc reaches the machine by, and says why it cannot', () => {
@@ -33,7 +42,7 @@ test('the tunnel forwards through the ssh target hc reaches the machine by, and 
   assert.ok(tunnelArgs({name: 'n', target: 'box', lport: 1, rport: 2}).includes('ExitOnForwardFailure=yes'));
 });
 
-test('a serve process counts as running by kill -0, and on Windows only when tasklist lists it', () => {
+test('a serve process counts as running by kill -0 here, by tasklist on Windows, and on another machine only as tern-kata', () => {
   assert.deepEqual(aliveCommand('linux', 42), {cmd: 'kill', args: ['-0', '42']});
   assert.equal(aliveFrom('linux', {code: 0}, 42), true);
   assert.equal(aliveFrom('linux', {code: 1}, 42), false);
@@ -41,4 +50,9 @@ test('a serve process counts as running by kill -0, and on Windows only when tas
   assert.equal(aliveFrom('windows', {code: 0, stdout: '"tern-kata.exe","42","Console","1","20,000 K"\r\n'}, 42), true);
   assert.equal(aliveFrom('windows', {code: 0, stdout: 'INFO: No tasks are running which match the specified criteria.\r\n'}, 42), false);
   assert.equal(aliveFrom('windows', {code: 0, stdout: '"x.exe","420","Console","1","1 K"\r\n'}, 42), false);
+  assert.deepEqual(aliveCommand('remote', 42), {cmd: 'ps', args: ['-o', 'comm=', '-p', '42']});
+  assert.equal(aliveFrom('remote', {code: 0, stdout: 'tern-kata\n'}, 42), true);
+  // After a reboot the endpoint's pid can belong to another program.
+  assert.equal(aliveFrom('remote', {code: 0, stdout: 'sshd\n'}, 42), false);
+  assert.equal(aliveFrom('remote', {code: 1, stdout: ''}, 42), false);
 });

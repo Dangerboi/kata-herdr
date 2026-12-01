@@ -11,3 +11,4 @@ export const div = chain, svg = chain, image = chain, v_flex = chain, h_flex = c
 export const Input = {new: chain}, Textarea = {new: chain}, Button = {new: chain}, RadioGroup = {new: chain}, Radio = {new: chain};
 export class View {}
 export const VirtualListScrollHandle = {new: chain}, v_virtual_list = chain, Scrollbar = {new: chain, vertical: chain}, TextView = {markdown: chain};
+export const ScrollHandle = {new: chain}, Popup = {new: chain}, HoverCard = {new: chain};

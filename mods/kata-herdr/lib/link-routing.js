@@ -1,5 +1,7 @@
 // A link is data, never a command. Qualified short IDs follow Kata's
 // internal/shortid rules; project names may contain printable Unicode.
+import { unservable } from './serve.js';
+
 export const KATA_LINK = /^(?:https:\/\/kata\.invalid\/|kata:\/\/)/;
 export const SHORT_ID = /^[0-9a-hjkmnp-tv-z]{4,26}$/;
 export function parseLink(link) {
@@ -19,23 +21,34 @@ export function parseLink(link) {
   return `${project}#${id}`;
 }
 
+/**
+ * The model pane to split beside for a terminal: the terminal's own pane, or for a layout terminal block (no model pane)
+ * a model pane in its tab, never the global focus. null when the tab has none.
+ */
+export function anchorPane(source, panes) {
+  if (!source?.tab) return null;
+  return (source.pane
+    ? panes.find(p => p.pane === source.pane && p.tab === source.tab)
+    : source.terminal && panes.find(p => p.tab === source.tab)) || null;
+}
+
+/** pane.split's arguments for a Kata pane on issue (project#id) beside anchor, in location's folder and space. */
+export function issueSplit(anchor, {folder, machine, space}, issue) {
+  return {pane: anchor.pane, direction: 'right', mod: 'kata-herdr',
+    props: {...(folder ? {folder} : {}), machine: machine ?? null, space, issue}};
+}
+
 export function routeLink(click, api) {
   const ref = parseLink(click?.link);
   const source = click?.source;
   const recognized = click?.link?.kind === 'url' && KATA_LINK.test(click.link.url || '');
   if (!recognized) return 'pass';
   if (!ref) { api.notify({title: 'Invalid Kata link', level: 'error'}); return 'handled'; }
-  if (!source?.tab) { api.notify({title: 'Split a pane in this tab, then click again.', level: 'error'}); return 'handled'; }
-  const all = api.panes();
-  // Layout terminals have no model pane; their tab is the window context.
-  // Explicitly target a model pane in that tab, never global focus.
-  const anchor = source.pane
-    ? all.find(p => p.pane === source.pane && p.tab === source.tab)
-    : source.terminal && all.find(p => p.tab === source.tab);
+  const refused = unservable(ref);
+  if (refused) { api.notify({title: refused, level: 'error'}); return 'handled'; }
+  const anchor = anchorPane(source, api.panes());
   if (!anchor) { api.notify({title: 'Split a pane in this tab, then click again.', level: 'error'}); return 'handled'; }
-  const folder = source.cwd || '';
   // Herdr 0.1.18 does not expose a reliable address for an existing copy.
-  api.run('pane.split', {pane: anchor.pane, direction: 'right', mod: 'kata-herdr',
-    props: {...(folder ? {folder} : {}), machine: source.machine ?? null, space: source.space, issue: ref}});
+  api.run('pane.split', issueSplit(anchor, {folder: source.cwd, machine: source.machine, space: source.space}, ref));
   return 'handled';
 }

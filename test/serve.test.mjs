@@ -1,11 +1,16 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {serveQuery, serveIssue, servePage} from '../mods/kata-herdr/lib/serve.js';
+import {serveQuery, serveIssue, servePage, unservable} from '../mods/kata-herdr/lib/serve.js';
 
-test('a link-opened Pane asks serve for its Issue in serve form, keeping a # in the Project name', () => {
+test('a link-opened Pane asks serve for its Issue in serve form, the Project name with its spaces kept', () => {
   assert.equal(serveIssue('tern-kata#ab12'), 'tern-kata/ab12');
-  assert.equal(serveIssue('a#b team#ab12'), 'a#b team/ab12');
+  assert.equal(serveIssue('my team#ab12'), 'my team/ab12');
   assert.equal(serveIssue(undefined), '');
+});
+
+test('a Project name serve refuses (/ ? % \\, which kata allows) is refused before a Pane opens', () => {
+  for (const name of ['a/b', 'what?', '100%', 'back\\slash']) assert.match(unservable(`${name}#ab12`), /can't open Issues of the Project/);
+  for (const ref of ['Café team#ab12', 'tern-kata#ab12', undefined]) assert.equal(unservable(ref), null);
 });
 
 test('only the Board block and the Inbox entry ask for a start page', () => {

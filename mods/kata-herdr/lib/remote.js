@@ -1,14 +1,15 @@
 // A Pane for a space on another machine: serve runs there, on that machine's 127.0.0.1, and this machine reaches it through
-// an ssh port forward that runs as an hc terminal here. One tunnel serves every Pane for that machine's serve; a serve that
-// restarted listens on another port, so it gets a new tunnel and the old ones are stopped.
+// an ssh port forward that runs as an hc terminal here. The terminal's name carries the machine, serve's port and the local
+// port, so every Pane for that machine finds the tunnel to its serve and the local port to connect to, and stops tunnels to
+// a serve that is gone (one that restarted listens on another port).
 
-const TUNNEL_PREFIX = "tern-kata-tunnel-";
-// Local ports for tunnels: 20000 to 59999, outside the usual ephemeral range on Linux (32768+ overlaps, so a taken port
-// fails the forward and the next serve port picks another).
+const TUNNEL_PREFIX = "tern-kata-tun-";
+// Local ports for tunnels: 20000 to 59999. A port another program holds fails the forward (ExitOnForwardFailure); the next
+// attempt hashes to another port.
 const PORT_BASE = 20000;
 const PORT_SPAN = 40000;
 
-/** FNV-1a of s, as 8 hex digits: hc names allow 32 characters, which a machine's name and a port can exceed. */
+/** FNV-1a of s, as 8 hex digits: hc names allow 32 characters, which a machine's name and two ports can exceed. */
 function hash(s) {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {
@@ -29,18 +30,33 @@ export function localUrl(url, port) {
   return String(url).replace(/^ws:\/\/[^/]+/, `ws://127.0.0.1:${port}`);
 }
 
-/** The hc name of the tunnel to machine's serve on rport; every tunnel to machine shares tunnelPrefix(machine). */
+/** Every tunnel to machine shares this name prefix. */
 export function tunnelPrefix(machine) {
-  return `${TUNNEL_PREFIX}${hash(machine)}-`;
+  return `${TUNNEL_PREFIX}${hash(machine).slice(0, 6)}-`;
 }
 
-export function tunnelName(machine, rport) {
-  return `${tunnelPrefix(machine)}${rport}`;
+/** The hc name of a tunnel from lport here to machine's serve on rport: at most 32 characters. */
+export function tunnelName(machine, rport, lport) {
+  return `${tunnelPrefix(machine)}${rport}-${lport}`;
 }
 
-/** This machine's end of the tunnel: the same for every Pane, so they share it, and new for each serve port. */
-export function tunnelPort(machine, rport) {
-  return PORT_BASE + (parseInt(hash(`${machine}:${rport}`), 16) % PORT_SPAN);
+/** The local port of the attempt-th try at a tunnel to machine's serve on rport. */
+export function tunnelPort(machine, rport, attempt = 0) {
+  return PORT_BASE + (parseInt(hash(`${machine}:${rport}:${attempt}`), 16) % PORT_SPAN);
+}
+
+/**
+ * machine's live tunnels in `hc ls --json`, as {name, rport, lport}: the one to serve's port with the lowest local port first,
+ * so every Pane picks the same one, then the rest, which tunnel to a serve that is gone or duplicate it.
+ */
+export function tunnels(listing, machine, rport) {
+  const prefix = tunnelPrefix(machine);
+  const found = (listing?.terminals ?? []).flatMap((t) => {
+    const name = t?.name;
+    const m = typeof name === "string" && name.startsWith(prefix) ? /^(\d+)-(\d+)$/.exec(name.slice(prefix.length)) : null;
+    return m ? [{ name, rport: Number(m[1]), lport: Number(m[2]) }] : [];
+  });
+  return found.sort((a, b) => (b.rport === rport) - (a.rport === rport) || a.lport - b.lport);
 }
 
 /**
@@ -62,16 +78,12 @@ export function tunnelArgs({ name, target, lport, rport }) {
     "-L", `127.0.0.1:${lport}:127.0.0.1:${rport}`, target];
 }
 
-/** The live tunnels to machine other than keep, from `hc ls --json`: tunnels to a serve that is gone. */
-export function staleTunnels(listing, machine, keep) {
-  const prefix = tunnelPrefix(machine);
-  return (listing?.terminals ?? [])
-    .map((t) => t?.name)
-    .filter((name) => typeof name === "string" && name.startsWith(prefix) && name !== keep);
-}
-
-/** How to ask whether process pid runs: kill -0 on Linux and macOS, tasklist on Windows. */
+/**
+ * How to ask whether serve's process pid runs: on another machine (taken to run Linux or macOS) ps, whose answer names the
+ * program, so a pid a reboot gave to another program doesn't count; here kill -0, or tasklist on Windows.
+ */
 export function aliveCommand(platform, pid) {
+  if (platform === "remote") return { cmd: "ps", args: ["-o", "comm=", "-p", String(pid)] };
   return platform === "windows"
     ? { cmd: "tasklist", args: ["/FI", `PID eq ${pid}`, "/NH", "/FO", "CSV"] }
     : { cmd: "kill", args: ["-0", String(pid)] };
@@ -80,5 +92,6 @@ export function aliveCommand(platform, pid) {
 /** Whether aliveCommand's result says pid runs: tasklist exits 0 either way and lists the process only if it runs. */
 export function aliveFrom(platform, result, pid) {
   if (result?.code !== 0) return false;
+  if (platform === "remote") return String(result.stdout ?? "").includes("tern-kata");
   return platform === "windows" ? String(result.stdout ?? "").includes(`"${pid}"`) : true;
 }

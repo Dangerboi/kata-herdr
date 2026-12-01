@@ -1,6 +1,6 @@
 // kata-herdr: tern-kata's Pane drawn natively in Herdr. The Pane runs in `tern-kata serve`; this mod is a TSP host that
 // keeps the node tree the Pane sends and draws it with GPUI (render.js). The same mod is the layout's Worker block
-// (view/worker.js) and the Open Kata issue… dialog (open-issue.js), chosen by its props.
+// (view/worker-block.js) and the Open Kata issue… dialog (open-issue.js), chosen by its props.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input, TextareaState, Textarea } from "gpui-base";
@@ -11,7 +11,7 @@ import { Renderer, str, tone, pressSpot, CONTEXT_MENU_WIDTH } from "./render.js"
 import { dropEvent } from "./logic.js";
 import { resolveFolder } from "./lib/folder.js";
 import { serveQuery } from "./lib/serve.js";
-import { aliveCommand, aliveFrom, localUrl, sshTarget, staleTunnels, tunnelArgs, tunnelName, tunnelPort, urlPort } from "./lib/remote.js";
+import { aliveCommand, aliveFrom, localUrl, sshTarget, tunnelArgs, tunnelName, tunnelPort, tunnels, urlPort } from "./lib/remote.js";
 import { WorkerBlock } from "./view/worker-block.js";
 import { OpenIssueDialog } from "./open-issue.js";
 
@@ -40,6 +40,8 @@ const START_RETRY_MS = 1000;
 // A connection that drops within STEADY_MS this many times in a row (a serve or Pane that fails the same way each time) is
 // left down until a key or a click.
 const BRIEF_LIMIT = 3;
+// A Pane whose space's machine can't be reached tries again this often, and at once on a key or a click.
+const UNREACHABLE_RETRY_MS = 30000;
 // A press this recent opened the overlay that shows now (the More button), so the overlay opens at it.
 const FRESH_PRESS_MS = 1000;
 // Edits the Pane has not echoed once nothing was typed in the field for this long are taken as echoed: the Pane coalesced
@@ -54,6 +56,16 @@ function endpointPath(home) {
   return `${home}/.cache/tern-kata/serve.json`;
 }
 
+/** hc's JSON answer, or null when hc fails or answers with something else. */
+async function hcJson(args) {
+  try {
+    const r = await hc(args);
+    return r.code === 0 ? JSON.parse(r.stdout) : null;
+  } catch {
+    return null;
+  }
+}
+
 export default class KataHerdr extends View {
   init(initial, cx) {
     const props = { ...(initial || {}), ...(herdrProps() || {}) };
@@ -62,7 +74,7 @@ export default class KataHerdr extends View {
     else if (props.overlay && !props.view && !props.issue) this.part = new OpenIssueDialog(props, cx);
     if (this.part) return;
     this.props = props;
-    this.location = resolveFolder(props, focused(), panes(), spaces());
+    this.location = resolveFolder(props, focused(), panes(), spaces(), machines());
     this.handle = cx.focus_handle();
     this.status = "starting";
     this.host = null;
@@ -152,14 +164,22 @@ export default class KataHerdr extends View {
     for (;;) {
       let ended;
       let began = 0;
+      // The location this connection is for: the Board block's follow() replaces this.location, and a connection opened
+      // for the old one closes at once.
+      const at = this.location;
       try {
-        const sock = await this.connect(cx);
-        began = Date.now();
-        ended = sock ? await this.serve(cx, sock) : "refused";
-        if (ended === "dropped" && this.moved) ended = "moved";
+        const sock = await this.connect(cx, at);
+        if (sock && this.location !== at) {
+          await sock.close().catch(() => {});
+          ended = "moved";
+        } else {
+          began = Date.now();
+          ended = sock ? await this.serve(cx, sock) : "refused";
+          if (ended === "dropped" && this.moved) ended = "moved";
+        }
       } catch (e) {
         this.status = `${e?.message ?? e}`;
-        ended = e?.unstarted ? "unstarted" : "dropped";
+        ended = e?.unreachable ? "unreachable" : e?.unstarted ? "unstarted" : "dropped";
       }
       const ran = began ? Date.now() - began : 0;
       brief = ended === "dropped" && ran <= STEADY_MS ? brief + 1 : 0;
@@ -167,7 +187,7 @@ export default class KataHerdr extends View {
       await this.closeSocket();
       this.host = null;
       this.resetSession();
-      if (ended === "moved") continue; // the layout block follows the focused terminal: a Pane for its folder, at once
+      if (ended === "moved" || this.location !== at) continue; // the Board block follows the focus: a Pane for its folder, at once
       if (ended === "dropped" && brief < BRIEF_LIMIT) {
         cx.notify();
         await this.sleep(cx, BACKOFF_MS * 2 ** brief);
@@ -178,17 +198,23 @@ export default class KataHerdr extends View {
       if (ended === "quit") this.status = "tern-kata quit";
       else if (ended === "failed") this.status = `tern-kata's Pane failed: ${this.status}`;
       else if (ended === "dropped") this.status = `the connection to tern-kata serve dropped ${brief} times in a row soon after it opened (${this.status})`;
-      this.status = `${this.status.replace(/[.\s]+$/, "")}. Press a key or click to open it again.`;
+      const retry = ended === "unreachable" ? ` Trying again every ${UNREACHABLE_RETRY_MS / 1000} s; press a key or click to try now.` : " Press a key or click to open it again.";
+      this.status = `${this.status.replace(/[.\s]+$/, "")}.${retry}`;
       cx.notify();
-      await new Promise((resolve) => { this.reopen = resolve; });
+      this.waiting = ended;
+      await new Promise((resolve) => {
+        this.reopen = resolve;
+        if (ended === "unreachable") cx.timer.after(UNREACHABLE_RETRY_MS, () => resolve());
+      });
       this.reopen = null;
+      this.waiting = null;
       brief = 0;
     }
   }
 
-  /** The Pane's folder: the link's or the layout block's, else the focused terminal's, else the space's, else home. */
-  folder() {
-    return this.location.folder || home();
+  /** The folder a Pane at `at` asks serve for: on another machine none, so serve uses that machine's home, where it runs. */
+  folder(at) {
+    return at.folder || (at.machine ? "" : home());
   }
 
   /** The layout's Board block follows the focused terminal: when that terminal's folder or machine changes, the Pane closes
@@ -197,12 +223,14 @@ export default class KataHerdr extends View {
     if (this.props.view !== "board" || Object.hasOwn(this.props, "folder") || checking()) return;
     const focus = focused();
     if (!focus?.cwd) return; // the focus is on a mod or nothing: keep the folder
-    const next = resolveFolder(this.props, focus, panes(), spaces());
+    const next = resolveFolder(this.props, focus, panes(), spaces(), machines());
     if (next.folder === this.location.folder && next.machine === this.location.machine) return;
     this.location = next;
     if (!this.sock) {
-      this.reopen?.(); // a Board that waits after a failure tries the new folder at once
-      return; // a Pane that is opening opens for the new folder next
+      // A Board that waits after a failure tries the new folder at once; one the person quit stays quit. One that is
+      // connecting sees the new location when its connection opens (run).
+      if (this.waiting !== "quit") this.reopen?.();
+      return;
     }
     this.moved = true;
     cx.timer.after(0, () => this.closeSocket());
@@ -220,10 +248,10 @@ export default class KataHerdr extends View {
     await new Promise((resolve) => cx.timer.after(ms, () => resolve()));
   }
 
-  /** Whether process pid still runs on where's machine. Another machine is taken to be Linux or macOS. */
+  /** Whether serve's process pid still runs on where's machine. */
   async alive(pid, where) {
     if (!pid) return false;
-    const platform = where.machine ? "unix" : herdrWindow()?.platform;
+    const platform = where.machine ? "remote" : herdrWindow()?.platform;
     const { cmd, args } = aliveCommand(platform, pid);
     try {
       return aliveFrom(platform, await exec(cmd, args, { on: where.machine }), pid);
@@ -233,27 +261,26 @@ export default class KataHerdr extends View {
   }
 
   /**
-   * The machine serve runs on for this Pane (null: this one) and its home, where serve keeps its endpoint file. Props keep
-   * the machine name the opening client used: another Herdr client of this computer's core names it, while this app lists
-   * no machine of that name, so a name this app doesn't list is this computer.
+   * The machine serve runs on for the Pane at `at` (null: this one) and its home, where serve keeps its endpoint file. A
+   * machine that can't be reached throws `unreachable`.
    */
-  async where() {
-    const named = this.location.machine ?? null;
-    const machine = named && machines().some((m) => m.name === named) ? named : null;
+  async where(at) {
+    const machine = at.machine ?? null;
     if (!machine) return { machine, home: home() };
     const r = await exec("printenv", ["HOME"], { on: machine }).catch((e) => ({ code: -1, stderr: `${e?.message ?? e}` }));
     const remoteHome = r.code === 0 ? String(r.stdout).trim() : "";
-    if (!remoteHome) throw Object.assign(new Error(`couldn't read the home folder on ${machine}: ${String(r.stderr || r.stdout || "").trim()}`), { unstarted: true });
+    if (!remoteHome) throw Object.assign(new Error(`${machine} didn't answer: ${String(r.stderr || r.stdout || "").trim()}`), { unreachable: true });
     return { machine, home: remoteHome };
   }
 
-  /** A socket to serve, or null when a running serve speaks another protocol (the status says why). */
-  async connect(cx) {
-    const where = await this.where();
-    const tunnel = { error: null, next: 0 };
+  /** A socket to serve for the Pane at `at`, or null when a running serve speaks another protocol (the status says why). */
+  async connect(cx, at) {
+    const where = await this.where(at);
+    const tunnel = { attempt: 0, started: null, error: null, exited: false, next: 0, target: null };
     let started = null;
     let nextStart = 0;
     for (const until = Date.now() + START_WAIT_MS; Date.now() < until; ) {
+      if (this.location !== at) return null; // the Board moved on: run opens a Pane for the new location
       const ep = await this.endpoint(where);
       let running = false;
       if (ep) {
@@ -266,13 +293,13 @@ export default class KataHerdr extends View {
           // A serve that is gone left its file behind; the one started below takes the lock and writes its own.
         } else if (!where.machine) {
           try {
-            return await this.open(ep);
+            return await this.open(ep, at);
           } catch {
             // A stale endpoint: serve is gone. Start it below.
           }
         } else if (await this.alive(ep.pid, where)) {
           running = true;
-          const sock = await this.throughTunnel(cx, where.machine, ep, tunnel);
+          const sock = await this.throughTunnel(cx, at, where, ep, tunnel);
           if (sock) return sock;
         }
       }
@@ -289,7 +316,9 @@ export default class KataHerdr extends View {
       }
       await this.sleep(cx, 200);
     }
+    if (this.location !== at) return null;
     const why = tunnel.error ? `the tunnel to ${where.machine} did not open: ${tunnel.error}`
+      : tunnel.exited ? `the ssh tunnel to tern-kata serve on ${where.machine} ended as it started, on ${tunnel.attempt} local ports: check that \`ssh ${tunnel.target}\` logs in here without a prompt`
       : tunnel.target ? `the tunnel to tern-kata serve on ${where.machine} did not open: check that \`ssh ${tunnel.target}\` logs in here without a prompt`
       : `tern-kata serve did not start${started?.error ? `: ${started.error}` : ""}`;
     const err = new Error(why);
@@ -298,43 +327,51 @@ export default class KataHerdr extends View {
   }
 
   /**
-   * A socket to machine's serve through this machine's end of its tunnel, or null while the tunnel is not up yet: the first
-   * call starts it (and stops tunnels to that machine's earlier serves), a failed start is tried again each START_RETRY_MS.
+   * A socket to the machine's serve through this machine's end of its tunnel, or null while the tunnel is not up yet. Panes
+   * for one machine share the tunnel to its serve: its hc name says the local port. With none, this starts one (and stops
+   * tunnels to that machine's earlier serves). A tunnel that ended as it started (a local port another program holds, an ssh
+   * that can't log in) is tried again on another port each START_RETRY_MS.
    */
-  async throughTunnel(cx, machine, ep, tunnel) {
+  async throughTunnel(cx, at, where, ep, tunnel) {
+    const { machine } = where;
     const rport = urlPort(ep.url);
     if (!rport) {
       tunnel.error = `serve's endpoint names no port: ${ep.url}`;
       return null;
     }
-    const lport = tunnelPort(machine, rport);
-    try {
-      return await this.open({ ...ep, url: localUrl(ep.url, lport) });
-    } catch {
-      // No tunnel yet, or it is still opening.
+    const live = await hcJson(["ls", "--json"]);
+    const [current, ...rest] = tunnels(live, machine, rport);
+    const usable = current?.rport === rport ? current : null;
+    for (const stale of usable ? rest : [current, ...rest].filter(Boolean)) await hc(["kill", stale.name]).catch(() => null);
+    if (usable) {
+      try {
+        return await this.open({ ...ep, url: localUrl(ep.url, usable.lport) }, at);
+      } catch {
+        return null; // the tunnel is still opening
+      }
+    }
+    if (tunnel.started && live) {
+      tunnel.exited = true; // the tunnel this connect started is gone: its port is taken or ssh can't log in
+      tunnel.started = null;
     }
     if (Date.now() < tunnel.next) return null;
     tunnel.next = Date.now() + START_RETRY_MS;
     this.status = `opening a tunnel to tern-kata serve on ${machine}`;
     cx.notify();
-    const machines = await hc(["machine", "ls", "--json"]).then((r) => JSON.parse(r.stdout), () => null);
-    const { target, error } = sshTarget(machines, machine);
-    if (error) {
-      tunnel.error = error;
-      return null;
-    }
+    const { target, error } = sshTarget(await hcJson(["machine", "ls", "--json"]), machine);
+    tunnel.error = error ?? null;
+    if (error) return null;
     tunnel.target = target;
-    const name = tunnelName(machine, rport);
-    const live = await hc(["ls", "--json"]).then((r) => JSON.parse(r.stdout), () => null);
-    for (const stale of staleTunnels(live, machine, name)) await hc(["kill", stale]).catch(() => null);
+    const lport = tunnelPort(machine, rport, tunnel.attempt++);
+    const name = tunnelName(machine, rport, lport);
     const r = await hc(tunnelArgs({ name, target, lport, rport })).catch((e) => ({ code: -1, stderr: `${e?.message ?? e}` }));
-    // A start that failed because the tunnel already runs (another Pane started it) leaves it to open.
-    tunnel.error = r.code === 0 || (live?.terminals ?? []).some((t) => t?.name === name) ? null : String(r.stderr || r.stdout || "").trim();
+    // A start refused because another Pane's tunnel took the name meanwhile is fine: the next listing finds that one.
+    tunnel.started = r.code === 0 ? name : null;
     return null;
   }
 
-  open(ep) {
-    return WebSocket.connect(`${ep.url}?${serveQuery({ token: ep.token, protocol: PROTOCOL, folder: this.folder(), props: this.props })}`);
+  open(ep, at) {
+    return WebSocket.connect(`${ep.url}?${serveQuery({ token: ep.token, protocol: PROTOCOL, folder: this.folder(at), props: this.props })}`);
   }
 
   /**

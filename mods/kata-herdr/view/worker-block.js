@@ -1,6 +1,7 @@
 // The layout's Worker block and its popup (props.view === 'worker'): it polls herdr-kata's worker terminals and the
-// Project's running cron runs, and draws them with view/worker.js. It follows the folder the Board block resolves.
-import { checking, closeOverlay, exec, focused, openOverlay, panes, spaces, terminals, theme } from 'herdr';
+// Project's running cron runs, and draws them with view/worker.js. It follows the folder the Board block resolves: the
+// focused terminal's, kept while the focus is on a mod or nothing.
+import { checking, closeOverlay, exec, focused, machines, openOverlay, panes, spaces, terminals, theme } from 'herdr';
 import { resolveFolder } from '../lib/folder.js';
 import { run } from '../lib/kata.js';
 import { workerState, runningCount, renderWorkerRow, renderWorkerDetail, WORKER_ARGS, WORKER_POLL_MS, WORKER_POPUP } from './worker.js';
@@ -13,12 +14,14 @@ export class WorkerBlock {
     this.refresh(cx);
     cx.timer.every(WORKER_POLL_MS, cx => { this.sync(); this.refresh(cx); });
   }
-  where() {
-    return {...resolveFolder(this.props, focused(), panes(), spaces()), kata_home: this.props.kata_home};
+  location() {
+    const focus = focused();
+    if (this.context && !this.props.detail && !focus?.cwd) return this.context;
+    return {...resolveFolder(this.props, focus, panes(), spaces(), machines()), kata_home: this.props.kata_home};
   }
   /** Follows the folder the focus moved to; true when it changed, which drops the runs read for the old one. */
   sync() {
-    const next = this.where();
+    const next = this.location();
     if (JSON.stringify(next) === JSON.stringify(this.context)) return false;
     this.context = next; this.runs = null; this.version++; return true;
   }

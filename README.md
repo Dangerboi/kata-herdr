@@ -11,7 +11,7 @@ The Pane is tern-kata's own: the Issues list and detail, the Board, Jobs, Runs, 
 - **Open Kata** in the command palette opens a Pane beside the focused terminal, for that terminal's folder and its kata Project.
 - **Open Kata Inbox** opens one on the Inbox.
 - **Open Kata issue…** asks for an Issue (`#ab12`, `project#ab12`, or a pasted link) and opens a Pane on it beside the focused terminal.
-- **Kata links**: Cmd-clicking a `https://kata.invalid/<project>/<id>` link in a terminal opens a Pane on that Issue. [LINKS.md](LINKS.md) has the rule that makes agents write them.
+- **Kata links**: Ctrl-clicking (Cmd-clicking on macOS) a `https://kata.invalid/<project>/<id>` link in a terminal opens a Pane on that Issue. [LINKS.md](LINKS.md) has the rule that makes agents write them.
 - **The kata-herdr layout**: Herdr's main layout with a column on the right, a Board over a one-row Worker block. The Board follows the focused terminal: focus a terminal in another repo and it shows that repo's Project.
 
 The Worker block reads what herdr-kata's worker is doing: whether `hc` reports a live terminal labeled `kata.worker=herdr-kata-…` on that machine, and how many of the Project's newest 100 cron runs are running. Click it for the terminals and runs. It states what `hc` and `kata cron run list` report, not proof of the worker's lock.
@@ -41,7 +41,7 @@ Run **Open Kata** from the palette in a terminal inside a repo. For the layout, 
 
 The first Kata pane starts `tern-kata serve` as an `hc` terminal named `tern-kata-serve`. Every Kata pane on the machine shares that one serve, each with its own Pane for its own folder. serve writes where it listens to `~/.cache/tern-kata/serve.json`; the mod reads it to connect.
 
-- **serve stops** (`hc kill tern-kata-serve`, a reboot, a crash): each pane starts it again and reconnects on its own. A pane that loses its connection three times in a row within ten seconds of opening stops and waits for a key or a click, with the reason.
+- **serve stops** (`hc kill tern-kata-serve`, a reboot, a crash): each pane starts it again and reconnects on its own. A pane that loses its connection three times in a row within ten seconds of opening stops and waits for a key or a click, with the reason. A pane whose machine doesn't answer (it is off or offline) says so and tries again every 30 seconds.
 - **You quit the Pane** (Q): the pane says so and waits for a key or a click to open it again.
 - **The Pane fails** (a folder that isn't absolute, an Issue reference tern-kata can't open): the pane shows serve's reason and waits.
 - **Versions**: the mod and serve check each other's protocol. A serve from an older tern-kata is named with the command that stops it; install the tern-kata release the mod asks for.
@@ -52,8 +52,9 @@ The first Kata pane starts `tern-kata serve` as an `hc` terminal named `tern-kat
 A Kata pane for a space on a machine from `hc machine ls` runs its Pane in that machine's serve, with that machine's kata and folders:
 
 - The pane starts serve there (`hc run --on <machine>`) if it isn't running and reads its endpoint file there.
-- serve listens on that machine's 127.0.0.1 only, so the pane opens an ssh port forward to it: an `hc` terminal on this computer named `tern-kata-tunnel-…` running `ssh -N -L 127.0.0.1:<port>:127.0.0.1:<serve's port> <target>`. Every pane for that machine shares it. When serve restarts on another port, the next pane opens a new tunnel and stops the old ones.
+- serve listens on that machine's 127.0.0.1 only, so the pane opens an ssh port forward to it: an `hc` terminal on this computer named `tern-kata-tun-…` running `ssh -N -L 127.0.0.1:<port>:127.0.0.1:<serve's port> <target>`. Every pane for that machine shares it. When serve restarts on another port, the next pane opens a new tunnel and stops the old ones. A tunnel that ends as it starts (its local port is taken) is tried again on another port.
 - If the tunnel doesn't open, the pane names the `ssh` command to check. A machine added with `--via`, or one that dials in to this computer's core and isn't in its `hc machine ls`, has no ssh target here: the pane says so.
+- A pane belongs to its space: opened by one Herdr app and shown in another app on the same core (a Windows app with spaces on a Linux machine, and an app on that Linux machine), it runs on the space's machine in both.
 - Another machine is taken to run Linux or macOS. A space on a Windows machine reached from another computer isn't supported.
 
 ## Upgrading from kata-herdr's own view

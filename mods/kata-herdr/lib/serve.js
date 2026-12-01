@@ -8,6 +8,16 @@ export function serveIssue(ref) {
   return at > 0 ? `${ref.slice(0, at)}/${ref.slice(at + 1)}` : ref;
 }
 
+/**
+ * Why serve can't open the Issue project#id, or null: tern-kata opens an Issue by <project>/<short_id> and refuses a Project
+ * name that holds / ? # % or \ (model.ParseIssueRef), though kata allows all but #.
+ */
+export function unservable(ref) {
+  const at = typeof ref === "string" ? ref.lastIndexOf("#") : -1;
+  const project = at > 0 ? ref.slice(0, at) : "";
+  return /[/?#%\\]/.test(project) ? `tern-kata can't open Issues of the Project "${project}": its name holds / ? # % or \\` : null;
+}
+
 /** The Page serve opens the Pane on: the layout's Board block and Open Kata Inbox name theirs in the view prop. */
 export function servePage(view) {
   return view === "board" || view === "inbox" ? view : "";
