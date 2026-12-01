@@ -1,6 +1,6 @@
 // The mod's runtime under node: main.js's connection (the Board following the focus, a remote serve through its tunnel), the
 // Open Kata issue… dialog and the Worker block, against stand-ins for Herdr's modules (test/stubs).
-import {afterEach, test} from 'node:test';
+import {after, afterEach, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
 const stub = name => new URL(`./stubs/${name}.mjs`, import.meta.url).href;
@@ -26,6 +26,7 @@ let skipped = 0;
 Date.now = () => realNow() + skipped;
 const cxs = [];
 afterEach(() => { for (const cx of cxs.splice(0)) cx.stopped = true; });
+after(() => { Date.now = realNow; });
 function fakeCx() {
   const cx = {stopped: false, notify() {}, focus_handle: () => ({focus() {}}), spawn: fn => { fn(cx); },
     timer: {after: (ms, fn) => { setTimeout(() => { if (!cx.stopped) { skipped += ms; fn(cx); } }, 1); return {cancel() {}}; }, every: () => ({cancel() {}})}};
@@ -186,7 +187,7 @@ test('Open Kata issue… opens nothing for a reference changed during the lookup
   globalThis.herdr.panes = () => []; // the terminal closed while kata looked the Issue up
   await t.open('#ab12');
   assert.ok(!t.calls.some(c => c[0] === 'run'));
-  assert.match(t.dialog.status.error, /terminal closed/);
+  assert.match(t.dialog.status.error, /beside closed/);
 });
 
 test('the Worker block keeps its folder while the focus is on a mod, as the Board does', async () => {
@@ -281,4 +282,57 @@ test('a pane opened by another client finds its machine once this client lists i
   pane.location = {folder: '/home/me/repo', machine: null};
   pane.relocate();
   assert.deepEqual(pane.location, {folder: '/home/me/repo', machine: 'ubuntu-coder'});
+});
+
+test('a pane whose space id two cores share stays where it is rather than guess', () => {
+  globalThis.herdr = {focused: () => null, panes: () => [], machines: () => [{name: null}, {name: 'ubuntu-coder'}],
+    spaces: () => [{id: 'ubuntu-coder/sp1', machine: 'ubuntu-coder', folder: '/home/me'}, {id: 'sp1', machine: null, folder: 'C:/'}]};
+  const pane = new KataHerdr();
+  pane.props = {folder: '/home/me/repo', machine: null, space: 'sp1', issue: 'web#ab12'};
+  pane.location = {folder: '/home/me/repo', machine: 'ubuntu-coder'};
+  pane.relocate();
+  assert.equal(pane.location.machine, 'ubuntu-coder');
+});
+
+test('a Board that moves during a reconnect backoff starts the new folder with no drops counted', async () => {
+  let focus = {cwd: '/repo/a', pane: 'p1', tab: 't', space: 's', terminal: 't1'};
+  const opened = [];
+  let pane;
+  globalThis.herdr = {focused: () => focus, panes: () => [], spaces: () => [{id: 's', machine: null, folder: '/'}],
+    readTextFile: async () => endpoint('ws://127.0.0.1:41000/pane'),
+    // Every connection opens and drops at once: serve cut it.
+    connect: async url => { opened.push(cwdOf(url)); return {read: async () => { throw new Error('reset'); }, write: async () => {}, close: async () => {}}; }};
+  const cx = fakeCx();
+  const after = cx.timer.after;
+  let moved = false;
+  cx.timer.after = (ms, fn) => {
+    // The second backoff at /repo/a (two drops counted): the focus moves to /repo/b meanwhile.
+    if (!moved && ms === 4000) { moved = true; focus = {...focus, cwd: '/repo/b', pane: 'p2', terminal: 't2'}; pane.follow(cx); }
+    return after(ms, fn);
+  };
+  pane = new KataHerdr();
+  pane.init({view: 'board'}, cx);
+  await until(() => /dropped 3 times/.test(pane.status), 'the Board to give up');
+  assert.equal(opened.filter(f => f === '/repo/b').length, 3, 'the new folder gets its own three tries');
+  await pane.close();
+});
+
+test('a remote Pane gives the reason of its last try, not a tunnel list that failed once', async () => {
+  let lists = 0, alive = true;
+  globalThis.herdr = {focused: () => null, panes: () => [], spaces: () => [{id: 'vps/sp1', machine: 'vps', folder: '/home/me'}],
+    machines: () => [{name: null}, {name: 'vps'}],
+    exec: async cmd => cmd === 'printenv' ? {code: 0, stdout: '/home/me\n'}
+      : cmd === 'ps' ? (alive ? {code: 0, stdout: 'tern-kata\n'} : {code: 1, stdout: ''})
+      : {code: 1, stderr: 'name tern-kata-serve is taken'},
+    readTextFile: async () => endpoint('ws://127.0.0.1:41234/pane'),
+    hc: async args => {
+      if (args[0] === 'ls' && ++lists === 1) { alive = false; return {code: 1, stderr: 'core busy'}; } // then serve goes too
+      return {code: 0, stdout: JSON.stringify({terminals: []})};
+    },
+    connect: async () => { throw new Error('refused'); }};
+  const pane = new KataHerdr();
+  pane.init({folder: '/home/me/repo', machine: 'vps', space: 'vps/sp1'}, fakeCx());
+  await until(() => /Press a key/.test(pane.status), 'the Pane to give up');
+  assert.match(pane.status, /tern-kata serve did not start: name tern-kata-serve is taken/);
+  await pane.close();
 });

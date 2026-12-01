@@ -5,11 +5,14 @@ const tail = id => typeof id === 'string' ? id.slice(id.lastIndexOf('/') + 1) : 
 
 /**
  * The space id names, as this Herdr client lists it. Another client of the same core names a space with its own machine
- * prefix (`ubuntu-coder/sp1` there is `sp1` on ubuntu-coder itself), so the id after the prefix is compared too.
+ * prefix (`ubuntu-coder/sp1` there is `sp1` on ubuntu-coder itself), so the id after the prefix is compared too. Should two
+ * cores hold a space of the same id, only an id that names its machine says which: otherwise there is no answer (null).
  */
 export function spaceOf(spaces, id) {
   if (!id) return null;
-  return spaces.find(s => s.id === id) || spaces.find(s => tail(s.id) === tail(id)) || null;
+  const same = spaces.filter(s => s.id === id || tail(s.id) === tail(id));
+  if (same.length === 1) return same[0];
+  return id.includes('/') ? same.find(s => s.id === id) ?? null : null;
 }
 
 /**

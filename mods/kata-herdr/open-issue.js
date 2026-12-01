@@ -1,6 +1,6 @@
 // Open Kata issue…: a dialog with one field for an Issue (#ab12, project#ab12, a ULID or a pasted kata link). Open looks it up
-// with `kata show` in the focused terminal's folder, then splits a Kata pane beside the focused pane, showing the Issue. With a
-// Kata pane focused, a bare id is refused: it has no terminal's Project to be looked up in.
+// with `kata show` in the focused pane's folder (a mod pane's: a terminal in its tab, else its space's), then splits a Kata
+// pane beside the focused pane, showing the Issue. With a mod focused, a bare id is refused: it has no terminal's Project.
 import { div } from 'gpui-kit';
 import { h_flex, v_flex, Input, InputState } from 'gpui-base';
 import { closeOverlay, exec, focused, machines, panes, run as runCommand, spaces, theme } from 'herdr';
@@ -14,7 +14,8 @@ export class OpenIssueDialog {
   constructor(props, cx) {
     this.props = props;
     // The dialog takes the focus, so the pane to open beside is the one focused when it opened: a terminal's, a pane in the
-    // tab of a layout terminal block, or a focused Kata pane. Only a terminal has a folder whose Project a bare id is in.
+    // tab of a layout terminal block, or a focused mod pane (a Kata pane). Only a terminal has a folder whose Project a bare
+    // id is in.
     const focus = focused();
     this.anchor = anchorPane(focus, panes());
     this.onTerminal = !!focus?.terminal;
@@ -49,9 +50,9 @@ export class OpenIssueDialog {
         if (this.field.value() !== text) { this.status.error = 'The reference changed while it was looked up. Press Open again.'; return; }
         const refused = unservable(issue);
         if (refused) { this.status.error = refused; return; }
-        // The terminal it opens beside may have closed while kata looked the Issue up, or the person closed the dialog.
+        // The pane it opens beside may have closed while kata looked the Issue up, or the person closed the dialog.
         if (this.closed) return;
-        if (!panes().some(p => p.pane === this.anchor.pane)) { this.status.error = 'The terminal closed. Focus a terminal, then open the Issue again.'; return; }
+        if (!panes().some(p => p.pane === this.anchor.pane)) { this.status.error = 'The pane it opens beside closed. Focus a terminal, then open the Issue again.'; return; }
         runCommand('pane.split', issueSplit(this.anchor, this.context, issue));
         closeOverlay(this.props.overlay);
       } catch (error) {
@@ -71,7 +72,9 @@ export class OpenIssueDialog {
       .child(div().font_semibold().child('Open Issue'))
       .child(Input.new(this.field).id('open-issue-ref').w_full().h(28).px(8).rounded(6).border_1().border_color(t.accent).bg(t.raised))
       .child(div().text_size(12).text_color(this.status.error ? t.blocked : t.muted)
-        .child(this.status.error ?? (this.status.busy ? 'Looking it up…' : 'A bare id is looked up in the focused terminal’s Project. It opens in a new pane.')))
+        .child(this.status.error ?? (this.status.busy ? 'Looking it up…'
+          : this.onTerminal ? 'A bare id is looked up in this terminal’s Project. It opens in a new pane.'
+          : 'Type project#ab12 or paste a link: a bare id needs a terminal focused. It opens in a new pane.')))
       .child(h_flex().gap(8).justify_end()
         // Cancel works while kata looks the Issue up: a lookup that ends after close() opens nothing.
         .child(button('open-issue-cancel', 'Cancel', false, () => closeOverlay(this.props.overlay), true))

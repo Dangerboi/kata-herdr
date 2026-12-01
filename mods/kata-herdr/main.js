@@ -163,13 +163,16 @@ export default class KataHerdr extends View {
 
   async run(cx) {
     let brief = 0;
+    let last = null;
     for (;;) {
       let ended;
       let began = 0;
       this.relocate();
       // The location this connection is for: the Board block's follow() replaces this.location, and a connection for the old
-      // one ends at once.
+      // one ends at once. Drops at another location, also one left during a backoff, say nothing about this one.
       const at = this.location;
+      if (at !== last) brief = 0;
+      last = at;
       try {
         const sock = await this.connect(cx, at);
         if (sock && this.location !== at) await sock.close().catch(() => {});
@@ -184,10 +187,7 @@ export default class KataHerdr extends View {
       await this.closeSocket();
       this.host = null;
       this.resetSession();
-      if (this.location !== at) {
-        brief = 0; // drops at the old folder say nothing about the new one
-        continue; // the Board block follows the focus: a Pane for its folder, at once
-      }
+      if (this.location !== at) continue; // the Board block follows the focus: a Pane for its folder, at once
       const ran = began ? Date.now() - began : 0;
       brief = ended === "dropped" && ran <= STEADY_MS ? brief + 1 : 0;
       if (ended === "dropped" && brief < BRIEF_LIMIT) {
@@ -291,13 +291,14 @@ export default class KataHerdr extends View {
   /** A socket to serve for the Pane at `at`, or null when a running serve speaks another protocol (the status says why). */
   async connect(cx, at) {
     const where = await this.where(at);
-    const tunnel = { attempt: 0, started: null, error: null, exited: false, next: 0, target: null };
+    const tunnel = { attempt: 0, started: null, error: null, targetError: null, exited: false, next: 0, target: null };
     let started = null;
     let nextStart = 0;
+    let running = false; // the last pass found the machine's serve running: the tunnel, not serve, is what failed
     for (const until = Date.now() + START_WAIT_MS; Date.now() < until; ) {
       if (this.location !== at) return null; // the Board moved on: run opens a Pane for the new location
       const ep = await this.endpoint(where);
-      let running = false;
+      running = false;
       if (ep) {
         if (ep.protocol !== PROTOCOL) {
           if (await this.alive(ep.pid, where)) {
@@ -332,9 +333,9 @@ export default class KataHerdr extends View {
       await this.sleep(cx, 200);
     }
     if (this.location !== at) return null;
-    const why = tunnel.error ? `the tunnel to ${where.machine} did not open: ${tunnel.error}`
-      : tunnel.exited ? `the ssh tunnel to tern-kata serve on ${where.machine} ended as it started, on ${tunnel.attempt} local ports: check that \`ssh ${tunnel.target}\` logs in here without a prompt`
-      : tunnel.target ? `the tunnel to tern-kata serve on ${where.machine} did not open: check that \`ssh ${tunnel.target}\` logs in here without a prompt`
+    const why = running && tunnel.error ? `the tunnel to ${where.machine} did not open: ${tunnel.error}`
+      : running && tunnel.exited ? `the ssh tunnel to tern-kata serve on ${where.machine} ended as it started, on ${tunnel.attempt} local ports: check that \`ssh ${tunnel.target}\` logs in here without a prompt`
+      : running && tunnel.target ? `the tunnel to tern-kata serve on ${where.machine} did not open: check that \`ssh ${tunnel.target}\` logs in here without a prompt`
       : `tern-kata serve did not start${started?.error ? `: ${started.error}` : ""}`;
     const err = new Error(why);
     err.unstarted = true;
@@ -354,11 +355,11 @@ export default class KataHerdr extends View {
       tunnel.error = `serve's endpoint names no port: ${ep.url}`;
       return null;
     }
+    // The error is the latest pass's: a listing that failed once and then read fine is no reason; the ssh target's is, until
+    // a target is found.
     const live = await hcJson(["ls", "--json"]);
-    if (live.error) {
-      tunnel.error = live.error;
-      return null; // nothing starts without knowing which tunnels run
-    }
+    tunnel.error = live.error ?? tunnel.targetError ?? null;
+    if (live.error) return null; // nothing starts without knowing which tunnels run
     const [current, ...rest] = tunnels(live.value, machine, rport);
     const usable = current?.rport === rport ? current : null;
     for (const stale of usable ? rest : [current, ...rest].filter(Boolean)) await hc(["kill", stale.name]).catch(() => null);
@@ -379,7 +380,7 @@ export default class KataHerdr extends View {
     cx.notify();
     const listing = await hcJson(["machine", "ls", "--json"]);
     const { target, error } = listing.error ? { error: listing.error } : sshTarget(listing.value, machine);
-    tunnel.error = error ?? null;
+    tunnel.error = tunnel.targetError = error ?? null;
     if (error) return null;
     tunnel.target = target;
     const lport = tunnelPort(machine, rport, tunnel.attempt++);
