@@ -1,38 +1,29 @@
 #!/usr/bin/env bash
+# The local checks (the pr-gate runs this): the node tests, the layout's JSON, then `herdr-app check` loading the mod as each
+# of its parts (a Pane, the Board block, a link's Pane, the Worker block and its popup, the Open Kata issue… dialog) in a
+# throwaway Herdr home. Needs node and herdr-app on the PATH; it starts no tern-kata serve and reads no kata data.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-"$root/scripts/fixture.sh" bash -c '
-  set -euo pipefail
-  env -u FIXTURE_ISSUE node --test "$1"/test/*.test.mjs
-  kata projects list --json | jq -e ".projects | type == \"array\"" >/dev/null
-  kata list --project example-project --status all --limit 0 --json | jq -e ".issues | length == 4" >/dev/null
-  kata show "example-project#$FIXTURE_ISSUE" --json | jq -e "has(\"issue\") and has(\"links\") and has(\"labels\") and has(\"comments\")" >/dev/null
-  node "$1/test/fixtures/handlers.mjs"
-  node "$1/test/fixtures/writes.mjs"
-  mkdir -p "$HERDR_APP_HOME/mods"
-  cp -R "$1/mods/kata-herdr" "$HERDR_APP_HOME/mods/kata-herdr"
-  herdr-app check "$HERDR_APP_HOME/mods/kata-herdr"
-  mv "$HERDR_APP_HOME/mods/kata-herdr/main.js" "$HERDR_APP_HOME/mods/kata-herdr/production.js"
-  for collection in inbox today upcoming deadlines all-open logbook folder; do
-    cat > "$HERDR_APP_HOME/mods/kata-herdr/main.js" <<EOF
-import Production from "./production.js";
-export default class Harness extends Production {
-  init(props, cx) { super.init(props, cx); this.state.collection = {view: "$collection"}; }
-}
-EOF
-    herdr-app check "$HERDR_APP_HOME/mods/kata-herdr"
-  done
-  for card in create edit close comment; do
-    cat > "$HERDR_APP_HOME/mods/kata-herdr/main.js" <<EOF
-import Production from "./production.js";
-export default class Harness extends Production {
-  init(props, cx) { super.init({...props, card: "$card", issue: {qualified_id:"example-project#test", short_id:"test", title:"Fixture", body:"Body", owner:"", priority:1, revision:1, content_revision:1}}, cx); }
-}
-EOF
-    herdr-app check "$HERDR_APP_HOME/mods/kata-herdr"
-  done
-  "$1/scripts/link-fixture.sh" "$1"
-  FIXTURE_ISSUE="example-project#$FIXTURE_ISSUE" node --test "$1/test/lanes.test.mjs" "$1/test/runtime.test.mjs" "$1/test/board-runtime.test.mjs"
-' _ "$root"
+node --test "$root"/test/*.test.mjs
+node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$root/layouts/kata-herdr.json"
 
-"$root/scripts/fixture.sh" "$root/test/fixtures/operator.sh" "$root"
+home=$(mktemp -d)
+trap 'rm -rf "$home"' EXIT
+mod="$home/mods/kata-herdr"
+mkdir -p "$home/mods"
+cp -R "$root/mods/kata-herdr" "$mod"
+mv "$mod/main.js" "$mod/production.js"
+for props in '{}' '{"view":"board"}' '{"view":"inbox"}' '{"issue":"demo#ab12","folder":"/tmp"}' '{"view":"worker"}' \
+  '{"view":"worker","detail":true,"overlay":"o"}' '{"overlay":"o"}'; do
+  cat > "$mod/main.js" <<EOF
+import Production from "./production.js";
+export default class Harness extends Production {
+  init(props, cx) { super.init({...props, ...$props}, cx); }
+}
+EOF
+  if ! out=$(HERDR_APP_HOME="$home" herdr-app check "$mod" 2>&1); then
+    printf 'herdr-app check failed with props %s:\n%s\n' "$props" "$out" >&2
+    exit 1
+  fi
+  printf '%s\n' "$out" | grep -v -i -e 'libEGL' -e 'MESA' -e '^$' | sed "s|\$| ($props)|"
+done

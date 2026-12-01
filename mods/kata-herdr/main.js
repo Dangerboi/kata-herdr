@@ -1,860 +1,795 @@
-import { View, div } from 'gpui-kit';
-import { h_flex, v_flex, VirtualListScrollHandle, Input, InputState } from 'gpui-base';
-import { checking, closeOverlay, exec, focused, nextCommand, notify, openOverlay, panes, knownAgents, run as runCommand, props as herdrProps, readTextFile, setShared, shared, spaces, terminals, theme } from 'herdr';
-import { resolveFolder, canRecover, recoveredFolder } from './lib/folder.js';
-import { run, listAll, showArgs, requirePlanningDates } from './lib/kata.js';
-import { visibleRows, nest, flatten, reveal } from './lib/tree.js';
-import { renderList } from './view/list.js';
-import { renderDetail } from './view/detail.js';
-import { renderHeader, renderFooter, renderEmpty, renderConnectionWarning } from './view/chrome.js';
-import { readCollection, activeProject, localDay, statusValues } from './lib/collections.js';
-import { readViews, saveView, deleteView, VIEWS_KEY } from './lib/filters.js';
-import { createMenu, releaseMenu, openMenu, menuKey, renderMenu, renderMenuOverlay, renderContextBar, contextChips } from './view/collections.js';
-import { OpenIssueCard } from './cards/open-issue.js';
-import { renderBoard, boardColumns, cursorOf, DRAG_SLOP } from './view/board.js';
-import { lanesFor, moveLane, NO_LANE, DONE } from './lib/lanes.js';
-import { renderAgentPicker, agentPickerKey, AGENT_PICKER_WIDTH, installedAgents, canStart, agentTabName, agentTask } from './view/agent-picker.js';
-import { workerState, runningCount, renderWorkerRow, renderWorkerDetail, WORKER_ARGS, WORKER_POLL_MS, WORKER_POPUP } from './view/worker.js';
-import { FilterCard, ViewCard } from './cards/collection.js';
-import { actionArgs, changedFields } from './lib/actions.js';
-import { CARD_WIDTH, cardProps, openCard, successTitle, failureTitle } from './cards/index.js';
-import { conflictNotice, duplicateNotice, remedyLabel } from './cards/copy.js';
+// kata-herdr: tern-kata's Pane drawn natively in Herdr. The Pane runs in `tern-kata serve`; this mod is a TSP host that
+// keeps the node tree the Pane sends and draws it with GPUI (render.js). The same mod is the layout's Worker block
+// (view/worker.js) and the Open Kata issue… dialog (open-issue.js), chosen by its props.
 
-const uncertain = error => error.code === 'daemon_unavailable' || error.exitCode == null && error.kind !== 'missing';
-const compatibleFilters = (filters, key) => statusValues(key).includes(filters.status) ? filters : {...filters, status: ''};
-import { createOperatorSession } from './lib/operator-session.js';
-import { createToken, safeError, uncertainWrite } from './lib/operator.js';
-import { pageKey } from './pages/frame.js';
-import { renderCredentials, credentialsSpec } from './pages/credentials.js';
-import { renderDaemons, daemonsSpec } from './pages/daemons.js';
-import { renderFederation, federationSpec } from './pages/federation.js';
-import { renderConfig, configSpec } from './pages/config.js';
+import { View, div } from "gpui-kit";
+import { v_flex, h_flex, ScrollHandle, InputState, Input, TextareaState, Textarea } from "gpui-base";
+import { exec, focused, home, nextCommand, panes, props as herdrProps, readTextFile, settings, spaces, theme, checking } from "herdr";
+import { WebSocket } from "websocket";
+import { TspHost, encodeKey, utf8 } from "./tsp.js";
+import { Renderer, str, tone, pressSpot, CONTEXT_MENU_WIDTH } from "./render.js";
+import { dropEvent } from "./logic.js";
+import { resolveFolder } from "./lib/folder.js";
+import { serveQuery } from "./lib/serve.js";
+import { WorkerBlock } from "./view/worker-block.js";
+import { OpenIssueDialog } from "./open-issue.js";
 
-export default class Kata extends View {
+// PROTOCOL is the serve protocol this mod speaks: the endpoint file and the connection carry serve's, and a mismatch stops
+// here with a message instead of a Pane drawn wrong. Keep it equal to serveProtocol in cmd/tern-kata/serve.go.
+const PROTOCOL = 3;
+const CELL = { w: 8, h: 20 };
+const LINE_PX = 20;
+const KINDS = ["col", "row", "card", "section", "text", "md", "code", "badge", "button", "icon", "spacer", "rule", "kbd", "input",
+  "editor", "field", "list", "item", "table", "overlay", "empty", "select", "switch", "tabs", "toast", "progress", "calendar"];
+// What this renderer draws that the Pane would otherwise gate on Tern's version (cmd/tern-kata: clientGates). It draws no
+// in-place doc, so tern-kata.doc is not listed and the Pane sends the body as Markdown.
+const FEATURES = ["tern-kata.hidden-menu-items", "tern-kata.outside"];
+const SERVE_NAME = "tern-kata-serve";
+// A connection that ran this long before it dropped reconnects after BACKOFF_MS; a brief drop waits 2 s, the next 4 s, and
+// the BRIEF_LIMIT-th waits for a key.
+const STEADY_MS = 10000;
+const BACKOFF_MS = 1000;
+// Serve cuts a Pane that sends nothing for a while (cmd/tern-kata/serve.go serveSilence); the heartbeat says the mod is still
+// here. A Herdr reload stops the old build's timers, so the old Pane ends without a close().
+const HEARTBEAT_MS = 15000;
+// How long connect waits for a serve it started, and how often a start that failed (an old serve still closing its Panes
+// holds the hc name and the lock) is tried again.
+const START_WAIT_MS = 20000;
+const START_RETRY_MS = 1000;
+// A connection that drops within STEADY_MS this many times in a row (a serve or Pane that fails the same way each time) is
+// left down until a key or a click.
+const BRIEF_LIMIT = 3;
+// A press this recent opened the overlay that shows now (the More button), so the overlay opens at it.
+const FRESH_PRESS_MS = 1000;
+// Edits the Pane has not echoed once nothing was typed in the field for this long are taken as echoed: the Pane coalesced
+// them into a frame of later text.
+const ECHO_MS = 3000;
+// Chords a native field keeps for its own editing (copy, paste, select all, undo, redo); every other Ctrl chord, Ctrl+X
+// included (the Pane binds it in the step editor), goes to the Pane, as from Tern.
+const FIELD_CHORDS = new Set(["c", "v", "a", "z", "y"]);
+
+// serve's default endpoint file (cmd/tern-kata/serve.go defaultEndpointFile), passed to serve explicitly as well.
+function endpointPath() {
+  return `${home()}/.cache/tern-kata/serve.json`;
+}
+
+export default class KataHerdr extends View {
   init(initial, cx) {
-    const props = {...(initial || {}), ...(herdrProps() || {})};
-    if (props.view === 'worker') { this.initWorker(props, cx); return; }
-    if (props.agentPicker) { this.initAgentPicker(props, cx); return; }
-    if (props.card) { this.initCard(props, cx); return; }
-    const initialFocus = focused(), initialPanes = panes();
-    const location = props.issue ? {folder: props.folder || spaces().find(s => s.id === props.space && (s.machine ?? null) === (props.machine ?? null))?.folder || '', machine: props.machine ?? null} : resolveFolder(props, initialFocus, initialPanes, spaces());
+    const props = { ...(initial || {}), ...(herdrProps() || {}) };
+    // One mod, three parts: the layout's Worker block, the Open Kata issue… dialog (mod.open gives it no view), or a Pane.
+    if (props.view === "worker") this.part = new WorkerBlock(props, cx);
+    else if (props.overlay && !props.view && !props.issue) this.part = new OpenIssueDialog(props, cx);
+    if (this.part) return;
     this.props = props;
-    this.link = props.issue;
-    this.space = props.space ?? initialFocus?.space;
-    this.recoverable = canRecover(props, initialFocus, initialPanes);
-    this.ownPane = null;
-    this.context = {...location, kata_home: props.kata_home, ...(props.daemon ? {daemon: props.daemon} : {})};
-    this.explicitLocation = Object.hasOwn(props, 'folder') || Object.hasOwn(props, 'machine');
-    this.layoutBoard = props.view === 'board';
-    this.board = {enabled: this.layoutBoard, empty: null, drag: null, pending: new Set(), notice: null};
-    this.page = {limit: 0};
-    this.minute = Math.floor(Date.now() / 60000);
-    this.state = {size: {width: 0, height: 0}, wide: false, project: '', issues: [], rows: [], selected: null,
-      folded: new Set(), detail: null, foreign: null, detailError: null, tab: 'comments', focus: 'list',
-      loading: false, error: null, lastOk: null, commentIndex: 0, collection: props.view === 'inbox' ? {view: 'inbox'} : {view: 'folder'}, projects: [], folderProject: null, views: [], viewsError: null, filters: {status: '', owner: '', labels: []}, text: '', counts: {shown: 0, total: 0}, activeView: null};
-    this.instance = `${Date.now()}-${Math.random()}`;
-    this.state.menu = createMenu(cx);
-    this.search = InputState.new({placeholder: 'Search'});
-    this.searching = false;
-    this.generation = 0;
-    this.detailVersion = 0;
+    this.location = resolveFolder(props, focused(), panes(), spaces());
     this.handle = cx.focus_handle();
-    this.state.listScroll = VirtualListScrollHandle.new();
-    this.handlers = {
-      select: (issue, cx) => { this.handle.focus(); this.state.focus = 'list'; this.select(issue, cx); },
-      open: (issue, cx) => { this.handle.focus(); this.select(issue, cx); this.state.focus = 'detail'; cx.notify(); },
-      follow: (ref, cx) => this.follow(ref, cx),
-      refresh: cx => this.refresh(cx),
-      showTab: (tab, cx) => { this.handle.focus(); this.state.focus = 'detail'; this.state.tab = tab; cx.notify(); },
-      act: (action, cx, reply) => this.act(action, cx, reply, true),
-      back: cx => this.back(cx),
-      openMenu: cx => openMenu(this.state, cx),
-      openPage: (name, cx) => this.openPage(name, cx),
-      openCollection: (key, cx) => this.openCollection(key, cx),
-      openView: (view, cx) => { this.state.filters = view.filters; this.state.text = view.text; this.openCollection(view.base, cx, view.name); },
-      closeMenu: cx => { this.state.menu.open = false; this.handle.focus(); cx.notify(); },
-      newView: cx => this.openCollectionCard('view', cx),
-      editView: (view, cx) => this.openCollectionCard('view', cx, view),
-      clearFilters: cx => { this.state.filters = {status: '', owner: '', labels: []}; this.state.text = ''; this.invalidate(cx); },
-      removeFilter: (item, cx) => { if (item.kind === 'text') this.state.text = ''; else if (item.kind === 'label') this.state.filters = {...this.state.filters, labels: this.state.filters.labels.filter(x => x !== item.value)}; else this.state.filters = {...this.state.filters, [item.kind]: ''}; this.invalidate(cx); },
-    };
-    this.operator = this.makeOperator(cx);
-    this.operatorPage = null; this.operatorPages = [];
+    this.status = "starting";
+    this.host = null;
+    this.sock = null;
+    this.size = null;
+    this.workspace = null;
+    this.reopen = null; // resolves the wait after a quit or a refusal: a key or a click opens the Pane again
+    this.sentDark = null;
+    this.origin = { x: 0, y: 0 };
+    this.lastPress = { x: 0, y: 0 }; // in window px, from the view's origin
+    this.lastPressAt = 0;
+    this.heartbeat = null; // the timer task of the open socket's heartbeat
+    this.renderer = new Renderer(this);
+    this.fields = new Map();
+    this.resetSession();
     if (checking()) return;
-    this.changed = shared('kata-herdr.changed');
-    if (!this.layoutBoard || this.context.folder) this.reloadList(cx);
-    cx.timer.every(this.layoutBoard ? 15000 : 5000, cx => this.tick(cx));
-    cx.spawn(async cx => { for (;;) this.paletteCommand(await nextCommand(), cx); });
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const c = String(await nextCommand());
+        if (c === "focus") this.handle.focus();
+        // `herdr-app do kata-herdr.key-<name>` types a key and `kata-herdr.click-<text>` clicks the button whose text starts
+        // with <text>, so the Pane can be driven without a person at the keyboard.
+        const key = c.match(/(?:^|\.)key-(.+)$/)?.[1];
+        if (key && this.reopen) this.reopen(); // as a typed key does while the Pane is closed
+        else if (key && this.host) {
+          // A chord such as ctrl+d: the modifiers before the last +, the key after it.
+          const parts = key.length > 1 ? key.split("+") : [key];
+          const name = parts.pop() || "+";
+          const mods = { control: parts.includes("ctrl"), alt: parts.includes("alt"), shift: parts.includes("shift"), platform: parts.includes("cmd") };
+          this.write("i", encodeKey(name, mods) ?? name);
+        }
+        const click = c.match(/(?:^|\.)click-(.+)$/)?.[1];
+        if (click && this.host) {
+          const button = this.host.nodes().find((n) => n.k === "button" && str(n.p.text ?? n.p.label ?? n.p.title).startsWith(click));
+          if (button) this.renderer.action(button, button.p.actions?.click);
+        }
+      }
+    });
+    cx.spawn(async (cx) => this.run(cx));
   }
-  paletteCommand(command, cx) {
-    if (command === 'focus') { this.handle.focus(); this.recoverContext(cx, true); return; }
-    if (command === 'refresh') { this.refresh(cx); return; }
-    const focus = focused(), all = panes();
-    const copies = all.filter(p => p.mod === 'kata-herdr');
-    const focusedCopy = copies.find(p => p.pane === focus?.pane && p.tab === focus?.tab);
-    // The host broadcasts commands and does not expose a proven per-copy ID.
-    // A remembered focus command can carry another pane's current host focus.
-    const recipient = focusedCopy && copies.length === 1;
-    if (!recipient) {
-      if (command === 'agent' || command === 'open-issue') {
-        this.state.paletteNotice = command === 'agent'
-          ? 'Use W in the Kata pane with the selected Issue.'
-          : copies.length > 1 ? 'Close other Kata panes, focus the remaining pane, then try Open Issue again.' : 'Focus the Kata pane, then try Open Issue again.';
+
+  async close() {
+    if (this.part) return this.part.close?.();
+    for (const f of this.fields.values()) f.state.release();
+    this.fields.clear();
+    await this.closeSocket();
+  }
+
+  /** Forgets what belonged to the last Pane: a new connection is a new Pane, whose node ids and toast keys start over. */
+  resetSession() {
+    if (this.fieldKeyboard) this.handle.focus(); // the field that had the keyboard is released below
+    for (const f of this.fields.values()) f.state.release();
+    this.fields.clear(); // node id -> { state, multi, paneText, pending, lastEditAt } for natively edited fields
+    this.fieldKeyboard = null; // the native field that has the keyboard
+    this.scrolls = new Map();
+    this.selected = new Map(); // list id -> the selected item last scrolled to
+    this.collapsed = new Map();
+    this.months = new Map();
+    this.toastGone = new Set();
+    this.toastsTimed = new Set();
+    this.overlayAt = new Map(); // anchored overlay id -> where it opens, null for centred
+    this.pressedInside = new Set();
+    this.drag = null;
+    this.dragAt = null;
+    this.dragMoved = false;
+    this.dropOver = null;
+    this.dropClaimed = false;
+    this.menu = null;
+    this.sent = { cols: 0, rows: 0 };
+    this.chain = Promise.resolve(); // a write stuck on the old socket does not hold up the new one's
+  }
+
+  closeSocket() {
+    const sock = this.sock;
+    this.sock = null;
+    this.heartbeat?.cancel();
+    this.heartbeat = null;
+    return sock ? sock.close().catch(() => {}) : Promise.resolve();
+  }
+
+  // Connection: find or start serve and connect. A dropped connection (serve stopped or gone) reconnects on its own; a Pane
+  // that quit or failed, a serve that does not start, a connection that keeps dropping soon after it opens, and a serve of
+  // another protocol wait for a key or a click.
+
+  async run(cx) {
+    let brief = 0;
+    for (;;) {
+      let ended;
+      let began = 0;
+      try {
+        const sock = await this.connect(cx);
+        began = Date.now();
+        ended = sock ? await this.serve(cx, sock) : "refused";
+        if (ended === "dropped" && this.moved) ended = "moved";
+      } catch (e) {
+        this.status = `${e?.message ?? e}`;
+        ended = e?.unstarted ? "unstarted" : "dropped";
+      }
+      const ran = began ? Date.now() - began : 0;
+      brief = ended === "dropped" && ran <= STEADY_MS ? brief + 1 : 0;
+      this.moved = false;
+      await this.closeSocket();
+      this.host = null;
+      this.resetSession();
+      if (ended === "moved") continue; // the layout block follows the focused terminal: a Pane for its folder, at once
+      if (ended === "dropped" && brief < BRIEF_LIMIT) {
+        cx.notify();
+        await this.sleep(cx, BACKOFF_MS * 2 ** brief);
+        this.status = `reconnecting (${this.status})`;
+        cx.notify();
+        continue;
+      }
+      if (ended === "quit") this.status = "tern-kata quit";
+      else if (ended === "failed") this.status = `tern-kata's Pane failed: ${this.status}`;
+      else if (ended === "dropped") this.status = `the connection to tern-kata serve dropped ${brief} times in a row soon after it opened (${this.status})`;
+      this.status = `${this.status.replace(/[.\s]+$/, "")}. Press a key or click to open it again.`;
+      cx.notify();
+      await new Promise((resolve) => { this.reopen = resolve; });
+      this.reopen = null;
+      brief = 0;
+    }
+  }
+
+  /** The Pane's folder: the link's or the layout block's, else the focused terminal's, else the space's, else home. */
+  folder() {
+    return this.location.folder || home();
+  }
+
+  /** The layout's Board block follows the focused terminal: when that terminal's folder or machine changes, the Pane closes
+   *  and opens again for it. A Pane opened in a tab or by a link keeps the folder it opened with. */
+  follow(cx) {
+    if (this.props.view !== "board" || Object.hasOwn(this.props, "folder") || checking()) return;
+    const focus = focused();
+    if (!focus?.cwd) return; // the focus is on a mod or nothing: keep the folder
+    const next = resolveFolder(this.props, focus, panes(), spaces());
+    if (next.folder === this.location.folder && next.machine === this.location.machine) return;
+    this.location = next;
+    if (!this.sock) return; // a Pane that is opening or closed opens for the new folder next
+    this.moved = true;
+    cx.timer.after(0, () => this.closeSocket());
+  }
+
+  async endpoint() {
+    try {
+      return JSON.parse(await readTextFile(endpointPath()));
+    } catch {
+      return null;
+    }
+  }
+
+  async sleep(cx, ms) {
+    await new Promise((resolve) => cx.timer.after(ms, () => resolve()));
+  }
+
+  /** Whether process pid still runs. */
+  async alive(pid) {
+    if (!pid) return false;
+    try {
+      return (await exec("kill", ["-0", String(pid)])).code === 0;
+    } catch {
+      return false;
+    }
+  }
+
+  /** A socket to serve, or null when a running serve speaks another protocol (the status says why). */
+  async connect(cx) {
+    let started = null;
+    let nextStart = 0;
+    for (const until = Date.now() + START_WAIT_MS; Date.now() < until; ) {
+      const ep = await this.endpoint();
+      if (ep) {
+        if (ep.protocol !== PROTOCOL) {
+          if (await this.alive(ep.pid)) {
+            this.status = `A tern-kata serve ${ep.version ?? ""} speaking protocol ${ep.protocol ?? "0"} still runs (process ${ep.pid}); this mod speaks ${PROTOCOL}. Stop it with \`hc kill ${SERVE_NAME}\`, or install the mod and tern-kata from the same release.`;
+            return null;
+          }
+          // A serve that is gone left its file behind; the one started below takes the lock and writes its own.
+        } else {
+          try {
+            return await this.open(ep);
+          } catch {
+            // A stale endpoint: serve is gone. Start it below.
+          }
+        }
+      }
+      if ((!started || started.error) && Date.now() >= nextStart) {
+        this.status = "starting tern-kata serve";
+        cx.notify();
+        // hc keeps live terminal names unique, so a second start while one serve runs fails here instead of racing it; --rm
+        // frees the name once serve exits.
+        // The bin prop names a tern-kata other than the one on the PATH (a build to try).
+        started = await exec("hc", ["run", "--name", SERVE_NAME, "--bg", "--rm", "--no-parent", "--", this.props.bin ?? "tern-kata", "serve", "--endpoint-file", endpointPath()])
+          .then((r) => ({ error: r.code === 0 ? null : (r.stderr || r.stdout).trim() }), (e) => ({ error: `${e?.message ?? e}` }));
+        nextStart = Date.now() + START_RETRY_MS;
+      }
+      await this.sleep(cx, 200);
+    }
+    const err = new Error(`tern-kata serve did not start${started?.error ? `: ${started.error}` : ""}`);
+    err.unstarted = true;
+    throw err;
+  }
+
+  open(ep) {
+    return WebSocket.connect(`${ep.url}?${serveQuery({ token: ep.token, protocol: PROTOCOL, folder: this.folder(), props: this.props })}`);
+  }
+
+  /**
+   * Runs one Pane on sock and says how it ended: "quit" (it closed its surface), "failed" (serve sent why) or "dropped" (a
+   * cut with neither: serve stopped or is gone). cmd/tern-kata/serve.go servePane ends the connection these ways.
+   */
+  async serve(cx, sock) {
+    this.sock = sock;
+    const { cols, rows } = this.grid();
+    this.sent = { cols, rows };
+    this.sentDark = !!settings().dark;
+    this.host = new TspHost({
+      send: (s) => this.write("i", s),
+      hello: { term: "herdr", ver: "", kinds: KINDS, features: FEATURES, cols, cell: CELL, dark: this.sentDark },
+    });
+    this.write("r", String(rows));
+    this.heartbeat = cx.timer.every(HEARTBEAT_MS, () => this.write("p", ""));
+    this.status = "connected";
+    cx.notify();
+    let failure = null;
+    for (;;) {
+      let m;
+      try {
+        m = await sock.read();
+      } catch (e) {
+        if (failure) {
+          this.status = failure;
+          return "failed";
+        }
+        this.status = `${e?.message ?? e}`;
+        return this.host.everOpened && this.host.surfaces.size === 0 ? "quit" : "dropped";
+      }
+      // serve's output is binary; its one text message names why the Pane failed.
+      if (typeof m === "string") {
+        failure = m;
+        continue;
+      }
+      if (this.host.feed(m)) {
+        this.afterFrame(cx);
         cx.notify();
       }
-      return;
     }
-    this.state.paletteNotice = null;
-    if (command === 'agent') this.openAgentPicker(cx);
-    else if (command === 'open-issue') this.openIssueCard(focusedCopy.pane, focus.space);
   }
-  initWorker(props, cx) {
-    this.workerProps = props; this.workerContext = null; this.workerRuns = null; this.workerVersion = 0;
-    this.syncWorkerContext(cx);
-    if (checking()) return;
-    this.refreshWorker(cx);
-    cx.timer.every(WORKER_POLL_MS, cx => { this.syncWorkerContext(cx); this.refreshWorker(cx); });
+
+  /** Queues a message to the socket open now; one queued for an earlier socket goes nowhere. */
+  write(tag, text) {
+    const sock = this.sock;
+    if (!sock) return;
+    const body = utf8(text);
+    const frame = new Uint8Array(body.length + 1);
+    frame[0] = tag.charCodeAt(0);
+    frame.set(body, 1);
+    this.chain = this.chain.then(() => sock.write(frame)).catch(() => {});
   }
-  syncWorkerContext(cx) {
-    const next = {...resolveFolder(this.workerProps, focused(), panes(), spaces()), kata_home:this.workerProps.kata_home};
-    if (JSON.stringify(next) === JSON.stringify(this.workerContext)) return false;
-    this.workerContext = next; this.workerRuns = null; this.workerVersion++; return true;
+
+  grid() {
+    const zoom = settings().zoom || 1;
+    const w = (this.size?.width ?? 960) / zoom;
+    const h = (this.size?.height ?? 800) / zoom;
+    return { cols: Math.max(20, Math.floor(w / CELL.w)), rows: Math.max(5, Math.floor(h / CELL.h)) };
   }
-  refreshWorker(cx) {
-    if (this.workerBusy) { this.workerQueued = true; return; }
-    this.workerBusy = true;
-    const context = {...this.workerContext}, version = this.workerVersion;
-    cx.spawn(async cx => {
-      try { const runs = runningCount(await run(exec, WORKER_ARGS, context)); if (version === this.workerVersion) this.workerRuns = runs; }
-      catch (error) { if (version === this.workerVersion) this.workerRuns = {error}; }
-      finally { this.workerBusy = false; cx.notify(); if (this.workerQueued) { this.workerQueued = false; this.refreshWorker(cx); } }
-    });
+
+  /** Sends the rows first, then the width, so the Pane reads the new rows when it lays out for the new width. */
+  resized() {
+    if (!this.host) return;
+    const { cols, rows } = this.grid();
+    if (rows !== this.sent.rows) {
+      this.write("r", String(rows));
+      this.sent.rows = rows;
+    }
+    const sf = this.host.surfaceID();
+    if (cols !== this.sent.cols && sf) {
+      this.host.event({ ev: "resize", sf, cols, cell: CELL, visible: true });
+      this.sent.cols = cols;
+    }
   }
-  renderWorker(cx) {
-    if (!checking()) {
-      const next = {...resolveFolder(this.workerProps, focused(), panes(), spaces()), kata_home:this.workerProps.kata_home};
-      if (JSON.stringify(next) !== JSON.stringify(this.workerContext) && !this.workerContextPending) {
-        this.workerContextPending = true;
-        cx.timer.after(0, cx => { this.workerContextPending = false; if (this.syncWorkerContext(cx)) this.refreshWorker(cx); });
+
+  /** State that host calls create, made outside render: scroll handles, native fields, toast timers. */
+  afterFrame(cx) {
+    this.resized(); // a width change while the surface was opening goes out now
+    const live = new Set();
+    const overlays = new Set();
+    for (const n of this.host.nodes()) {
+      if (n.k === "list") {
+        let handle = this.scrolls.get(n.id);
+        if (!handle) {
+          handle = ScrollHandle.new();
+          this.scrolls.set(n.id, handle);
+        }
+        // Only a new selection scrolls: a refresh leaves where the person scrolled to.
+        if (n.p.selected && this.selected.get(n.id) !== n.p.selected) {
+          this.selected.set(n.id, n.p.selected);
+          const at = n.c.filter((c) => !c.p.hidden).findIndex((c) => c.id === n.p.selected);
+          if (at >= 0) handle.scroll_to_item(at);
+        }
+      }
+      if ((n.k === "input" || n.k === "editor") && this.native(n)) {
+        live.add(n.id);
+        this.syncField(n);
+      }
+      if (n.k === "toast" && n.p.ttl && !this.toastsTimed.has(n.id)) {
+        this.toastsTimed.add(n.id);
+        const gone = this.toastGone; // this Pane's: a later Pane's toast of the same key is another toast
+        cx.timer.after(n.p.ttl, (cx) => {
+          gone.add(n.id);
+          cx.notify();
+        });
+      }
+      if (n.k === "overlay") {
+        overlays.add(n.id);
+        if (!this.overlayAt.has(n.id)) {
+          // An anchored overlay opens at the press that opened it, when one just did (the More button); else centred.
+          const fresh = Date.now() - this.lastPressAt < FRESH_PRESS_MS;
+          this.overlayAt.set(n.id, fresh ? { ...this.lastPress } : null);
+        }
       }
     }
-    let worker; try { worker = workerState(terminals(), this.workerContext.machine); } catch { worker = workerState(null); }
-    const state = {worker, runs:this.workerRuns, machine:this.workerContext.machine};
-    if (this.workerProps.detail) return renderWorkerDetail(state, theme(), {close:() => closeOverlay(this.workerProps.overlay)});
-    return renderWorkerRow(state, theme(), {open:() => openOverlay({mod:'kata-herdr', kind:'popup', ...WORKER_POPUP, props:{view:'worker', detail:true, ...this.workerContext}})});
-  }
-  makeOperator(cx) {
-    return createOperatorSession({exec, run, readTextFile,
-      readViews: async () => { const value = shared(VIEWS_KEY); if (value == null) return null; const views = readViews(value).views; if (views.length !== value.views.length) throw new Error('Invalid saved view records'); return views; },
-      onChange: () => cx.notify(), onCredentialRead: () => { this.lastCredentialRead = Date.now(); }, onMutation: () => setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`)}, this.context);
-  }
-  openPage(name, cx) {
-    if (this.operatorPage === name) return;
-    if (this.operatorPage) this.operatorPages.push({name: this.operatorPage, cursor: this.operator.input().cursor});
-    this.operatorPage = name;
-    const pending = this.operator.open(name); cx.spawn(async () => pending); cx.notify();
-  }
-  closePage(cx) {
-    const previous = this.operatorPages.pop();
-    if (previous) { this.operatorPage = previous.name; const pending = this.operator.open(previous.name, previous.cursor); cx.spawn(async () => pending); }
-    else { this.operator.leave(); this.operatorPage = null; this.handle.focus(); }
-    cx.notify();
-  }
-  pageIntent(intent, cx) {
-    const input = this.operator.input();
-    if (intent.type === 'back') this.closePage(cx);
-    else if (intent.type === 'refresh') cx.spawn(async () => this.operator.refresh());
-    else if (intent.type === 'move') { this.operator.select(input.cursor + intent.delta); cx.notify(); }
-    else if (intent.type === 'action') this.pageAction(intent.name, input.rows[input.cursor], cx);
-    else if (intent.type === 'cancel') this.operator.cancel();
-    else if (intent.type === 'confirm') cx.spawn(async () => this.operator.confirm());
-  }
-  pageAction(name, row, cx) {
-    if (name === 'create') { const issue = this.state.foreign || this.state.issues.find(i => i.uid === this.state.selected); this.openCard('token', {issue}); }
-    else if (name === 'revoke') this.operator.ask(row);
-    else if (name === 'switch' && row) cx.spawn(async cx => {
-      const base = this.context, generation = this.generation;
-      const result = await this.operator.stageSwitch(row.name, context => this.readSwitchInitial(context));
-      if (this.context !== base || this.generation !== generation || !result.ok) return;
-      this.resetContext(result.context); this.switchSeed = result.initial ? {...result.initial, generation: this.generation} : null; this.operator.refresh(); this.reloadList(cx, true); cx.notify();
-    });
-  }
-  async readSwitchInitial(context) {
-    const catalog = await run(exec, ['projects', 'list'], context);
-    if (!Array.isArray(catalog.projects)) throw new Error('Invalid project list response');
-    const projects = catalog.projects.filter(p => p.active !== false);
-    const filters = {status:'', owner:'', labels:[]};
-    let folderRows, diagnosis, unbound = false;
-    const rowsByQuery = {};
-    const read = collection => readCollection({readAll: async query => { const rows = await listAll(exec, context, query); rowsByQuery[JSON.stringify(query)] = rows; if (collection.view === 'folder') folderRows = rows; return rows; }, projects, collection, filters, text:'', today:localDay(new Date())});
-    try {
-      await read({view:'folder'});
-      if (!folderRows.length) diagnosis = await run(exec, ['daemon', 'diagnose'], context);
-    } catch (error) {
-      if (error.kind !== 'unbound') throw error;
-      unbound = true; await read({view:'all-open'});
-    }
-    return {catalog, rowsByQuery, diagnosis, unbound};
-  }
-  initAgentPicker(props, cx) {
-    this.pickerProps = props;
-    this.picker = {issue: props.issue, folder: props.folder, agents: null, selected: null, busy: false, loadError: null, error: null};
-    this.handle = cx.focus_handle();
-    this.pickerHandlers = {
-      select: (key, cx) => { this.picker.selected = key; cx.notify(); },
-      cancel: () => closeOverlay(props.overlay),
-      start: (key, cx) => this.startAgent(key, cx),
-      retry: cx => this.loadAgents(cx),
-    };
-    if (!checking()) { this.handle.focus(); this.loadAgents(cx); }
-  }
-  loadAgents(cx) {
-    this.picker.agents = null; this.picker.loadError = null; cx.notify();
-    cx.spawn(async cx => {
-      try { this.picker.agents = await knownAgents({on: this.pickerProps.machine}); }
-      catch (error) { this.picker.agents = null; this.picker.loadError = error.message || String(error); }
-      cx.notify();
-    });
-  }
-  selectedIssue() {
-    const s = this.state;
-    if (this.boardVisible() && s.focus === 'list') return this.boardCursor().issue;
-    return s.foreign ? (s.detail?.issue && {...s.detail.issue, qualified_id:s.foreign.qualified_id}) : s.issues.find(i => i.uid === s.selected);
-  }
-  openAgentPicker(cx) {
-    this.state.paletteNotice = null;
-    const issue = this.selectedIssue();
-    openOverlay({mod: 'kata-herdr', kind: 'popup', width: AGENT_PICKER_WIDTH, height: 360,
-      props: {agentPicker: true, issue, folder: this.context.folder, machine: this.context.machine, kata_home: this.context.kata_home, daemon: this.context.daemon, space: this.space}});
-  }
-  startAgent(key, cx) {
-    const s = this.picker, issue = s.issue;
-    const agent = installedAgents(s).find(a => a.key === key);
-    if (!canStart(s) || !agent) return;
-    s.busy = true; s.error = null; cx.notify();
-    cx.spawn(async cx => {
-      try {
-        const latest = (await run(exec, showArgs(issue.qualified_id), {folder: this.pickerProps.folder, machine: this.pickerProps.machine, kata_home: this.pickerProps.kata_home, daemon: this.pickerProps.daemon})).issue;
-        if (!latest || latest.uid !== issue.uid || latest.status !== 'open') { if (latest?.uid === issue.uid) s.issue = {...latest, qualified_id: issue.qualified_id}; throw new Error(latest?.status === 'closed' && latest.uid === issue.uid ? 'This Issue is closed.' : 'Issue is no longer available.'); }
-        const resolved = {...latest, qualified_id: issue.qualified_id};
-        runCommand('tab.new', {name: agentTabName(resolved), ...(this.pickerProps.space ? {space: this.pickerProps.space} : {}), ...(this.pickerProps.folder ? {folder: this.pickerProps.folder} : {}), argv: agent.run, task: agentTask(resolved, this.pickerProps.daemon)});
-        closeOverlay(this.pickerProps.overlay);
-      } catch (error) { s.error = error.message || String(error); }
-      finally { s.busy = false; cx.notify(); }
-    });
-  }
-  recoverContext(cx, addressed = false) {
-    const focus = focused();
-    if (addressed && focus?.pane) this.ownPane = focus.pane;
-    if (!this.recoverable) return;
-    if (!focus?.pane || !(addressed || this.handle.is_focused() || this.ownPane === focus.pane)) return;
-    const location = recoveredFolder(this.props, focus, panes(), spaces());
-    if (!location || location.folder === this.context.folder && location.machine === this.context.machine) return;
-    const collection = this.state.collection, filters = this.state.filters, text = this.state.text;
-    this.resetContext({...this.context, ...location});
-    if (!this.unboundContext) Object.assign(this.state, {collection, filters, text});
-    if (this.operatorPage) this.operator?.refresh();
-    if (this.unboundContext) { this.state.collection = {view: 'folder'}; this.unboundContext = false; }
-    this.recoverable = false;
-    Object.assign(this.state, {project: '', folderProject: null, issues: [], rows: [], selected: null, folded: new Set(), detail: null, detailError: null, error: null, lastOk: null});
-    cx.notify();
-    this.reloadList(cx, true);
-    return true;
-  }
-  refresh(cx) { if (!this.recoverContext(cx)) this.reloadList(cx, true); }
-  tick(cx) {
-    // The host does not expose pane visibility; an open Credentials page polls even when hidden.
-    if (this.operatorPage === 'credentials' && Date.now() - (this.lastCredentialRead || 0) >= 30000) { this.lastCredentialRead = Date.now(); cx.spawn(async () => this.operator.refresh()); }
-    if (this.layoutBoard) { this.syncBoardContext(cx); this.reloadList(cx, true); return; }
-    const minute = Math.floor(Date.now() / 60000);
-    if (minute !== this.minute) { this.minute = minute; cx.notify(); }
-    if (this.unboundContext || ['folder', 'project'].includes(this.state.collection?.view) || Date.now() - (this.lastAggregateRead || 0) >= 30000) this.reloadList(cx);
-  }
-  initCard(props, cx) {
-    this.card = props.card === 'open-issue' ? new OpenIssueCard(props, cx) : props.card === 'filter' ? new FilterCard(props, cx) : props.card === 'view' ? new ViewCard(props, cx) : openCard(props, cx);
-    this.cardProps = props;
-    this.context = {folder: props.folder, machine: props.machine, kata_home: props.kata_home, daemon: props.daemon};
-    this.cardStatus = {busy: false, error: null, notice: null, remedy: null};
-  }
-  async close() { this.operator?.leave(); this.card?.release(); releaseMenu(this.state?.menu); this.search?.release(); }
-  async commit(action, args, context, issue, reply) {
-    let result;
-    try { result = await run(exec, args, context); }
-    catch (error) {
-      if (error.exitCode == null || error.code === 'daemon_unavailable') setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
-      throw error;
-    }
-    setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
-    notify({title: successTitle(reply ? 'reply' : action, result.issue || issue), level: 'success'});
-    return result;
-  }
-  saveCard(cx) {
-    const card = this.card, status = this.cardStatus;
-    if (status.busy || status.completed || card.kind === 'token' && status.outcomeUnknown) return;
-    status.error = null;
-    const invalid = card.invalid();
-    if (invalid) { status.error = invalid; cx.notify(); return; }
-    const data = card.values();
-    if (card.kind === 'token' && this.completedTokenDrafts?.has(JSON.stringify(data))) {
-      status.notice = 'This token was already created. Change the draft before creating another token.'; cx.notify(); return;
-    }
-    if (card.kind === 'filter' || card.kind === 'view') {
-      try {
-        if (card.kind === 'view') setShared(VIEWS_KEY, saveView(shared(VIEWS_KEY), data.view, data.previousName));
-        setShared('kata-herdr.collection-result', {target: this.cardProps.target, nonce: Math.random(), kind: card.kind, data});
-        closeOverlay(this.cardProps.overlay);
-      } catch (error) { status.error = error.message || String(error); cx.notify(); }
-      return;
-    }
-    if (card.kind === 'open-issue') {
-      const typed = card.value?.('ref') ?? data.ref;
-      const changed = () => (card.value?.('ref') ?? card.values().ref) !== typed;
-      status.notice = null; status.busy = true; cx.notify();
-      cx.spawn(async cx => {
-        try {
-          await run(exec, showArgs(data.ref), this.context);
-          runCommand('pane.split', {pane: this.cardProps.pane, direction: 'right', mod: 'kata-herdr', props: {...(this.context.folder ? {folder: this.context.folder} : {}), machine: this.context.machine, ...(this.context.daemon ? {daemon: this.context.daemon} : {}), space: this.cardProps.space, issue: data.ref}});
-          if (changed()) status.notice = 'Issue opened. Your changed reference is ready to open.';
-          else closeOverlay(this.cardProps.overlay);
-        } catch (error) {
-          if (changed()) status.notice = `Could not open ${data.ref}: ${error.message || String(error)}. Your changed reference is still here.`;
-          else status.error = error.message || String(error);
+    // An overlay that closed opens again where its next press is: every card's menu has the same id.
+    for (const id of this.overlayAt.keys()) if (!overlays.has(id)) this.overlayAt.delete(id);
+    let lostKeyboard = false;
+    for (const [id, f] of this.fields) {
+      if (!live.has(id)) {
+        f.state.release();
+        this.fields.delete(id);
+        if (this.fieldKeyboard === id) {
+          this.fieldKeyboard = null;
+          lostKeyboard = true;
         }
-        finally { status.busy = false; cx.notify(); }
+      }
+    }
+    // Move the keyboard between the Pane and its focused field only while this view has it: a frame never takes the keyboard
+    // from another pane. A field under a modal overlay is drawn, not edited, so the view takes the keyboard meanwhile.
+    if (this.handle.is_focused() || this.fieldKeyboard || lostKeyboard) {
+      const f = this.host.focus && this.editable(this.host.focus) && this.fields.get(this.host.focus);
+      if (f && this.fieldKeyboard !== this.host.focus) f.state.focus();
+      else if (!f && (this.fieldKeyboard || lostKeyboard)) this.handle.focus();
+    }
+  }
+
+  /** Whether the field with this id takes edits now: one on an overlay only while that overlay is on top; any other unless a modal overlay shows. */
+  editable(id) {
+    const on = (n) => n.id === id || (n.c ?? []).some(on);
+    const layer = this.host.region("layer");
+    const top = this.topOverlay();
+    if (layer && on(layer)) return !top || on(top); // a field on an overlay under the top one is drawn, not edited
+    return !this.modalShown();
+  }
+
+  // Native fields. A field without a mode takes Tern's native editing (the Pane announces the edit feature): GPUI edits the
+  // text and each change goes to the Pane as an edit event. A field with a mode (every single-line input of tern-kata) is
+  // edited by the Pane from keys, so it is drawn, not edited.
+
+  native(n) {
+    return !n.p.mode && !n.p.readonly;
+  }
+
+  syncField(n) {
+    let f = this.fields.get(n.id);
+    const text = n.p.text ?? "";
+    if (!f) {
+      const multi = n.k === "editor";
+      const opts = { placeholder: str(n.p.placeholder), value: text };
+      const state = multi ? TextareaState.new({ ...opts, rows: Math.min(n.p.maxLines || 8, 8) }) : InputState.new(opts);
+      if (multi) state.set_auto_grow(3, n.p.maxLines || 12);
+      f = { state, multi, paneText: text, pending: [], lastEditAt: 0 };
+      this.fields.set(n.id, f);
+      this.place(f, n);
+      state.on("change", () => this.fieldChanged(n.id));
+      state.on("focus", () => {
+        this.fieldKeyboard = n.id;
+        if (this.host?.focus !== n.id) this.renderer.send({ ev: "focus", id: n.id });
+      });
+      state.on("blur", () => {
+        if (this.fieldKeyboard === n.id) this.fieldKeyboard = null;
       });
       return;
     }
-    if (card.kind === 'token') {
-      const draft = card.draftSignature?.() ?? JSON.stringify(data);
-      status.busy = true; status.error = null; cx.notify();
-      cx.spawn(async cx => {
-        try {
-          await createToken((args, context) => run(exec, args, context), this.context, data);
-          setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
-          const signature = JSON.stringify(data);
-          (this.completedTokenDrafts ||= new Set()).add(signature);
-          if ((card.draftSignature?.() ?? JSON.stringify(card.values())) === draft) closeOverlay(this.cardProps.overlay);
-          else { status.busy = false; status.notice = 'Token created. Your changed draft has been kept; review it before creating another token.'; cx.notify(); }
-        } catch (error) {
-          if (uncertainWrite(error)) { status.outcomeUnknown = true; setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`); }
-          status.error = safeError(error, 'create').message; status.busy = false; cx.notify();
-        }
-      }); return;
+    // Only a change of the Pane's text counts: a frame that changes something else repeats the last text, which may be older
+    // than what was typed since.
+    if (text === f.paneText) return;
+    f.paneText = text;
+    // The Pane echoes each edit back as the field's text, in order: an echo of a value already typed past is not applied, or
+    // it would undo the keys typed since.
+    if (Date.now() - f.lastEditAt >= ECHO_MS) f.pending = [];
+    const echo = f.pending.indexOf(text);
+    if (echo >= 0) {
+      f.pending.splice(0, echo + 1);
+      return;
     }
-    const signature = JSON.stringify(data);
-    if (this.createdIssue && this.createdIssue !== signature) {
-      this.createdIssue = signature;
-      status.notice = 'The earlier Issue was created. Create a new Issue with this draft?';
-      status.remedy = 'Create new Issue'; this.noticeSignature = signature;
-      cx.notify(); return;
+    f.pending = [];
+    if (text === f.state.value()) return;
+    f.applying = true;
+    f.state.set_value(text); // the Pane changed the text itself (a clear, an undo)
+    this.place(f, n);
+    f.applying = false;
+  }
+
+  /** Puts the field's caret and selection where the Pane says. */
+  place(f, n) {
+    const end = (n.p.text ?? "").length;
+    const cursor = Math.min(n.p.cursor ?? end, end);
+    const anchor = Math.min(n.p.anchor ?? cursor, end);
+    f.state.set_selected_range({ start: Math.min(cursor, anchor), end: Math.max(cursor, anchor) });
+  }
+
+  fieldChanged(id) {
+    const f = this.fields.get(id);
+    if (!f || !this.host || f.applying) return;
+    const now = f.state.value();
+    const old = f.pending.length ? f.pending[f.pending.length - 1] : f.paneText;
+    if (now === old) return;
+    let from = 0;
+    while (from < old.length && from < now.length && old[from] === now[from]) from++;
+    let tail = 0;
+    while (tail < old.length - from && tail < now.length - from && old[old.length - 1 - tail] === now[now.length - 1 - tail]) tail++;
+    // Never cut a surrogate pair: the Pane refuses an edit whose ends fall inside one.
+    if (from > 0 && isHigh(old.charCodeAt(from - 1))) from--;
+    if (tail > 0 && isLow(old.charCodeAt(old.length - tail))) tail--;
+    const cursor = f.state.selected_range().end;
+    this.renderer.send({ ev: "edit", id, from, to: old.length - tail, text: now.slice(from, now.length - tail), cursor, len: old.length });
+    f.pending.push(now);
+    f.lastEditAt = Date.now();
+  }
+
+  field(n, t) {
+    const p = n.p;
+    const focusedHere = this.host.focus === n.id;
+    const f = this.fields.get(n.id);
+    const ring = focusedHere ? t.accent : tone(t, p.tone) ?? t.border;
+    if (f && !this.renderer.inert) {
+      const el = f.multi ? Textarea.new(f.state).min_h(LINE_PX * 3).py(4) : Input.new(f.state).h(26);
+      return el.id(n.id).w_full().flex_none().px(8).rounded(6).border_1().border_color(ring).bg(t.raised).text_color(t.foreground);
     }
-    this.createdIssue = null;
-    if (this.sentComment && this.sentComment !== signature) {
-      this.sentComment = signature;
-      status.notice = 'The earlier comment was sent. Post this draft as a new comment?';
-      status.remedy = 'Post as new comment'; this.noticeSignature = signature;
-      cx.notify(); return;
+    // Drawn, with the caret and selection where the Pane says.
+    const text = str(p.text);
+    const cursor = p.cursor ?? text.length;
+    const anchor = p.anchor ?? cursor;
+    const [a, b] = [Math.min(cursor, anchor), Math.max(cursor, anchor)];
+    const caret = () => div().w(1).h(16).bg(t.accent);
+    let line = h_flex().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().items_center()
+      .when(!!p.mono, (e) => e.font_family(settings().font_family));
+    if (!text) {
+      line = line.when(focusedHere, (e) => e.child(caret())).child(h_flex().text_color(t.dim).children(this.renderer.spans(p.placeholder, t)));
+    } else {
+      line = line.child(div().child(text.slice(0, a)))
+        .when(focusedHere && cursor === a, (e) => e.child(caret()))
+        .when(b > a, (e) => e.child(div().bg(t.selection ?? t.selected).child(text.slice(a, b))))
+        .when(focusedHere && cursor === b && b > a, (e) => e.child(caret()))
+        .child(div().child(text.slice(b)))
+        .when(!!p.ghost, (e) => e.child(div().text_color(t.dim).child(p.ghost)));
     }
-    this.sentComment = null;
-    const guard = card.kind === 'edit' || card.kind === 'close' ? card.guard() : null;
-    const replay = this.pendingRequest && (this.pendingRequest.signature === signature || card.kind === 'create' || card.kind === 'close' || card.kind === 'comment') ? this.pendingRequest : null;
-    if (replay && replay.signature !== signature && this.retryConfirmation !== signature) {
-      this.retryConfirmation = signature;
-      status.notice = card.kind === 'create'
-        ? 'The earlier Issue may already exist. Retry sends the earlier text; your changed draft stays here.'
-        : card.kind === 'close'
-          ? 'The Issue may already be closed. Retry sends the earlier close message; your changed draft stays here.'
-          : 'The earlier comment may already have been sent. Retry sends the earlier text; your changed draft stays here.';
-      status.remedy = 'Retry previous request'; this.noticeSignature = signature;
-      cx.notify(); return;
+    let el = h_flex().id(n.id).flex_none().gap(6).px(8).rounded(6).border_1().border_color(ring).bg(t.raised).items_center()
+      .when(n.k === "editor", (e) => e.min_h(26 * 2).items_start().py(4)).when(n.k !== "editor", (e) => e.h(26))
+      .when(!!p.icon, (e) => e.child(this.renderer.icon(p.icon, t, 13, t.muted)))
+      .when(!!p.prefix, (e) => e.child(div().font_family(settings().font_family).text_color(t.muted).child(p.prefix)))
+      .when(Array.isArray(p.prompt), (e) => e.children(this.renderer.spans(p.prompt, t)))
+      .child(line)
+      .when(!!p.unit || !!p.suffix, (e) => e.child(div().font_family(settings().font_family).text_color(t.muted).child(p.unit || p.suffix)));
+    if (this.renderer.inert) return el;
+    el = el.when(!!p.clear && !!text, (e) => e.child(div().id(`${n.id}.clear`).cursor_pointer().text_color(t.muted)
+      .on_click(() => this.renderer.send({ ev: "action", id: n.id, act: "clear" })).child("⊗")));
+    for (const b of p.buttons ?? []) {
+      if (!b.act) continue;
+      el = el.child(h_flex().id(`${n.id}.b.${b.act}`).gap(4).px(6).h(20).items_center().rounded(5).border_1().border_color(t.border)
+        .when(!!b.disabled, (e) => e.opacity(0.5))
+        .when(!b.disabled, (e) => e.cursor_pointer().on_click(() => this.renderer.send({ ev: "action", id: n.id, act: b.act })))
+        .when(!!b.icon, (e) => e.child(this.renderer.icon(b.icon, t, 12)))
+        .when(!!b.text, (e) => e.child(b.text)));
     }
-    this.retryConfirmation = null;
-    const duplicate = this.duplicate?.signature === signature;
-    if (!duplicate) this.duplicate = null;
-    status.notice = null; status.remedy = null; status.busy = true; cx.notify();
-    cx.spawn(async cx => {
-      let request = replay;
-      try {
-        if (card.kind === 'edit' || (card.kind === 'close' && !request)) {
-          const latest = (await run(exec, showArgs(data.ref), this.context)).issue;
-          const changed = changedFields(card.shown, latest, guard);
-          if (changed.length) {
-            for (const key of changed) card.shown[key] = latest[key];
-            status.notice = conflictNotice(card.kind, changed, card.issue);
-            status.remedy = remedyLabel(card.kind, card.issue);
-            this.noticeSignature = signature;
-            return;
-          }
-          if (card.kind === 'close') data.revision = latest.revision;
-        }
-        if (!request) {
-          if (card.kind === 'create' && (data.parent || this.cardProps.projectUid)) {
-            const parent = data.parent ? (await run(exec, showArgs(data.parent), this.context)).issue : null;
-            if (data.parent && !parent?.project_uid) throw new Error('Cannot resolve parent project');
-            const catalog = await run(exec, ['projects', 'list'], this.context);
-            const project = activeProject(catalog.projects || [], parent?.project_uid || this.cardProps.projectUid);
-            if (!project) throw new Error('Project is no longer active');
-            data.project = project.name;
-          }
-          const key = `herdr-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-          const args = actionArgs(card.kind, {...data, idempotencyKey: key, forceNew: duplicate});
-          request = {signature, args, context: {...this.context}, issue: this.cardProps.issue, reply: Boolean(data.reply)};
-        }
-        const result = await this.commit(card.kind, request.args, request.context, request.issue, request.reply);
-        this.pendingRequest = null; this.duplicate = null;
-        if (JSON.stringify(card.values()) === request.signature) closeOverlay(this.cardProps.overlay);
-        else if (card.kind === 'edit') card.accept(data, result.issue);
-        else if (card.kind === 'create') {
-          this.createdIssue = true;
-          status.notice = `${successTitle('create', result.issue)}. Your changed draft is here; saving it makes a new Issue.`;
-          this.noticeSignature = JSON.stringify(card.values());
-        }
-        else if (card.kind === 'close') {
-          status.completed = true;
-          this.noticeSignature = null;
-          status.notice = `${successTitle('close', result.issue || request.issue)}. Your later text is here to copy; it was not saved.`;
-        }
-        else if (card.kind === 'comment') {
-          this.sentComment = true;
-          status.notice = 'Comment sent. Your changed draft is still here.';
-          this.noticeSignature = JSON.stringify(card.values());
-        }
-      } catch (error) {
-        status.error = error.message || String(error);
-        this.pendingRequest = request && uncertain(error) ? request : null;
-        if (card.kind === 'create' && error.exitCode != null && error.code === 'duplicate_candidates') {
-          this.duplicate = {signature};
-          status.notice = duplicateNotice(error.candidates);
-          status.remedy = remedyLabel('create'); this.noticeSignature = signature;
-          status.error = null;
-        }
-      } finally { status.busy = false; cx.notify(); }
+    return el.cursor_text().on_click(() => {
+      if (!focusedHere) this.renderer.send({ ev: "focus", id: n.id });
     });
   }
-  openIssueCard(pane, space) {
-    openOverlay({mod: 'kata-herdr', kind: 'dialog', modal: true, width: CARD_WIDTH, height: 0.8, props: {card: 'open-issue', project: this.state.project, ...this.context, space, pane}});
-  }
-  openCard(kind, target = {}) {
-    const props = cardProps(kind, target);
-    openOverlay({mod: 'kata-herdr', kind: 'dialog', modal: true, width: CARD_WIDTH, height: 0.8,
-      props: {...props, ...this.context, ...(kind === 'create' && this.state.collection?.view === 'project' ? {projectUid: this.state.collection.projectUid} : {})}});
-  }
-  quickWrite(action, issue, cx) {
-    if (!issue) return;
-    if (this.writeBusy) { notify({title: 'Another Issue action is still running', level: 'error'}); return; }
-    this.writeBusy = true;
-    cx.spawn(async cx => {
-      try {
-        await this.commit(action, actionArgs(action, {ref: issue.qualified_id || issue.short_id}), this.context, issue, false);
-      } catch (error) { notify({title: failureTitle(action, issue), body: error.message || String(error), level: 'error'}); }
-      finally { this.writeBusy = false; }
-    });
-  }
-  act(action, cx, reply, fromDetail = false) {
-    const s = this.state, selected = this.selectedIssue(), detail = s.detail?.issue;
-    const issue = selected && (s.foreign || fromDetail) && detail?.uid === selected.uid ? {...selected, ...detail, qualified_id: selected.qualified_id || detail.qualified_id} : selected;
-    if (action === 'create') { this.openCard('create'); return; }
-    if (!issue) return;
-    if (action === 'child') { this.openCard('create', {parent: issue}); return; }
-    if (action === 'claim' && (issue.owner || issue.status === 'closed') || action === 'close' && issue.status === 'closed' || action === 'reopen' && issue.status !== 'closed') return;
-    if (action === 'claim' || action === 'reopen') { this.quickWrite(action, issue, cx); return; }
-    if (action === 'reply') { if (reply) this.openCard('comment', {issue, reply}); return; }
-    if (['edit', 'close', 'comment'].includes(action)) {
-      this.openCard(action, {issue});
+
+  // Keys go to the Pane as pty input, as Tern sends them. While a native field has the keyboard it edits the text itself and
+  // keeps its editing chords (FIELD_CHORDS); the keys the Pane acts on around a field (Escape, Tab, other Ctrl and platform
+  // chords, Enter in a one-line field) still go to the Pane. Copy, cut and select-all on the platform key stay with Herdr
+  // everywhere, and outside a field paste (platform+V, Ctrl+Shift+V) goes to the Pane as a bracketed paste, which is how Tern
+  // delivers one.
+  key(e, cx) {
+    if (this.reopen) {
+      this.reopen();
+      return;
     }
-  }
-  rebuild() {
-    const s = this.state;
-    s.rows = (s.groups || []).flatMap(group => {
-      const single = s.groups.length === 1 && (group.id === 'inbox' || group.id === 'project' || group.id === 'folder');
-      return [...(single ? [] : [{kind: 'group', id: `group:${group.id}`, title: group.title, count: group.issues.length}]), ...flatten(nest(group.issues, true), s.folded)];
-    });
-  }
-  invalidate(cx) {
-    const s = this.state, saved = s.views?.find(v => v.name === s.activeView);
-    if (saved && (JSON.stringify(saved.filters) !== JSON.stringify(s.filters) || saved.text !== s.text)) s.activeView = null;
-    this.generation++; this.reloadList(cx, true);
-  }
-  openCollection(key, cx, activeView = null) {
-    this.link = null;
-    this.detailVersion++;
-    this.unboundContext = false;
-    if (this.board) { this.board.empty = null; this.board.drag = null; }
-    const s = this.state; s.collection = {...key};
-    if (s.activeView && !activeView) { s.filters = {status: '', owner: '', labels: []}; s.text = ''; }
-    if (!activeView) s.filters = compatibleFilters(s.filters, key);
-    s.activeView = activeView; s.selected = null; s.foreign = null; s.detail = null; s.detailError = null; s.issues = []; s.rows = []; s.groups = []; s.counts = {shown: 0, total: 0};
-    this.invalidate(cx); cx.notify();
-  }
-  readSharedViews() {
-    try { this.state.views = readViews(shared(VIEWS_KEY)).views; this.state.viewsError = null; }
-    catch (error) { this.state.views = []; this.state.viewsError = error.message || String(error); }
-    const s = this.state, saved = s.views.find(view => view.name === s.activeView);
-    if (s.activeView && (!saved || saved.base.view !== s.collection.view || saved.base.projectUid !== s.collection.projectUid || JSON.stringify(saved.filters) !== JSON.stringify(s.filters) || saved.text !== s.text)) s.activeView = null;
-  }
-  openCollectionCard(kind, cx, previous = null) {
-    this.readSharedViews();
-    if (kind === 'view' && !previous && this.state.collection?.view === 'folder' && (!this.state.folderProject || this.state.error || this.state.loading)) {
-      notify({title: 'Cannot save view', body: 'The folder project could not be resolved. Refresh and try again.', level: 'error'}); return;
+    const m = e.modifiers ?? {};
+    const k = (e.key ?? "").toLowerCase();
+    const paste = k === "v" && (m.platform || (m.control && m.shift));
+    if (paste) {
+      const text = cx.read_from_clipboard();
+      if (text && !this.fieldKeyboard) this.write("i", `\x1b[200~${text}\x1b[201~`);
+      return;
     }
-    openOverlay({mod: 'kata-herdr', kind: 'dialog', modal: true, width: CARD_WIDTH, height: 0.8,
-      props: {card: kind, target: this.instance, base: this.state.collection?.view === 'folder' && this.state.folderProject ? {view: 'project', projectUid: this.state.folderProject.uid} : this.state.collection, folderProject: this.state.folderProject, filters: this.state.filters, text: this.state.text, previous, names: this.state.views.map(v => v.name), projects: this.state.projects, ...this.context}});
-  }
-  select(issue, cx) {
-    if (issue && this.board) this.board.empty = null;
-    if (!issue || (this.state.selected === issue.uid && !this.state.foreign)) return;
-    this.detailVersion++;
-    this.state.foreign = null; this.state.selected = issue.uid; this.state.detail = null; this.state.detailError = null;
-    this.state.commentIndex = 0;
-    this.reloadDetail(cx);
-    this.scrollToIssue(issue);
-    cx.notify();
-  }
-  scrollToIssue(issue) {
-    const index = this.state.rows.findIndex(row => row.issue?.uid === issue.uid);
-    if (index >= 0) this.state.listScroll.scroll_to_item(index);
-  }
-  toggle(issue, cx) {
-    const folded = this.state.folded;
-    if (folded.has(issue.uid)) folded.delete(issue.uid); else folded.add(issue.uid);
-    this.rebuild();
-    const visible = this.state.rows.filter(row => row.issue).map(row => row.issue.uid);
-    if (!visible.includes(this.state.selected)) { const next = visibleRows(this.state.issues, this.state.rows, this.state.selected).selected; this.select(this.state.issues.find(i => i.uid === next), cx); }
-    cx.notify();
-  }
-  reveal(issue) {
-    reveal(this.state.issues, issue, this.state.folded);
-    this.rebuild();
-  }
-  back(cx) {
-    if (this.state.foreign) {
-      this.detailVersion++;
-      this.state.foreign = null; this.state.detail = null; this.state.detailError = null;
-      this.reloadDetail(cx);
+    if (m.platform && (k === "c" || k === "x" || k === "a")) return;
+    const f = this.fieldKeyboard && this.fields.get(this.fieldKeyboard);
+    if (f) {
+      const editing = (m.control || m.platform) && FIELD_CHORDS.has(k);
+      const pass = !editing && (e.key === "escape" || e.key === "tab" || m.control || m.platform || (e.key === "enter" && !f.multi));
+      if (!pass) return;
     }
-    this.state.focus = 'list'; cx.notify();
+    // A character typed with Alt (Option, AltGr) is text, not an Alt chord: the key's own letter would be the chord.
+    const typed = e.key_char && !m.control && !m.platform && e.key !== "enter" && e.key !== "tab" && (!m.alt || e.key_char !== e.key);
+    const bytes = typed ? e.key_char : encodeKey(e.key, m);
+    if (bytes) this.write("i", bytes);
   }
-  follow(ref, cx) {
-    const qualified = ref?.qualified_id || (typeof ref === 'string' ? ref : null);
-    const issue = this.state.issues.find(i => (ref?.uid && i.uid === ref.uid) || (qualified && i.qualified_id === qualified) || (typeof ref === 'string' && !ref.includes('#') && i.short_id === ref));
-    if (issue) { this.reveal(issue); this.select(issue, cx); this.state.focus = 'detail'; cx.notify(); return; }
-    if (qualified) {
-      this.detailVersion++;
-      this.state.foreign = {qualified_id: qualified, short_id: ref?.short_id || qualified.split('#').pop()};
-      this.state.detail = null; this.state.detailError = null; this.state.focus = 'detail';
-      this.reloadDetail(cx); cx.notify();
-    }
+
+  // Context menus: a right press on a node with actions.menu opens its entries at the pointer; a choice sends the entry's act.
+
+  openMenu(node, entries, e, item = null) {
+    const x = e.position.x - this.origin.x;
+    const y = e.position.y - this.origin.y;
+    this.menu = { node, entries: entries.filter((en) => !(typeof en === "object" && en?.hidden)), item, x, y };
   }
-  syncBoardContext(cx) {
-    if (this.explicitLocation) return false;
-    const next = {...resolveFolder({}, focused(), panes(), spaces()), kata_home:this.context.kata_home};
-    if (next.folder === this.context.folder && next.machine === this.context.machine) next.daemon = this.context.daemon;
-    if (JSON.stringify(next) === JSON.stringify(this.context)) return false;
-    this.resetContext(next); if (this.operatorPage) this.operator?.refresh();
-    cx.notify(); return true;
-  }
-  resetContext(next) {
-    this.context = next; this.operator?.setContext(next); this.generation++; this.detailVersion++; this.navigationVersion = (this.navigationVersion || 0) + 1;
-    this.pages = {}; this.returnState = null; this.switchSeed = null;
-    Object.assign(this.state, {collection: null, activeView: null, views: [], viewsError: null, projects: [], folderProject: null, projectRow: null, filters: {status:'', owner:'', labels:[]}, text:'', issues: [], groups: [], rows: [], selected: null, folded: new Set(), detail: null, detailError: null, foreign: null, lastOk: null, error: null, project: ''});
-    if (this.board) Object.assign(this.board, {empty: null, drag: null, notice: null});
-  }
-  reloadList(cx, manual = false) {
-    if (this.listBusy) { if (manual) this.listQueued = true; return; }
-    this.listBusy = true; if (!this.state.lastOk || manual) { this.state.loading = true; cx.notify(); }
-    const generation = this.generation, context = {...this.context};
-    const seed = this.switchSeed?.generation === generation ? this.switchSeed : null; this.switchSeed = null;
-    const current = () => generation === this.generation && JSON.stringify(context) === JSON.stringify(this.context);
-    cx.spawn(async cx => {
-      let resolvedLinkVersion = null;
-      try {
-        const link = this.link;
-        const [catalogRead, linked] = link
-          ? await Promise.all([seed ? Promise.resolve({value: seed.catalog}) : run(exec, ['projects', 'list'], context).then(value => ({value}), error => ({error})), run(exec, showArgs(link), context).then(value => ({value}), error => ({error}))])
-          : [{value: seed?.catalog ?? await run(exec, ['projects', 'list'], context)}, null];
-        if (!current()) return;
-        let linkedSelected = false;
-        if (link && this.link === link && linked?.value?.issue?.short_id && linked.value.issue.project_uid) {
-          const issue = linked.value.issue;
-          this.link = null; this.detailVersion++; resolvedLinkVersion = this.detailVersion;
-          this.state.foreign = {qualified_id: link, short_id: issue.short_id, linkedUid: issue.uid, projectUid: issue.project_uid};
-          this.state.detail = linked.value; this.state.detailError = null; this.state.commentIndex = 0; this.state.focus = 'detail';
-          this.state.collection = {view: 'project', projectUid: issue.project_uid};
-          linkedSelected = true;
-        }
-        if (catalogRead.error) throw catalogRead.error;
-        const catalog = catalogRead.value;
-        const projects = (catalog.projects || []).filter(p => p.active !== false);
-        const linkedProject = linked?.value && projects.find(p => p.uid === linked.value.issue?.project_uid);
-        let collection = linkedProject ? {view: 'project', projectUid: linkedProject.uid} : this.unboundContext ? {view:'folder'} : this.state.collection || {view: 'folder'};
-        if (['today', 'upcoming', 'deadlines'].includes(collection.view)) {
-          await requirePlanningDates(exec, context);
-          if (!current()) return;
-        }
-        const filters = this.state.filters, text = this.state.text;
-        let actor = '';
-        if (filters.owner === '@me') { const identity = await run(exec, ['whoami'], context); actor = identity.actor; }
-        this.pages ||= {};
-        let folderRows;
-        const read = (key, cached) => readCollection({readAll: async query => {
-          const rows = cached ?? seed?.rowsByQuery[JSON.stringify(query)] ?? await listAll(exec, context, query, this.pages[JSON.stringify(query)] ||= {limit: 0});
-          if (key.view === 'folder') folderRows = rows;
-          return rows;
-        }, projects, collection: key, filters, text, actor, today: localDay(new Date())});
-        let result;
-        let folderProject = null;
-        try {
-          if (seed?.unbound && collection.view === 'folder') throw {kind:'unbound'};
-          result = await read(collection);
-        }
-        catch (error) {
-          if (!current()) return;
-          if (collection.view !== 'folder' || error.kind !== 'unbound') throw error;
-          this.unboundContext = true; collection = {view: 'all-open'}; result = await read(collection);
-        }
-        if (!current()) return;
-        if (collection.view === 'folder') {
-          const uid = folderRows.length
-            ? (folderRows.every(row => row.project_uid && row.project_uid === folderRows[0].project_uid) ? folderRows[0].project_uid : null)
-            : (seed?.diagnosis ?? await run(exec, ['daemon', 'diagnose'], context)).project_uid;
-          folderProject = activeProject(projects, uid);
-          if (folderProject && this.layoutBoard && this.board.enabled) {
-            collection = {view:'project', projectUid:folderProject.uid};
-            const totalUnknown = result.total === null;
-            result = await read(collection, folderRows);
-            if (totalUnknown) result.total = null;
-          }
-        }
-        if (!current()) return;
-        const previousLane = this.boardVisible() ? this.boardCursor().lane : null;
-        const s = this.state; s.projects = projects; s.collection = collection;
-        if (folderProject) s.folderProject = folderProject;
-        s.projectRow = collection.view === 'project' ? projects.find(p => p.uid === collection.projectUid) : null;
-        if (collection.view === 'folder') { s.folderProject = folderProject; this.unboundContext = false; }
-        if (!['folder', 'project'].includes(collection.view)) this.lastAggregateRead = Date.now();
-        const changed = JSON.stringify(s.groups) !== JSON.stringify(result.groups);
-        s.issues = result.issues; s.groups = result.groups; s.counts = {shown: result.issues.length, total: result.total};
-        if (changed) this.rebuild();
-        const retained = s.foreign;
-        if (retained?.linkedUid && collection.view === 'project' && collection.projectUid === retained.projectUid) {
-          const row = s.issues.find(i => i.uid === retained.linkedUid && i.project_uid === retained.projectUid);
-          if (row) { this.detailVersion++; s.foreign = null; s.selected = row.uid; this.reveal(row); this.scrollToIssue(row); }
-        }
-        if (!linkedSelected && link && this.link === link) {
-          this.link = null;
-          notify({title: 'Could not open Issue', body: linked?.error?.message || 'Issue project is unavailable.', level: 'error'});
-        }
-        if (linkedSelected) { /* the resolving show already supplied detail */ }
-        else if (s.foreign) { if (!s.issues.some(i => i.uid === s.selected)) s.selected = null; this.reloadDetail(cx); }
-        else if (!s.issues.some(i => i.uid === s.selected)) {
-          s.selected = null; s.detail = null;
-          const column = this.boardVisible() && previousLane != null ? this.boardColumns().find(c => c.key === previousLane) : null;
-          if (column) { if (column.issues.length) this.select(column.issues[0], cx); else this.board.empty = column.key; }
-          else if (s.issues.length && this.board?.empty == null) this.select(s.rows.find(row => row.issue)?.issue, cx);
-        } else { if (changed && !s.rows.some(row => row.issue?.uid === s.selected)) this.reveal(s.issues.find(i => i.uid === s.selected)); this.reloadDetail(cx); }
-        s.project = result.project?.name || (collection.view === 'folder' ? s.folderProject?.name : '') || ''; s.lastOk = Date.now(); s.error = null;
-      } catch (error) {
-        if (current()) {
-          this.state.error = error?.kind ? error : {kind: 'other', message: error.message || String(error)};
-          if (error?.code === 'daemon_api_too_old' && ['today','upcoming','deadlines'].includes(this.state.collection?.view)) {
-            Object.assign(this.state, {issues:[], groups:[], rows:[], selected:null, detail:null, lastOk:null});
-          } else if (resolvedLinkVersion === null || resolvedLinkVersion !== this.detailVersion) this.reloadDetail(cx);
-        }
+
+  menuView(t) {
+    const menu = this.menu;
+    const rows = [];
+    const entry = (en, depth) => {
+      if (en === "-" || en?.sep) {
+        rows.push(div().flex_none().h(1).my(3).bg(t.border));
+        return;
       }
-      finally {
-        this.listBusy = false; this.state.loading = false; cx.notify();
-        if (this.listQueued) { this.listQueued = false; this.reloadList(cx); }
+      if (typeof en === "object" && en?.header) {
+        rows.push(div().flex_none().px(8).pt(4).text_size(11).text_color(t.dim).child(str(en.header)));
+        return;
       }
-    });
-  }
-  reloadDetail(cx) {
-    if (this.detailBusy) { this.detailQueued = true; return; }
-    const issue = this.state.foreign || this.state.issues.find(i => i.uid === this.state.selected); if (!issue) return;
-    const target = issue.qualified_id || issue.short_id, generation = this.generation, detailVersion = this.detailVersion, context = {...this.context};
-    this.detailBusy = true;
-    cx.spawn(async cx => {
-      let changed = false;
-      try {
-        const detail = await run(exec, showArgs(target), context);
-        if (generation === this.generation && detailVersion === this.detailVersion && JSON.stringify(context) === JSON.stringify(this.context) && (this.state.foreign || this.state.issues.find(i => i.uid === this.state.selected))?.qualified_id === target) {
-          changed = JSON.stringify(this.state.detail) !== JSON.stringify(detail) || Boolean(this.state.detailError);
-          const selectedComment = this.state.detail?.comments?.[this.state.commentIndex]?.uid;
-          const index = selectedComment ? detail.comments?.findIndex(comment => comment.uid === selectedComment) : -1;
-          this.state.detail = detail; this.state.detailError = null;
-          this.state.commentIndex = index >= 0 ? index : Math.max(0, Math.min(this.state.commentIndex, (detail.comments?.length || 1) - 1));
-        }
-      } catch (error) {
-        if (generation === this.generation && detailVersion === this.detailVersion && JSON.stringify(context) === JSON.stringify(this.context) && (this.state.foreign || this.state.issues.find(i => i.uid === this.state.selected))?.qualified_id === target) { const message = error.message || String(error); changed = this.state.detailError !== message; this.state.detailError = message; }
-      } finally {
-        this.detailBusy = false; if (changed) cx.notify();
-        if (this.detailQueued) { this.detailQueued = false; this.reloadDetail(cx); }
+      const item = typeof en === "string" ? { id: en, label: en } : en;
+      if (item.hidden) return;
+      const disabled = !!item.disabled;
+      let row = h_flex().id(`menu.${rows.length}`).flex_none().gap(8).items_center().h(24).pl(8 + depth * 12).pr(8).rounded(5)
+        .when(item.checked != null, (e) => e.child(div().w(12).child(item.checked ? "✓" : "")))
+        .when(!!item.icon, (e) => e.child(this.renderer.icon(item.icon, t, 13)))
+        .child(div().flex_1().whitespace_nowrap().text_color(item.danger ? t.ansi1 : t.foreground).child(item.label ?? item.id))
+        .when(Array.isArray(item.keys) && item.keys.length > 0, (e) => e.child(div().text_size(11).text_color(t.dim).child(item.keys.join(" "))));
+      if (disabled || item.items) row = row.opacity(item.items ? 1 : 0.45);
+      else {
+        row = row.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => {
+          const extra = {};
+          if (menu.item) extra.item = menu.item;
+          if (item.checked != null) extra.checked = !item.checked;
+          this.renderer.action(menu.node, item.id, extra);
+          this.menu = null;
+          cx.notify();
+        });
       }
-    });
-  }
-  clearSelection() {
-    this.detailVersion++; Object.assign(this.state, {selected:null, foreign:null, detail:null, detailError:null});
-  }
-  boardVisible() { return this.board?.enabled && this.state.collection?.view === 'project' && !!this.state.projectRow && this.state.projectRow.uid === this.state.collection.projectUid; }
-  boardColumns() { return boardColumns(this.state.issues, lanesFor(this.state.projectRow), localDay(new Date())); }
-  boardCursor() { return cursorOf(this.boardColumns(), this.state.selected, this.board.empty); }
-  boardMove(issue, from, to, cx) {
-    if (!this.boardVisible() || !issue || from === to || from === DONE || this.board.pending.has(issue.uid)) return;
-    const config = lanesFor(this.state.projectRow);
-    if (config.error) { this.board.notice = `Lane configuration: ${config.error}`; cx.notify(); return; }
-    if (to === DONE) { this.openCard('close', {issue}); return; }
-    const ref = issue.qualified_id || (this.state.project && issue.short_id ? `${this.state.project}#${issue.short_id}` : null);
-    if (!ref) { this.board.notice = 'Cannot move: Issue reference unavailable'; cx.notify(); return; }
-    const context = {...this.context}, generation = this.generation, uid = issue.uid, projectUid = this.state.projectRow.uid;
-    this.board.pending.add(uid); this.board.notice = null; cx.notify();
-    cx.spawn(async cx => {
-      const result = await moveLane(run, exec, context, ref, from, to, [...config.labels], projectUid);
-      this.board.pending.delete(uid);
-      setShared('kata-herdr.changed', `${Date.now()}-${Math.random()}`);
-      if (generation !== this.generation || projectUid !== this.state.collection?.projectUid || JSON.stringify(context) !== JSON.stringify(this.context)) { cx.notify(); return; }
-      if (result.issue?.uid === uid && result.issue.project_uid === projectUid) this.state.issues = this.state.issues.map(i => i.uid === uid ? {...i, ...result.issue} : i);
-      if (result.error || result.refreshError) this.board.notice = [result.error && `Move failed: ${result.error.message || result.error}`, result.refreshError && `Refresh failed: ${result.refreshError.message || result.refreshError}`, result.refreshError ? 'Labels: unknown' : result.issue && `Labels: ${(result.issue.labels || []).join(', ') || '(none)'}`].filter(Boolean).join(' · ');
-      this.generation++; this.reloadList(cx); cx.notify();
-    });
-  }
-  boardIntents() {
-    return {
-      drag: (e, cx) => { this.handle.focus(); this.board.drag = {uid:e.uid, from:e.lane, start:e.position, at:e.local, active:false, over:e.lane}; cx.notify(); },
-      move: (e, cx) => { const d = this.board.drag; if (!d) return; if (e.position && d.start) { d.active ||= Math.hypot(e.position.x-d.start.x, e.position.y-d.start.y) > DRAG_SLOP; d.at = e.local; } cx.notify(); },
-      hover: (e, cx) => { const d = this.board.drag; if (d) { if (e.hovered) d.over = e.lane; else if (d.over === e.lane) d.over = null; cx.notify(); } },
-      drop: (_e, cx) => { const d = this.board.drag; this.board.drag = null; if (d?.active && d.over != null) this.boardMove(this.state.issues.find(i => i.uid === d.uid), d.from, d.over, cx); cx.notify(); },
-      cancel: (_e, cx) => { this.board.drag = null; cx.notify(); },
-      select: (issue, cx) => { this.handle.focus(); this.state.focus = 'list'; this.select(issue, cx); cx.notify(); },
-      open: (issue, cx) => { this.select(issue, cx); this.state.focus = 'detail'; cx.notify(); },
-      choose: (lane, cx) => { this.handle.focus(); this.state.focus = 'list'; const col = this.boardColumns().find(c => c.key === lane); if (col?.issues.length) this.select(col.issues[0], cx); else { this.clearSelection(); this.board.empty = lane; } cx.notify(); },
+      rows.push(row);
+      for (const sub of item.items ?? []) entry(sub, depth + 1);
     };
+    for (const en of menu.entries) entry(en, 0);
+    // Opened at the press like an anchored overlay (render.js pressSpot), at most as tall as the room there: a scroll area
+    // would size to nothing, as an auto-height one does.
+    const { spot, room } = pressSpot(menu, this.size, CONTEXT_MENU_WIDTH, "start");
+    return spot.child(
+      v_flex().id("menu").min_w(CONTEXT_MENU_WIDTH).max_h(room).overflow_hidden()
+        .p(4).gap(1).rounded(8).border_1().border_color(t.border).bg(t.popover).text_size(12.5)
+        .on_mouse_down("left", () => this.pressedInside.add("menu"))
+        .children(rows));
   }
-  boardKey(key, event, cx) {
-    key = ({h:'left', j:'down', k:'up', l:'right'})[key] ?? key;
-    const columns = this.boardColumns(), b = this.board, cursor = this.boardCursor(), index = Math.max(0, columns.findIndex(c => c.key === cursor.lane)), col = columns[index];
-    const issue = cursor.issue;
-    if (key === 'escape') { b.drag = null; cx.notify(); return true; }
-    if (key === 'left' || key === 'right') { const next = columns[Math.max(0, Math.min(columns.length-1, index + (key === 'left' ? -1 : 1)))]; if (next.issues.length) this.select(next.issues[0], cx); else { this.clearSelection(); b.empty = next.key; } cx.notify(); return true; }
-    if (key === 'up' || key === 'down') { const n = col.issues.findIndex(i => i.uid === issue?.uid); this.select(col.issues[Math.max(0, Math.min(col.issues.length-1, n + (key === 'up' ? -1 : 1)))], cx); return true; }
-    if (['shift-,', 'shift-.', '<', '>'].includes(key) && !event.is_held) { const source = columns.findIndex(c => c.issues.some(i => i.uid === issue?.uid)); const dest = columns[source + (key === 'shift-,' || key === '<' ? -1 : 1)]; if (source >= 0 && dest) this.boardMove(issue, columns[source].key, dest.key, cx); return true; }
-    if (key === 'enter') { if (issue) { this.state.focus = 'detail'; cx.notify(); } return true; }
-    return false;
+
+  // Drag: the root follows the pointer across the window once a drag is armed (render.js dragSource), and the release
+  // reorders within the drag container or sends the drop target's act.
+
+  finishDrag() {
+    const ev = this.dragMoved ? dropEvent((id) => this.host?.findNode(id), this.drag, this.dropOver) : null;
+    this.drag = null;
+    this.dragAt = null;
+    this.dropOver = null;
+    if (ev) this.renderer.send(ev);
   }
-  key(event, cx) {
-    const key = event.keystroke, s = this.state;
-    const issue = this.boardVisible() && s.focus === 'list' ? this.boardCursor().issue : s.foreign ? s.detail?.issue : s.issues.find(i => i.uid === s.selected);
-    if (this.searching) {
-      if (key === 'enter') { s.text = this.search.value().trim(); this.searching = false; this.handle.focus(); this.invalidate(cx); cx.stop_propagation(); }
-      else if (key === 'escape') { this.searching = false; this.handle.focus(); cx.notify(); cx.stop_propagation(); }
-      return;
+
+  /** Sends the outside act of every node a left press landed outside of, then forgets which nodes were pressed. */
+  pressedOutside() {
+    if (this.menu && !this.pressedInside.has("menu")) this.menu = null;
+    for (const n of this.host?.nodes() ?? []) {
+      const act = n.p.actions?.outside;
+      if (act && n.k !== "overlay" && !this.pressedInside.has(n.id)) this.renderer.action(n, act);
     }
-    if (this.operatorPage) {
-      const input = this.operator.input();
-      const spec = {credentials: credentialsSpec, daemons: daemonsSpec(input.status_display), federation: federationSpec, config: configSpec}[this.operatorPage];
-      const intent = pageKey(key, input, spec);
-      if (intent) { if (!event.is_held || intent.type === 'move') this.pageIntent(intent, cx); cx.stop_propagation?.(); }
-      else if (!input.confirm && !event.is_held) { const page = {'shift-c':'credentials', 'shift-d':'daemons', 'shift-f':'federation', 'shift-k':'config'}[key]; if (page) { this.openPage(page, cx); cx.stop_propagation?.(); } }
-      return;
-    }
-    if (s.menu?.open) { menuKey(event, s, this.handlers, cx); return; }
-    const page = {'shift-c':'credentials', 'shift-d':'daemons', 'shift-f':'federation', 'shift-k':'config'}[key];
-    if (page && !event.is_held) { this.openPage(page, cx); return; }
-    if ((key === 'b' || key === '5') && !event.is_held) { this.board.enabled = !this.boardVisible(); if (this.board.enabled && s.collection?.view !== 'project' && s.folderProject) this.openCollection({view:'project', projectUid:s.folderProject.uid}, cx); else this.reloadList(cx, true); s.focus = 'list'; cx.notify(); return; }
-    if (this.boardVisible() && s.focus === 'list' && this.boardKey(key, event, cx)) return;
-    if ((key === 'w' || key === 'shift-w') && !event.is_held) { this.openAgentPicker(cx); return; }
-    if (key === '/' ) { this.searching = true; this.search.set_value(s.text); this.search.focus(); cx.notify(); return; }
-    if (key === 'shift-s') { const values = statusValues(s.collection); s.filters = {...s.filters, status: values[(values.indexOf(s.filters.status) + 1) % values.length]}; this.invalidate(cx); return; }
-    if (key === 'shift-g') { this.openCollectionCard('filter', cx); return; }
-    if (key === 'shift-x') { this.handlers.clearFilters(cx); return; }
-    if (key === 'shift-p') { openMenu(s, cx, 'projects'); return; }
-    if (key === 'shift-i') { this.openCollection({view: 'inbox'}, cx); return; }
-    if (key === 'escape' && s.focus === 'list') { openMenu(s, cx); return; }
-    if (event.is_held && ['n', 'shift-n', 'e', 'x', 'c', 't', 'r', 'shift-r'].includes(key)) return;
-    const actions = {n:'create', 'shift-n':'child', e:'edit', x:'close', c:'comment', t:'claim', r:'reopen'};
-    if (actions[key]) { this.act(actions[key], cx, null, s.focus === 'detail'); return; }
-    if (key === 'shift-r' && s.focus === 'detail' && s.tab === 'comments') { this.act('reply', cx, s.detail?.comments?.[s.commentIndex], true); return; }
-    if (key === 'ctrl-r') { this.refresh(cx); return; }
-    if (key === 'tab' && this.boardVisible() && s.focus === 'list' && !issue) return;
-    if (key === 'tab') { if (s.focus === 'detail') this.back(cx); else { s.focus = 'detail'; cx.notify(); } return; }
-    if (s.focus === 'detail') {
-      if (key === 'escape') { this.back(cx); return; }
-      else if (key === 'left' || key === 'right') s.tab = s.tab === 'comments' ? 'links' : 'comments';
-      else if (s.tab === 'comments' && (key === 'up' || key === 'down')) {
-        const count = s.detail?.comments?.length || 0;
-        s.commentIndex = Math.max(0, Math.min(count - 1, s.commentIndex + (key === 'up' ? -1 : 1)));
-      }
-      cx.notify(); return;
-    }
-    const index = s.rows.findIndex(row => row.issue?.uid === s.selected), row = s.rows[index];
-    if (key === 'up' || key === 'k' || key === 'down' || key === 'j') {
-      const step = key === 'up' || key === 'k' ? -1 : 1;
-      let next = index + step; while (next >= 0 && next < s.rows.length && !s.rows[next].issue) next += step;
-      this.select(s.rows[next]?.issue, cx);
-    } else if (key === 'enter' && row) { s.focus = 'detail'; cx.notify(); }
-    else if (row && (key === 'left' || key === 'h')) {
-      if (row.hasChildren && !s.folded.has(row.issue.uid)) this.toggle(row.issue, cx);
-      else this.follow(row.issue.parent, cx), s.focus = 'list';
-    } else if (row && (key === 'right' || key === 'l') && s.folded.has(row.issue.uid)) this.toggle(row.issue, cx);
+    this.pressedInside.clear();
   }
+
+  // Theme helpers render.js uses.
+
+  shade(alpha) {
+    return this.fade(this.theme.foreground, alpha);
+  }
+
+  backdrop() {
+    return this.fade(this.theme.canvas ?? this.theme.background, 0.7);
+  }
+
+  fade(color, alpha) {
+    if (typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)) {
+      return color + Math.round(alpha * 255).toString(16).padStart(2, "0");
+    }
+    return color;
+  }
+
   render(cx) {
-    if (this.workerProps) return this.renderWorker(cx);
-    if (this.picker) return div().track_focus(this.handle).on_key_down((event, cx) => agentPickerKey(event, this.picker, this.pickerHandlers, cx)).child(renderAgentPicker(this.picker, theme(), this.pickerHandlers));
-    if (this.card) {
-      if (this.noticeSignature && JSON.stringify(this.card.values()) !== this.noticeSignature) {
-        this.noticeSignature = null; this.duplicate = null; this.retryConfirmation = null;
-        this.cardStatus.notice = null; this.cardStatus.remedy = null;
-      }
-      const status = this.cardStatus;
-      return this.card.render(status, theme(), {save: cx => this.saveCard(cx), delete: cx => { try { setShared(VIEWS_KEY, deleteView(shared(VIEWS_KEY), this.card.previous.name)); closeOverlay(this.cardProps.overlay); } catch (error) { this.cardStatus.error = error.message || String(error); cx.notify(); } }, cancel: () => { if (!this.cardStatus.busy) closeOverlay(this.cardProps.overlay); }});
+    if (this.part) return this.part.render(cx);
+    this.follow(cx);
+    const t = theme();
+    this.theme = t;
+    const dark = !!settings().dark;
+    const sf = this.host?.surfaceID();
+    if (sf && dark !== this.sentDark) {
+      this.host.event({ ev: "theme", sf, dark });
+      this.sentDark = dark;
     }
-    if (this.layoutBoard && !this.explicitLocation && !checking()) {
-      const next = {...resolveFolder({}, focused(), panes(), spaces()), kata_home:this.context.kata_home};
-      if ((next.folder !== this.context.folder || next.machine !== this.context.machine) && !this.boardContextPending) {
-        this.boardContextPending = true;
-        cx.timer.after(0, cx => { this.boardContextPending = false; if (this.syncBoardContext(cx)) this.reloadList(cx, true); });
-      }
+    const root = v_flex()
+      .id("kata-root")
+      .track_focus(this.handle)
+      .on_key_down((e, cx) => this.key(e, cx))
+      .on_mouse_down("left", (e, cx) => {
+        if (this.reopen) {
+          this.reopen();
+          return;
+        }
+        this.origin = { x: e.position.x - (e.local_position?.x ?? 0), y: e.position.y - (e.local_position?.y ?? 0) };
+        this.lastPress = { x: e.position.x - this.origin.x, y: e.position.y - this.origin.y };
+        this.lastPressAt = Date.now();
+        if (!this.fields.has(this.host?.focus)) this.handle.focus();
+        if (!this.drag) this.dragMoved = false;
+        this.pressedOutside();
+        cx.notify();
+      })
+      .on_mouse_move((e, cx) => {
+        this.origin = { x: e.position.x - (e.local_position?.x ?? 0), y: e.position.y - (e.local_position?.y ?? 0) };
+        if (this.drag && !this.dropClaimed && this.dropOver) {
+          this.dropOver = null;
+          cx.notify();
+        }
+        this.dropClaimed = false;
+      })
+      .on_hover((hovered, cx) => {
+        // A release outside the view drops nothing: the target under the pointer is forgotten when it leaves.
+        if (!hovered && this.dropOver) {
+          this.dropOver = null;
+          cx.notify();
+        }
+      })
+      .on_window_mouse_move((e, cx) => {
+        if (!this.drag) return;
+        if (e.pressed_button !== "left") {
+          this.drag = null;
+          this.dragAt = null;
+          this.dragMoved = false;
+          cx.notify();
+          return;
+        }
+        if (!this.dragMoved && Math.hypot(e.position.x - this.drag.x, e.position.y - this.drag.y) > 5) this.dragMoved = true;
+        if (this.dragMoved) {
+          this.dragAt = { x: e.position.x - this.origin.x, y: e.position.y - this.origin.y };
+          cx.notify();
+        }
+      })
+      .on_window_mouse_up("left", (e, cx) => {
+        if (!this.drag) return;
+        this.finishDrag();
+        cx.notify();
+      })
+      .on_size_change((size, cx) => { this.size = size; this.resized(); cx.notify(); })
+      .size_full()
+      .min_h(0)
+      .relative()
+      .bg(t.background)
+      .text_color(t.foreground)
+      .text_size(13)
+      .p(10)
+      .gap(8);
+    if (!this.host || this.host.surfaces.size === 0) {
+      return root.child(div().text_color(t.muted).child(`tern-kata: ${this.status}`));
     }
-    const changed = shared('kata-herdr.changed');
-    if (!checking() && changed !== this.changed) {
-      this.changed = changed;
-      if (!this.sharedRefreshPending) {
-        this.sharedRefreshPending = true;
-        cx.timer.after(0, cx => { this.sharedRefreshPending = false; this.reloadList(cx, true); if (this.operatorPage === 'credentials') cx.spawn(async () => this.operator.refresh()); });
-      }
+    const main = this.host.region("main");
+    const dock = this.host.region("dock");
+    const layer = this.host.region("layer");
+    const r = this.renderer;
+    // GPUI hands a press to every element under the pointer, so while a modal overlay shows, the regions under it take none.
+    r.inert = this.modalShown();
+    root.child(v_flex().flex_1().min_h(0).gap(8).when(!!main, (el) => el.children(r.children(main, t))));
+    if (dock) root.child(v_flex().flex_none().gap(4).pt(6).border_t_1().border_color(t.border).children(r.children(dock, t)));
+    r.inert = false;
+    if (layer && layer.c.length) {
+      // An overlay under the top one (the card under its calendar) takes no press: a press there is outside the top one, and
+      // the field under the pointer must not take the keyboard and move the Pane's focus.
+      const top = this.topOverlay();
+      root.children(layer.c.filter((n) => !n.p.hidden).map((n) => {
+        r.inert = n.k === "overlay" && n !== top;
+        return r.node(n, t);
+      }));
+      r.inert = false;
     }
-    this.readSharedViews();
-    const result = shared('kata-herdr.collection-result');
-    if (result?.target === this.instance && result.nonce !== this.resultNonce) {
-      this.resultNonce = result.nonce;
-      if (result.kind === 'filter') { this.state.filters = compatibleFilters(result.data.filters, this.state.collection); this.state.text = result.data.text; this.invalidate(cx); }
-      else if (result.kind === 'view') { const view = result.data.view; this.state.filters = view.filters; this.state.text = view.text; this.openCollection(view.base, cx, view.name); }
-    }
-    const s = this.state, t = theme(), h = this.handlers;
-    if (s.activeView && !s.views.some(view => view.name === s.activeView)) s.activeView = null;
-    if (this.operatorPage) {
-      const input = {...this.operator.input(), wide: s.wide};
-      const handlers = {back: cx => this.closePage(cx), refresh: cx => cx.spawn(async () => this.operator.refresh()), select: (i, cx) => { this.operator.select(i); cx.notify(); }, action: (name, row, cx) => this.pageAction(name, row, cx), confirm: cx => this.pageIntent({type:'confirm'}, cx), cancel: cx => this.pageIntent({type:'cancel'}, cx)};
-      const render = {credentials: renderCredentials, daemons: renderDaemons, federation: renderFederation, config: renderConfig}[this.operatorPage];
-      return div().id('kata').size_full().track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx)).on_size_change((size, cx) => { s.size = size; s.wide = size.width >= 900; cx.notify(); }).child(render(input, t, handlers));
-    }
-    let body = h_flex().h_full().flex_1().min_h(0).min_w(0);
-    if (this.boardVisible() && (s.focus === 'list' || s.wide)) {
-      const columns = this.boardColumns();
-      const config = lanesFor(s.projectRow);
-      body = body.child(renderBoard({...this.board, lane: this.boardCursor().lane, notice: config.error ? `Lane configuration: ${config.error}` : this.board.notice, filtered: contextChips(s).length > 0, width: s.size.width, columns, selected: s.selected}, t, this.boardIntents()));
-      if (s.wide && s.focus === 'detail') body = body.child(renderDetail(s, t, h));
-    } else if ((!s.lastOk && (s.loading || s.error) || s.lastOk && !s.issues.length) && !s.foreign) body = body.child(renderEmpty(s, t, h));
-    else {
-      if (s.wide || s.focus === 'list') body = body.child(!s.lastOk && (s.loading || s.error) ? renderEmpty(s, t, h) : renderList(s, t, h));
-      if (s.wide || s.focus === 'detail') body = body.child(renderDetail(s, t, h));
-    }
-    const warning = renderConnectionWarning(s, t, h);
-    const content = h_flex().flex_1().min_h(0).min_w(0).relative().when(Boolean(renderMenu(s, t, h)), el => el.child(renderMenu(s, t, h))).child(body).when(Boolean(renderMenuOverlay(s, t, h)), el => el.child(renderMenuOverlay(s, t, h)));
-    return v_flex().id('kata').size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(13)
-      .track_focus(this.handle).on_key_down((event, cx) => this.key(event, cx))
-      .on_size_change((size, cx) => { if (size.width !== s.size.width || size.height !== s.size.height) { s.size = size; s.wide = size.width >= 900; cx.notify(); } })
-      .child(renderHeader(s, t, h)).child(renderContextBar(s, t, h)).when(Boolean(s.paletteNotice), el => el.child(h_flex().px(14).py(4).gap(8).text_size(12).text_color(t.ansi3)
-        .child(div().flex_1().child(s.paletteNotice))
-        .child(div().id('kata-dismiss-palette-notice').cursor_pointer().on_click((_e, cx) => { s.paletteNotice = null; cx.notify(); }).child('×'))))
-      .when(this.searching, el => el.child(div().px(14).child(Input.new(this.search).h(28).w_full()))).when(Boolean(warning), el => el.child(warning)).child(content).child(renderFooter(s, t, h));
+    if (this.drag && this.dragMoved && this.dragAt) root.child(this.dragPreview(t));
+    if (this.menu) root.child(this.menuView(t));
+    return root;
   }
+
+  /** Whether a modal overlay shows: the regions under it take no press and no edit. */
+  modalShown() {
+    return !!this.host?.region("layer")?.c.some((n) => !n.p.hidden && n.p.modal);
+  }
+
+  /** The overlay drawn on top, or null: the one that takes presses while others show. */
+  topOverlay() {
+    const shown = this.host?.region("layer")?.c.filter((n) => n.k === "overlay" && !n.p.hidden) ?? [];
+    return shown[shown.length - 1] ?? null;
+  }
+
+  /** The dragged node drawn under the pointer, where the press took it, inert. */
+  dragPreview(t) {
+    const n = this.host.findNode(this.drag.id);
+    if (!n) return div();
+    const zoom = settings().zoom || 1; // pointer and bounds are in window px
+    const r = this.renderer;
+    r.inert = true;
+    const el = r.node(n, t);
+    r.inert = false;
+    return div().absolute().left((this.dragAt.x - this.drag.dx) / zoom).top((this.dragAt.y - this.drag.dy) / zoom)
+      .when(this.drag.w > 0, (e) => e.w(this.drag.w / zoom)).opacity(0.85).child(el);
+  }
+}
+
+function isHigh(code) {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLow(code) {
+  return code >= 0xdc00 && code <= 0xdfff;
 }
