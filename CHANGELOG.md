@@ -17,6 +17,7 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
   - Open Kata Inbox opens the Pane on the Inbox, and a kata link or Open Kata issue… opens it on the Issue.
 - The layout's Board block follows the focused terminal: a terminal in another repo shows that repo's Project.
 - Open Kata issue… works from any terminal, with no Kata pane open, and opens the Issue beside the focused terminal.
+- A Kata pane for a space on another machine runs that machine's tern-kata, reached through an ssh port forward the pane opens; `ssh <target>` must log in without a prompt.
 
 ### Removed
 

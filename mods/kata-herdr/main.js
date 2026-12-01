@@ -4,13 +4,14 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { exec, focused, home, nextCommand, panes, props as herdrProps, readTextFile, settings, spaces, theme, checking } from "herdr";
+import { exec, focused, hc, home, machines, nextCommand, panes, props as herdrProps, readTextFile, settings, spaces, theme, checking, window as herdrWindow } from "herdr";
 import { WebSocket } from "websocket";
-import { TspHost, encodeKey, utf8 } from "./tsp.js";
+import { TspHost, encodeKey } from "./tsp.js";
 import { Renderer, str, tone, pressSpot, CONTEXT_MENU_WIDTH } from "./render.js";
 import { dropEvent } from "./logic.js";
 import { resolveFolder } from "./lib/folder.js";
 import { serveQuery } from "./lib/serve.js";
+import { aliveCommand, aliveFrom, localUrl, sshTarget, staleTunnels, tunnelArgs, tunnelName, tunnelPort, urlPort } from "./lib/remote.js";
 import { WorkerBlock } from "./view/worker-block.js";
 import { OpenIssueDialog } from "./open-issue.js";
 
@@ -49,8 +50,8 @@ const ECHO_MS = 3000;
 const FIELD_CHORDS = new Set(["c", "v", "a", "z", "y"]);
 
 // serve's default endpoint file (cmd/tern-kata/serve.go defaultEndpointFile), passed to serve explicitly as well.
-function endpointPath() {
-  return `${home()}/.cache/tern-kata/serve.json`;
+function endpointPath(home) {
+  return `${home}/.cache/tern-kata/serve.json`;
 }
 
 export default class KataHerdr extends View {
@@ -149,16 +150,6 @@ export default class KataHerdr extends View {
   async run(cx) {
     let brief = 0;
     for (;;) {
-      if (this.location.machine) {
-        // serve runs on this machine and reads this machine's folders: a Pane for a folder on another one would show the wrong one.
-        this.status = `This space is on ${this.location.machine}, and kata-herdr runs tern-kata on this computer only. Focus a terminal on this computer, or open Kata from one.`;
-        this.remote = true;
-        cx.notify();
-        await new Promise((resolve) => { this.reopen = resolve; });
-        this.reopen = null;
-        this.remote = false;
-        continue;
-      }
       let ended;
       let began = 0;
       try {
@@ -210,16 +201,16 @@ export default class KataHerdr extends View {
     if (next.folder === this.location.folder && next.machine === this.location.machine) return;
     this.location = next;
     if (!this.sock) {
-      if (this.remote) this.reopen?.(); // the Board waited on a terminal of another machine: open it for this one
-      return; // a Pane that is opening or closed opens for the new folder next
+      this.reopen?.(); // a Board that waits after a failure tries the new folder at once
+      return; // a Pane that is opening opens for the new folder next
     }
     this.moved = true;
     cx.timer.after(0, () => this.closeSocket());
   }
 
-  async endpoint() {
+  async endpoint(where) {
     try {
-      return JSON.parse(await readTextFile(endpointPath()));
+      return JSON.parse(await readTextFile(endpointPath(where.home), { on: where.machine }));
     } catch {
       return null;
     }
@@ -229,52 +220,117 @@ export default class KataHerdr extends View {
     await new Promise((resolve) => cx.timer.after(ms, () => resolve()));
   }
 
-  /** Whether process pid still runs. */
-  async alive(pid) {
+  /** Whether process pid still runs on where's machine. Another machine is taken to be Linux or macOS. */
+  async alive(pid, where) {
     if (!pid) return false;
+    const platform = where.machine ? "unix" : herdrWindow()?.platform;
+    const { cmd, args } = aliveCommand(platform, pid);
     try {
-      return (await exec("kill", ["-0", String(pid)])).code === 0;
+      return aliveFrom(platform, await exec(cmd, args, { on: where.machine }), pid);
     } catch {
       return false;
     }
   }
 
+  /**
+   * The machine serve runs on for this Pane (null: this one) and its home, where serve keeps its endpoint file. Props keep
+   * the machine name the opening client used: another Herdr client of this computer's core names it, while this app lists
+   * no machine of that name, so a name this app doesn't list is this computer.
+   */
+  async where() {
+    const named = this.location.machine ?? null;
+    const machine = named && machines().some((m) => m.name === named) ? named : null;
+    if (!machine) return { machine, home: home() };
+    const r = await exec("printenv", ["HOME"], { on: machine }).catch((e) => ({ code: -1, stderr: `${e?.message ?? e}` }));
+    const remoteHome = r.code === 0 ? String(r.stdout).trim() : "";
+    if (!remoteHome) throw Object.assign(new Error(`couldn't read the home folder on ${machine}: ${String(r.stderr || r.stdout || "").trim()}`), { unstarted: true });
+    return { machine, home: remoteHome };
+  }
+
   /** A socket to serve, or null when a running serve speaks another protocol (the status says why). */
   async connect(cx) {
+    const where = await this.where();
+    const tunnel = { error: null, next: 0 };
     let started = null;
     let nextStart = 0;
     for (const until = Date.now() + START_WAIT_MS; Date.now() < until; ) {
-      const ep = await this.endpoint();
+      const ep = await this.endpoint(where);
+      let running = false;
       if (ep) {
         if (ep.protocol !== PROTOCOL) {
-          if (await this.alive(ep.pid)) {
-            this.status = `A tern-kata serve ${ep.version ?? ""} speaking protocol ${ep.protocol ?? "0"} still runs (process ${ep.pid}); this mod speaks ${PROTOCOL}. Stop it with \`hc kill ${SERVE_NAME}\`, or install the mod and tern-kata from the same release.`;
+          if (await this.alive(ep.pid, where)) {
+            const there = where.machine ? ` on ${where.machine}` : "";
+            this.status = `A tern-kata serve ${ep.version ?? ""} speaking protocol ${ep.protocol ?? "0"} still runs (process ${ep.pid}${there}); this mod speaks ${PROTOCOL}. Stop it with \`hc kill ${SERVE_NAME}\`${there}, or install the mod and tern-kata from the same release.`;
             return null;
           }
           // A serve that is gone left its file behind; the one started below takes the lock and writes its own.
-        } else {
+        } else if (!where.machine) {
           try {
             return await this.open(ep);
           } catch {
             // A stale endpoint: serve is gone. Start it below.
           }
+        } else if (await this.alive(ep.pid, where)) {
+          running = true;
+          const sock = await this.throughTunnel(cx, where.machine, ep, tunnel);
+          if (sock) return sock;
         }
       }
-      if ((!started || started.error) && Date.now() >= nextStart) {
-        this.status = "starting tern-kata serve";
+      if (!running && (!started || started.error) && Date.now() >= nextStart) {
+        this.status = where.machine ? `starting tern-kata serve on ${where.machine}` : "starting tern-kata serve";
         cx.notify();
         // hc keeps live terminal names unique, so a second start while one serve runs fails here instead of racing it; --rm
         // frees the name once serve exits.
-        // The bin prop names a tern-kata other than the one on the PATH (a build to try).
-        started = await exec("hc", ["run", "--name", SERVE_NAME, "--bg", "--rm", "--no-parent", "--", this.props.bin ?? "tern-kata", "serve", "--endpoint-file", endpointPath()])
+        // The bin prop names a tern-kata other than the one on the PATH (a build to try), on the machine serve runs on.
+        const on = where.machine ? ["--on", where.machine] : [];
+        started = await exec("hc", ["run", ...on, "--name", SERVE_NAME, "--bg", "--rm", "--no-parent", "--", this.props.bin ?? "tern-kata", "serve", "--endpoint-file", endpointPath(where.home)])
           .then((r) => ({ error: r.code === 0 ? null : (r.stderr || r.stdout).trim() }), (e) => ({ error: `${e?.message ?? e}` }));
         nextStart = Date.now() + START_RETRY_MS;
       }
       await this.sleep(cx, 200);
     }
-    const err = new Error(`tern-kata serve did not start${started?.error ? `: ${started.error}` : ""}`);
+    const why = tunnel.error ? `the tunnel to ${where.machine} did not open: ${tunnel.error}`
+      : tunnel.target ? `the tunnel to tern-kata serve on ${where.machine} did not open: check that \`ssh ${tunnel.target}\` logs in here without a prompt`
+      : `tern-kata serve did not start${started?.error ? `: ${started.error}` : ""}`;
+    const err = new Error(why);
     err.unstarted = true;
     throw err;
+  }
+
+  /**
+   * A socket to machine's serve through this machine's end of its tunnel, or null while the tunnel is not up yet: the first
+   * call starts it (and stops tunnels to that machine's earlier serves), a failed start is tried again each START_RETRY_MS.
+   */
+  async throughTunnel(cx, machine, ep, tunnel) {
+    const rport = urlPort(ep.url);
+    if (!rport) {
+      tunnel.error = `serve's endpoint names no port: ${ep.url}`;
+      return null;
+    }
+    const lport = tunnelPort(machine, rport);
+    try {
+      return await this.open({ ...ep, url: localUrl(ep.url, lport) });
+    } catch {
+      // No tunnel yet, or it is still opening.
+    }
+    if (Date.now() < tunnel.next) return null;
+    tunnel.next = Date.now() + START_RETRY_MS;
+    this.status = `opening a tunnel to tern-kata serve on ${machine}`;
+    cx.notify();
+    const machines = await hc(["machine", "ls", "--json"]).then((r) => JSON.parse(r.stdout), () => null);
+    const { target, error } = sshTarget(machines, machine);
+    if (error) {
+      tunnel.error = error;
+      return null;
+    }
+    tunnel.target = target;
+    const name = tunnelName(machine, rport);
+    const live = await hc(["ls", "--json"]).then((r) => JSON.parse(r.stdout), () => null);
+    for (const stale of staleTunnels(live, machine, name)) await hc(["kill", stale]).catch(() => null);
+    const r = await hc(tunnelArgs({ name, target, lport, rport })).catch((e) => ({ code: -1, stderr: `${e?.message ?? e}` }));
+    // A start that failed because the tunnel already runs (another Pane started it) leaves it to open.
+    tunnel.error = r.code === 0 || (live?.terminals ?? []).some((t) => t?.name === name) ? null : String(r.stderr || r.stdout || "").trim();
+    return null;
   }
 
   open(ep) {
@@ -323,14 +379,14 @@ export default class KataHerdr extends View {
     }
   }
 
-  /** Queues a message to the socket open now; one queued for an earlier socket goes nowhere. */
+  /**
+   * Queues a message to the socket open now; one queued for an earlier socket goes nowhere. Messages go as text: Herdr
+   * 0.1.18 on Windows sends a Uint8Array as an empty binary message, and serve reads either kind as bytes.
+   */
   write(tag, text) {
     const sock = this.sock;
     if (!sock) return;
-    const body = utf8(text);
-    const frame = new Uint8Array(body.length + 1);
-    frame[0] = tag.charCodeAt(0);
-    frame.set(body, 1);
+    const frame = tag + text;
     this.chain = this.chain.then(() => sock.write(frame)).catch(() => {});
   }
 

@@ -2,6 +2,14 @@
 // block reads cron runs with it, and the Open Kata issue… dialog looks an Issue up.
 
 export const showArgs = ref => ['show', '--', ref];
+export const projectArgs = id => ['projects', 'show', '--', String(id)];
+
+/** The project#id serve opens an Issue by, from `kata show` and `kata projects show` answers. */
+export function issueRef(shown, project) {
+  const name = project?.project?.name, id = shown?.issue?.short_id;
+  if (!name || !id) throw {kind: 'kata', message: 'kata named no Project or short id for this Issue'};
+  return `${name}#${id}`;
+}
 
 export async function run(exec, args, ctx) {
   let result;

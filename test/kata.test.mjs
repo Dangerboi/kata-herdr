@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {run, parse, classify, showArgs} from '../mods/kata-herdr/lib/kata.js';
+import {run, parse, classify, showArgs, projectArgs, issueRef} from '../mods/kata-herdr/lib/kata.js';
 import {resolveFolder} from '../mods/kata-herdr/lib/folder.js';
 
 test('runner adds JSON before separator and preserves location', async () => {
@@ -38,4 +38,14 @@ test('named daemon is passed only on the selected invocation', async () => {
   await run(exec,['tokens','list'],{folder:'/fixture'});
   assert.deepEqual(calls[0].args,['--daemon=beta','tokens','list','--json']);
   assert.deepEqual(calls[1].args,['tokens','list','--json']);
+});
+
+test('the dialog opens an Issue by its Project name and short id, which kata show alone does not give', async () => {
+  const answers = {show: {kata_api_version: 1, issue: {short_id: '78p1', project_id: 22}}, projects: {kata_api_version: 1, project: {id: 22, name: 'tern kata'}}};
+  const calls = [];
+  const exec = async (_cmd, args) => { calls.push(args); return {code: 0, stdout: JSON.stringify(answers[args[0]])}; };
+  const shown = await run(exec, showArgs('#78p1'.slice(1)), {folder: '/fixture'});
+  assert.equal(issueRef(shown, await run(exec, projectArgs(shown.issue.project_id), {folder: '/fixture'})), 'tern kata#78p1');
+  assert.deepEqual(calls[1], ['projects', 'show', '--json', '--', '22']);
+  assert.throws(() => issueRef(shown, {}), {message: /no Project/});
 });

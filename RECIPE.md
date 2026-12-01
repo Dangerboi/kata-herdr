@@ -21,18 +21,20 @@ Herdr's main window with a kata column on the right: tern-kata's Board for the r
 - **Open Kata issue…**: Enter or Open looks the text up with `kata show` in the focused terminal's folder (`#ab12`, `project#ab12`, a ULID or a pasted link), splits a pane beside that terminal on the Issue and closes; kata's refusal shows under the field, which keeps the text. Esc or Cancel closes it.
 - **Worker block**: refreshes every 15 s and on focus moves; a click opens a 380×300 popup listing the live labeled terminals and the running runs, with a Close button.
 - **Connection**: the first pane starts `tern-kata serve` as an `hc` terminal named `tern-kata-serve`; every pane shares it. A stopped serve is started again and the pane reconnects by itself. Q in the Pane quits it and the pane says "tern-kata quit. Press a key or click to open it again." A Pane that fails shows serve's reason and waits.
+- **A space on another machine**: the pane starts serve there and reaches it through an ssh port forward that runs here as an `hc` terminal named `tern-kata-tunnel-<hash>-<port>`, shared by every pane for that machine.
 
 ## Built from
 
 - **Layout** `layouts/kata-herdr.json`: Herdr's `main` (0.1.18) with a `kata` column (`type: column`, `px: 520`, `gap: 8`) after `panel` in `work-body`, holding two blocks: `kata-board` (`mod: kata-herdr`, `props: {view: "board"}`) and `kata-worker` (`mod: kata-herdr`, `props: {view: "worker"}`). Shipped mods: `workspace-chrome`, `spaces`, `agents`, `tabs`, `pane`, `files`, `changes`, `workspace-status`.
 - **Mod** `mods/kata-herdr/`, one `View` with three parts chosen by props: `view: "worker"` (Worker block and, with `detail: true`, its popup), an overlay with no `view` (the Open Kata issue… dialog, from `mod.open`), else a Pane.
-  - `main.js`: the Pane. Reads `~/.cache/tern-kata/serve.json` (`{url, token, pid, protocol, version}`), starts serve with `exec("hc", ["run", "--name", "tern-kata-serve", "--bg", "--rm", "--no-parent", "--", "tern-kata", "serve", "--endpoint-file", …])`, and opens `WebSocket.connect(url?token&protocol=3&cwd&issue&page)`. Binary messages are pty output; a text message is a failure reason. It sends `i`+pty input, `r`+rows and a `p` heartbeat every 15 s.
+  - `main.js`: the Pane. Reads `~/.cache/tern-kata/serve.json` (`{url, token, pid, protocol, version}`) with `readTextFile(path, {on})` on the space's machine, starts serve with `exec("hc", ["run", ("--on", machine,) "--name", "tern-kata-serve", "--bg", "--rm", "--no-parent", "--", "tern-kata", "serve", "--endpoint-file", …])`, and opens `WebSocket.connect(url?token&protocol=3&cwd&issue&page)`. Binary messages are pty output; a text message is a failure reason. It sends text messages: `i`+pty input, `r`+rows and a `p` heartbeat every 15 s.
+  - `lib/remote.js`: the tunnel's name, local port (20000 to 59999, from a hash of machine and serve port), `ssh -N -o ExitOnForwardFailure=yes -o BatchMode=yes -L 127.0.0.1:<local>:127.0.0.1:<serve> <target>` with the target from `hc machine ls --json`, stale tunnels from `hc ls --json`, and the process check (`kill -0`, `tasklist` on Windows).
   - `tsp.js`: the Tern Surface Protocol host (hello reply, surfaces, frames of `add`/`del`/`move`/`set`/`text`/`splice`, acks, key encoding).
   - `render.js`: draws each TSP node kind with GPUI (`div`, `h_flex`, `v_flex`, `Input`, `Textarea`, lists, tables, overlays, select, switch, tabs, toast, progress, calendar) and the Lucide icons in `icons/` (ISC).
   - `logic.js`, `lib/serve.js`, `lib/open-ref.js`, `lib/folder.js`, `lib/kata.js`, `lib/link-routing.js`, `view/worker.js`, `view/worker-block.js`, `open-issue.js`, `link.js` (`handleLink`).
   - `mod.json`: `place: none`, `focusable`, `overlay` 460×170, a URL link handler for `^(kata://|https://kata\.invalid/)`, palette entries Open Kata and Open Kata Inbox (`pane.split` right, `props.view`) and Open Kata issue… (`mod.open`).
-- **herdr functions**: `exec`, `focused`, `panes`, `spaces`, `terminals`, `props`, `readTextFile`, `home`, `settings`, `theme`, `checking`, `nextCommand`, `openOverlay`, `closeOverlay`, `notify`, `run("pane.split")`; `websocket`'s `WebSocket`.
-- **Programs**: `tern-kata serve` (through `hc run`), `kata cron run list --json` and `kata show --json` (Worker block, dialog), `kill -0` (is a recorded serve alive).
+- **herdr functions**: `exec`, `hc`, `focused`, `panes`, `spaces`, `machines`, `terminals`, `props`, `readTextFile`, `home`, `window().platform`, `settings`, `theme`, `checking`, `nextCommand`, `openOverlay`, `closeOverlay`, `notify`, `run("pane.split")`; `websocket`'s `WebSocket`.
+- **Programs**: `tern-kata serve` (through `hc run`), `ssh` (the tunnel), `printenv HOME` (another machine's home), `kata cron run list --json`, `kata show --json` and `kata projects show --json` (Worker block, dialog), `kill -0` or `tasklist` (is a recorded serve alive).
 
 ## Watch out
 
@@ -41,7 +43,9 @@ Herdr's main window with a kata column on the right: tern-kata's Board for the r
 - GPUI hands a press to every element under the pointer, so regions under a modal overlay, and overlays under the top one, are drawn without handlers.
 - A scroll area that sizes to its content lays out at zero height: capped lists get an explicit height.
 - IME composition doesn't reach the Pane's typed-in fields (search, filter): mod elements get no composition events.
-- A space on another machine isn't supported: serve runs on this machine.
+- Herdr 0.1.18 on Windows sends a `Uint8Array` as an empty binary message: send strings.
+- Props keep the machine name of the client that opened the pane; another Herdr client of the same core (this computer seen from elsewhere) lists no machine of that name, so treat a name `machines()` doesn't list as this computer.
+- The tunnel needs `ssh <target>` to log in from the app's session without a prompt (`-o BatchMode=yes`). A `--via` machine, or one that dials in, has no target.
 
 ## Done when
 

@@ -4,7 +4,7 @@ import { div } from 'gpui-kit';
 import { h_flex, v_flex, Input, InputState } from 'gpui-base';
 import { closeOverlay, exec, focused, panes, run as runCommand, spaces, theme } from 'herdr';
 import { resolveFolder } from './lib/folder.js';
-import { run, showArgs } from './lib/kata.js';
+import { issueRef, projectArgs, run, showArgs } from './lib/kata.js';
 import { openInvalid, openRef, openRefusal } from './lib/open-ref.js';
 
 export class OpenIssueDialog {
@@ -34,7 +34,7 @@ export class OpenIssueDialog {
     cx.spawn(async cx => {
       try {
         const shown = await run(exec, showArgs(ref), this.context);
-        const issue = shown.issue?.qualified_id || ref;
+        const issue = issueRef(shown, await run(exec, projectArgs(shown.issue?.project_id), this.context));
         runCommand('pane.split', {pane: this.anchor, direction: 'right', mod: 'kata-herdr',
           props: {folder: this.context.folder, machine: this.context.machine, space: this.space, issue}});
         closeOverlay(this.props.overlay);

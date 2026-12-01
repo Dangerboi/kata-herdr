@@ -20,7 +20,8 @@ The Worker block reads what herdr-kata's worker is doing: whether `hc` reports a
 
 - Herdr 0.1.18 or newer.
 - [kata](https://github.com/kenn-io/kata) on the `PATH`, with its daemon, and `kata init` run in your repos.
-- [tern-kata](https://github.com/Dangerboi/tern-kata) v0.20.0 or newer on the `PATH` (its install script puts it there). kata-herdr starts `tern-kata serve` itself.
+- [tern-kata](https://github.com/Dangerboi/tern-kata) v0.20.0 or newer on the `PATH` (its install script puts it there), on every machine whose spaces you open Kata in. kata-herdr starts `tern-kata serve` itself.
+- For spaces on another machine: `ssh <target>` from this computer logs in to it without a prompt (a key, or an agent that holds one), with `<target>` what `hc machine ls` shows for it.
 
 ## Install
 
@@ -46,6 +47,15 @@ The first Kata pane starts `tern-kata serve` as an `hc` terminal named `tern-kat
 - **Versions**: the mod and serve check each other's protocol. A serve from an older tern-kata is named with the command that stops it; install the tern-kata release the mod asks for.
 - A Herdr reload of the mod leaves the old copy's connection behind; serve ends it within a minute, once the old copy's heartbeat stops.
 
+### Spaces on another machine
+
+A Kata pane for a space on a machine from `hc machine ls` runs its Pane in that machine's serve, with that machine's kata and folders:
+
+- The pane starts serve there (`hc run --on <machine>`) if it isn't running and reads its endpoint file there.
+- serve listens on that machine's 127.0.0.1 only, so the pane opens an ssh port forward to it: an `hc` terminal on this computer named `tern-kata-tunnel-…` running `ssh -N -L 127.0.0.1:<port>:127.0.0.1:<serve's port> <target>`. Every pane for that machine shares it. When serve restarts on another port, the next pane opens a new tunnel and stops the old ones.
+- If the tunnel doesn't open, the pane names the `ssh` command to check. A machine added with `--via`, or one that dials in to this computer's core and isn't in its `hc machine ls`, has no ssh target here: the pane says so.
+- Another machine is taken to run Linux or macOS. A space on a Windows machine reached from another computer isn't supported.
+
 ## Upgrading from kata-herdr's own view
 
 Before this release kata-herdr drew its own list, Board, cards and Pages from the kata CLI. That code is gone, and tern-kata's Pane takes its place:
@@ -56,7 +66,7 @@ Before this release kata-herdr drew its own list, Board, cards and Pages from th
 
 ## Limits
 
-- **Remote spaces**: a pane in a space on another machine isn't supported yet; serve runs on this machine only.
+- **Remote Windows machines**: see Spaces on another machine. Herdr on Windows itself works: serve runs there as on Linux.
 - **Input methods**: IME composition doesn't reach the Pane's own typed-in fields (search, filter, the Menu's filter): Herdr gives mod elements no composition events. Native text fields (comments, descriptions) are fine.
 - Herdr has no way to send a key to a mod's own overlay from the command line, and no pointer injection on Wayland, so the mod's key and click paths are checked by hand.
 
