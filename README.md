@@ -10,7 +10,7 @@ The Pane is tern-kata's own: the Issues list and detail, the Board, Jobs, Runs, 
 
 - **Open Kata** in the command palette opens a Pane beside the focused terminal, for that terminal's folder and its kata Project.
 - **Open Kata Inbox** opens one on the Inbox.
-- **Open Kata issue…** asks for an Issue (`#ab12`, `project#ab12`, or a pasted link) and opens a Pane on it beside the focused terminal.
+- **Open Kata issue…** asks for an Issue (`#ab12`, `project#ab12`, or a pasted link) and opens a Pane on it beside the focused pane. A bare `#ab12` is looked up in the focused terminal's Project, so it needs a terminal focused.
 - **Kata links**: Ctrl-clicking (Cmd-clicking on macOS) a `https://kata.invalid/<project>/<id>` link in a terminal opens a Pane on that Issue. [LINKS.md](LINKS.md) has the rule that makes agents write them.
 - **The kata-herdr layout**: Herdr's main layout with a column on the right, a Board over a one-row Worker block. The Board follows the focused terminal: focus a terminal in another repo and it shows that repo's Project.
 

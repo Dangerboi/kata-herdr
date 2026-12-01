@@ -9,7 +9,7 @@ import { WebSocket } from "websocket";
 import { TspHost, encodeKey } from "./tsp.js";
 import { Renderer, str, tone, pressSpot, CONTEXT_MENU_WIDTH } from "./render.js";
 import { dropEvent } from "./logic.js";
-import { resolveFolder } from "./lib/folder.js";
+import { resolveFolder, spaceOf } from "./lib/folder.js";
 import { serveQuery } from "./lib/serve.js";
 import { aliveCommand, aliveFrom, localUrl, sshTarget, tunnelArgs, tunnelName, tunnelPort, tunnels, urlPort } from "./lib/remote.js";
 import { WorkerBlock } from "./view/worker-block.js";
@@ -184,7 +184,10 @@ export default class KataHerdr extends View {
       await this.closeSocket();
       this.host = null;
       this.resetSession();
-      if (this.location !== at) continue; // the Board block follows the focus: a Pane for its folder, at once
+      if (this.location !== at) {
+        brief = 0; // drops at the old folder say nothing about the new one
+        continue; // the Board block follows the focus: a Pane for its folder, at once
+      }
       const ran = began ? Date.now() - began : 0;
       brief = ended === "dropped" && ran <= STEADY_MS ? brief + 1 : 0;
       if (ended === "dropped" && brief < BRIEF_LIMIT) {
@@ -217,13 +220,16 @@ export default class KataHerdr extends View {
   }
 
   /**
-   * A pane whose props name its place (a link, the dialog) resolves it again before each connection: the machines and spaces
-   * this client lists can arrive after the pane was restored. One that took its folder from the focus keeps it.
+   * A pane whose props name its place (a link, the dialog) resolves it again before each connection, once this client lists
+   * its space or its machine: they can arrive after the pane was restored. While neither is listed (the machine went away)
+   * the pane keeps the place it had. One that took its folder from the focus keeps it.
    */
   relocate() {
     const p = this.props;
     if (!Object.hasOwn(p, "folder") && !Object.hasOwn(p, "machine") && !Object.hasOwn(p, "space")) return;
-    const next = resolveFolder(p, focused(), panes(), spaces(), machines());
+    const listed = machines();
+    if (p.space && !spaceOf(spaces(), p.space) && !(p.machine && listed.some((m) => m.name === p.machine))) return;
+    const next = resolveFolder(p, focused(), panes(), spaces(), listed);
     if (next.folder !== this.location.folder || next.machine !== this.location.machine) this.location = next;
   }
 
@@ -263,7 +269,7 @@ export default class KataHerdr extends View {
     const platform = where.machine ? "remote" : herdrWindow()?.platform;
     const { cmd, args } = aliveCommand(platform, pid);
     try {
-      return aliveFrom(platform, await exec(cmd, args, { on: where.machine }), pid, this.props.bin ?? "tern-kata");
+      return aliveFrom(platform, await exec(cmd, args, { on: where.machine }), pid, ["tern-kata", this.props.bin].filter(Boolean));
     } catch {
       return false;
     }
@@ -349,8 +355,10 @@ export default class KataHerdr extends View {
       return null;
     }
     const live = await hcJson(["ls", "--json"]);
-    tunnel.error = live.error ?? null;
-    if (live.error) return null; // nothing starts without knowing which tunnels run
+    if (live.error) {
+      tunnel.error = live.error;
+      return null; // nothing starts without knowing which tunnels run
+    }
     const [current, ...rest] = tunnels(live.value, machine, rport);
     const usable = current?.rport === rport ? current : null;
     for (const stale of usable ? rest : [current, ...rest].filter(Boolean)) await hc(["kill", stale.name]).catch(() => null);

@@ -1,5 +1,6 @@
 // Open Kata issue…: a dialog with one field for an Issue (#ab12, project#ab12, a ULID or a pasted kata link). Open looks it up
-// with `kata show` in the focused terminal's folder, then splits a Kata pane beside that terminal, showing the Issue.
+// with `kata show` in the focused terminal's folder, then splits a Kata pane beside the focused pane, showing the Issue. With a
+// Kata pane focused, a bare id is refused: it has no terminal's Project to be looked up in.
 import { div } from 'gpui-kit';
 import { h_flex, v_flex, Input, InputState } from 'gpui-base';
 import { closeOverlay, exec, focused, machines, panes, run as runCommand, spaces, theme } from 'herdr';
@@ -16,7 +17,8 @@ export class OpenIssueDialog {
     // tab of a layout terminal block, or a focused Kata pane. Only a terminal has a folder whose Project a bare id is in.
     const focus = focused();
     this.anchor = anchorPane(focus, panes());
-    this.terminal = !!focus?.terminal;
+    this.onTerminal = !!focus?.terminal;
+    this.closed = false; // set by close(): a lookup that ends afterwards opens nothing
     this.context = {...resolveFolder({}, focus, panes(), spaces(), machines()), space: focus?.space ?? null, kata_home: props.kata_home};
     this.status = {busy: false, error: null};
     this.field = InputState.new({placeholder: '#ab12, project#ab12 or a Kata link'});
@@ -32,7 +34,7 @@ export class OpenIssueDialog {
     if (invalid) { this.status.error = invalid; cx.notify(); return; }
     if (!this.anchor) { this.status.error = 'Focus a terminal, then open the Issue again.'; cx.notify(); return; }
     const ref = openRef(text);
-    if (!this.terminal && !ref.includes('#') && ref.length < 26) {
+    if (!this.onTerminal && !ref.includes('#') && ref.length < 26) {
       this.status.error = 'A bare id is looked up in a terminal’s Project: focus a terminal, or type project#ab12.';
       cx.notify();
       return;
@@ -69,9 +71,9 @@ export class OpenIssueDialog {
       .child(div().font_semibold().child('Open Issue'))
       .child(Input.new(this.field).id('open-issue-ref').w_full().h(28).px(8).rounded(6).border_1().border_color(t.accent).bg(t.raised))
       .child(div().text_size(12).text_color(this.status.error ? t.blocked : t.muted)
-        .child(this.status.error ?? (this.status.busy ? 'Looking it up…' : 'A bare id is looked up in this terminal’s Project. It opens in a new pane.')))
+        .child(this.status.error ?? (this.status.busy ? 'Looking it up…' : 'A bare id is looked up in the focused terminal’s Project. It opens in a new pane.')))
       .child(h_flex().gap(8).justify_end()
-        // Cancel works while kata looks the Issue up: closing the dialog ends the lookup.
+        // Cancel works while kata looks the Issue up: a lookup that ends after close() opens nothing.
         .child(button('open-issue-cancel', 'Cancel', false, () => closeOverlay(this.props.overlay), true))
         .child(button('open-issue-open', 'Open', true, cx => this.open(cx))));
   }

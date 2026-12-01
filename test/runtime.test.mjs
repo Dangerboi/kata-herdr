@@ -18,13 +18,17 @@ async function until(check, what) {
   for (let i = 0; i < 400; i++) { if (check()) return; await new Promise(r => setTimeout(r, 5)); }
   assert.fail(`timed out waiting for ${what}`);
 }
-// A cx whose timers run at once (sleeps, the heartbeat's every is never called back) and whose tasks run detached. After each
-// test its timers stop firing, as Herdr cancels a closed copy's tasks, so the Pane's loops end.
+// A cx whose timers run at once (sleeps, the heartbeat's every is never called back) and whose tasks run detached, moving the
+// clock Date.now reads by the time each timer stood for, so a 20 s wait takes no real time. After each test its timers stop
+// firing, as Herdr cancels a closed copy's tasks, so the Pane's loops end.
+const realNow = Date.now;
+let skipped = 0;
+Date.now = () => realNow() + skipped;
 const cxs = [];
 afterEach(() => { for (const cx of cxs.splice(0)) cx.stopped = true; });
 function fakeCx() {
   const cx = {stopped: false, notify() {}, focus_handle: () => ({focus() {}}), spawn: fn => { fn(cx); },
-    timer: {after: (_ms, fn) => { setTimeout(() => { if (!cx.stopped) fn(cx); }, 1); return {cancel() {}}; }, every: () => ({cancel() {}})}};
+    timer: {after: (ms, fn) => { setTimeout(() => { if (!cx.stopped) { skipped += ms; fn(cx); } }, 1); return {cancel() {}}; }, every: () => ({cancel() {}})}};
   cxs.push(cx);
   return cx;
 }
@@ -249,4 +253,32 @@ test('a Pane whose machine doesn\'t answer says so and tries again on its own', 
   await until(() => /didn't answer.*Trying again every 30 s/.test(pane.status), 'the unreachable status');
   await until(() => answers >= 3, 'the retries without a key');
   await pane.close();
+});
+
+test('a remote Pane whose machine has no ssh target here says so, though hc lists its terminals', async () => {
+  globalThis.herdr = {focused: () => null, panes: () => [], spaces: () => [{id: 'vps/sp1', machine: 'vps', folder: '/home/me'}],
+    machines: () => [{name: null}, {name: 'vps'}],
+    exec: async cmd => cmd === 'printenv' ? {code: 0, stdout: '/home/me\n'} : {code: 0, stdout: 'tern-kata\n'},
+    readTextFile: async () => endpoint('ws://127.0.0.1:41234/pane'),
+    hc: async args => ({code: 0, stdout: JSON.stringify(args[0] === 'ls' ? {terminals: []} : {machines: []})}),
+    connect: async () => { throw new Error('refused'); }};
+  const pane = new KataHerdr();
+  pane.init({folder: '/home/me/repo', machine: 'vps', space: 'vps/sp1'}, fakeCx());
+  await until(() => /Press a key/.test(pane.status), 'the Pane to give up');
+  assert.match(pane.status, /the tunnel to vps did not open: vps is not in `hc machine ls` here/);
+  await pane.close();
+});
+
+test('a pane opened by another client finds its machine once this client lists its space, and keeps it while it is gone', () => {
+  let spaces = [];
+  globalThis.herdr = {focused: () => null, panes: () => [], spaces: () => spaces, machines: () => [{name: null}]};
+  const pane = new KataHerdr();
+  pane.props = {folder: '/home/me/repo', machine: null, space: 'sp1', issue: 'web#ab12'};
+  pane.location = {folder: '/home/me/repo', machine: 'ubuntu-coder'};
+  pane.relocate(); // the space isn't listed yet, or any more: the place stays
+  assert.equal(pane.location.machine, 'ubuntu-coder');
+  spaces = [{id: 'ubuntu-coder/sp1', machine: 'ubuntu-coder', folder: '/home/me'}, {id: 'sp9', machine: null, folder: 'C:/'}];
+  pane.location = {folder: '/home/me/repo', machine: null};
+  pane.relocate();
+  assert.deepEqual(pane.location, {folder: '/home/me/repo', machine: 'ubuntu-coder'});
 });

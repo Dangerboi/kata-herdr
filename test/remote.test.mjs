@@ -55,6 +55,8 @@ test('a serve process counts as running by kill -0 here, by tasklist on Windows,
   // After a reboot the endpoint's pid can belong to another program.
   assert.equal(aliveFrom('remote', {code: 0, stdout: 'sshd\n'}, 42), false);
   assert.equal(aliveFrom('remote', {code: 1, stdout: ''}, 42), false);
-  // A build the bin prop names runs under its own name.
-  assert.equal(aliveFrom('remote', {code: 0, stdout: 'tern-kata-dev\n'}, 42, '/home/me/build/tern-kata-dev'), true);
+  // A build the bin prop names runs under its own name, and a serve another pane started without it as tern-kata.
+  assert.equal(aliveFrom('remote', {code: 0, stdout: 'tern-kata-dev\n'}, 42, ['tern-kata', '/home/me/build/tern-kata-dev']), true);
+  assert.equal(aliveFrom('remote', {code: 0, stdout: 'tern-kata\n'}, 42, ['tern-kata', '/home/me/build/my-build']), true);
+  assert.equal(aliveFrom('remote', {code: 0, stdout: 'sshd\n'}, 42, ['tern-kata', '/home/me/build/my-build']), false);
 });
