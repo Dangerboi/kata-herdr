@@ -89,9 +89,12 @@ export function aliveCommand(platform, pid) {
     : { cmd: "kill", args: ["-0", String(pid)] };
 }
 
-/** Whether aliveCommand's result says pid runs: tasklist exits 0 either way and lists the process only if it runs. */
-export function aliveFrom(platform, result, pid) {
+/**
+ * Whether aliveCommand's result says pid runs: tasklist exits 0 either way and lists the process only if it runs; ps names the
+ * program, which must be serve's (program: the bin prop or tern-kata; Linux cuts a command name to 15 characters).
+ */
+export function aliveFrom(platform, result, pid, program = "tern-kata") {
   if (result?.code !== 0) return false;
-  if (platform === "remote") return String(result.stdout ?? "").includes("tern-kata");
+  if (platform === "remote") return String(result.stdout ?? "").includes(String(program).split(/[\\/]/).pop().slice(0, 15));
   return platform === "windows" ? String(result.stdout ?? "").includes(`"${pid}"`) : true;
 }

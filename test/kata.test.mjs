@@ -30,11 +30,15 @@ test('a pane opened by another Herdr client of the same core runs where its spac
   const onLinux = [{id:'sp1', folder:'/home/me', machine:null}];
   const fromLinux = {folder:'/home/me/repo', machine:null, space:'sp1', issue:'web#ab12'};
   const fromWindows = {folder:'/home/me/repo', machine:'ubuntu-coder', space:'ubuntu-coder/sp1', issue:'web#ab12'};
-  assert.deepEqual(resolveFolder(fromLinux, null, [], onWindows), {folder:'/home/me/repo', machine:'ubuntu-coder'});
-  assert.deepEqual(resolveFolder(fromWindows, null, [], onLinux), {folder:'/home/me/repo', machine:null});
-  // No folder (a terminal with no cwd): the space's; no space this client lists: a machine it doesn't list is this computer.
-  assert.deepEqual(resolveFolder({machine:'ubuntu-coder', space:'ubuntu-coder/sp1'}, null, [], onWindows), {folder:'/home/me', machine:'ubuntu-coder'});
-  assert.deepEqual(resolveFolder({folder:'/x', machine:'ubuntu-coder'}, null, [], [], [{name:null}]), {folder:'/x', machine:null});
+  const windowsMachines = [{name:null}, {name:'ubuntu-coder'}], linuxMachines = [{name:null}];
+  assert.deepEqual(resolveFolder(fromLinux, null, [], onWindows, windowsMachines), {folder:'/home/me/repo', machine:'ubuntu-coder'});
+  assert.deepEqual(resolveFolder(fromWindows, null, [], onLinux, linuxMachines), {folder:'/home/me/repo', machine:null});
+  // No folder (a terminal with no cwd): the space's.
+  assert.deepEqual(resolveFolder({machine:'ubuntu-coder', space:'ubuntu-coder/sp1'}, null, [], onWindows, windowsMachines), {folder:'/home/me', machine:'ubuntu-coder'});
+  // A terminal running on ubuntu-coder in a space of this computer: the machine the opener named, which this client knows.
+  assert.deepEqual(resolveFolder({folder:'/srv', machine:'ubuntu-coder', space:'sp9'}, null, [], onWindows, windowsMachines), {folder:'/srv', machine:'ubuntu-coder'});
+  // No space this client lists: a machine it doesn't list is this computer.
+  assert.deepEqual(resolveFolder({folder:'/x', machine:'ubuntu-coder'}, null, [], [], linuxMachines), {folder:'/x', machine:null});
   assert.deepEqual(resolveFolder({folder:'/x', machine:'vps'}, null, [], [], [{name:null}, {name:'vps'}]), {folder:'/x', machine:'vps'});
 });
 

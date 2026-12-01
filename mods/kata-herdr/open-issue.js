@@ -12,10 +12,11 @@ import { unservable } from './lib/serve.js';
 export class OpenIssueDialog {
   constructor(props, cx) {
     this.props = props;
-    // The dialog takes the focus, so the terminal to open beside is the one focused when it opened: its pane, or a pane in
-    // its tab for a layout terminal block. A focused mod (a Kata pane) is no terminal, so a bare id would have no Project.
+    // The dialog takes the focus, so the pane to open beside is the one focused when it opened: a terminal's, a pane in the
+    // tab of a layout terminal block, or a focused Kata pane. Only a terminal has a folder whose Project a bare id is in.
     const focus = focused();
-    this.anchor = focus?.terminal ? anchorPane(focus, panes()) : null;
+    this.anchor = anchorPane(focus, panes());
+    this.terminal = !!focus?.terminal;
     this.context = {...resolveFolder({}, focus, panes(), spaces(), machines()), space: focus?.space ?? null, kata_home: props.kata_home};
     this.status = {busy: false, error: null};
     this.field = InputState.new({placeholder: '#ab12, project#ab12 or a Kata link'});
@@ -23,7 +24,7 @@ export class OpenIssueDialog {
     this.field.on('submit', (_e, cx) => this.open(cx));
     this.field.focus();
   }
-  close() { this.field.release(); }
+  close() { this.closed = true; this.field.release(); }
   open(cx) {
     if (this.status.busy) return;
     const text = this.field.value();
@@ -31,6 +32,11 @@ export class OpenIssueDialog {
     if (invalid) { this.status.error = invalid; cx.notify(); return; }
     if (!this.anchor) { this.status.error = 'Focus a terminal, then open the Issue again.'; cx.notify(); return; }
     const ref = openRef(text);
+    if (!this.terminal && !ref.includes('#') && ref.length < 26) {
+      this.status.error = 'A bare id is looked up in a terminal’s Project: focus a terminal, or type project#ab12.';
+      cx.notify();
+      return;
+    }
     this.status = {busy: true, error: null};
     cx.notify();
     cx.spawn(async cx => {
@@ -41,7 +47,8 @@ export class OpenIssueDialog {
         if (this.field.value() !== text) { this.status.error = 'The reference changed while it was looked up. Press Open again.'; return; }
         const refused = unservable(issue);
         if (refused) { this.status.error = refused; return; }
-        // The terminal it opens beside may have closed while kata looked the Issue up.
+        // The terminal it opens beside may have closed while kata looked the Issue up, or the person closed the dialog.
+        if (this.closed) return;
         if (!panes().some(p => p.pane === this.anchor.pane)) { this.status.error = 'The terminal closed. Focus a terminal, then open the Issue again.'; return; }
         runCommand('pane.split', issueSplit(this.anchor, this.context, issue));
         closeOverlay(this.props.overlay);

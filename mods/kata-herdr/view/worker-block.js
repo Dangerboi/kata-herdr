@@ -36,7 +36,7 @@ export class WorkerBlock {
     });
   }
   render(cx) {
-    if (!checking() && !this.pending && JSON.stringify(this.where()) !== JSON.stringify(this.context)) {
+    if (!checking() && !this.pending && JSON.stringify(this.location()) !== JSON.stringify(this.context)) {
       this.pending = true;
       cx.timer.after(0, cx => { this.pending = false; if (this.sync()) this.refresh(cx); });
     }

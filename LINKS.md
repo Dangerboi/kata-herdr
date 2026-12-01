@@ -7,8 +7,10 @@ kata-herdr opens a kata Issue when you Ctrl-click (Cmd-click on macOS) its link 
 Ask before you add this block to your agent's global rules file, the one it loads in every repo (for Claude Code that's `~/.claude/CLAUDE.md`). Copy it exactly, and skip it if the file already has it.
 
 ```markdown
-In a repo with a `.kata.toml`, write kata ticket references in chat replies as `[<id>](https://kata.invalid/<project>/<id>)`, with `<id>` the Issue's short id and `<project>` the name in `.kata.toml`, percent-encoded as a URL path segment (encodeURIComponent: a space becomes `%20`, non-ASCII letters become their UTF-8 `%XX` bytes). In Herdr, Ctrl-clicking (Cmd-clicking on macOS) one opens that Issue in a new Kata pane beside the terminal. Everywhere else (files, commit messages, kata Issue text) write the bare id; those links only work inside Herdr with kata-herdr installed.
+In a repo with a `.kata.toml`, write kata ticket references in chat replies as `[<id>](https://kata.invalid/<project>/<id>)`, with `<id>` the Issue's short id and `<project>` the name in `.kata.toml`, percent-encoded as a URL path segment (encodeURIComponent: a space becomes `%20`, `/` becomes `%2F`, `#` becomes `%23`, non-ASCII letters become their UTF-8 `%XX` bytes). In Herdr, Cmd-clicking one opens that Issue in a new Kata pane beside the terminal. Everywhere else (files, commit messages, kata Issue text) write the bare id; those links only work inside Herdr with kata-herdr installed.
 ```
+
+The rule's text is the one earlier kata-herdr versions gave, so a rules file that has it needs nothing new. On Linux and Windows the click is Ctrl-click.
 
 - `<id>` is the Issue's short id, e.g. `ab12`. For a Project named `Café team`, the link is `https://kata.invalid/Caf%C3%A9%20team/ab12`.
 - `kata.invalid` is not a real host. Nothing is fetched, and in a browser the link goes nowhere. Only kata-herdr reads it.

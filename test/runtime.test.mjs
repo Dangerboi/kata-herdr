@@ -1,6 +1,6 @@
 // The mod's runtime under node: main.js's connection (the Board following the focus, a remote serve through its tunnel), the
 // Open Kata issue… dialog and the Worker block, against stand-ins for Herdr's modules (test/stubs).
-import {test} from 'node:test';
+import {afterEach, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
 const stub = name => new URL(`./stubs/${name}.mjs`, import.meta.url).href;
@@ -18,10 +18,14 @@ async function until(check, what) {
   for (let i = 0; i < 400; i++) { if (check()) return; await new Promise(r => setTimeout(r, 5)); }
   assert.fail(`timed out waiting for ${what}`);
 }
-// A cx whose timers run at once (sleeps, the heartbeat's every is never called back) and whose tasks run detached.
+// A cx whose timers run at once (sleeps, the heartbeat's every is never called back) and whose tasks run detached. After each
+// test its timers stop firing, as Herdr cancels a closed copy's tasks, so the Pane's loops end.
+const cxs = [];
+afterEach(() => { for (const cx of cxs.splice(0)) cx.stopped = true; });
 function fakeCx() {
-  const cx = {notify() {}, focus_handle: () => ({focus() {}}), spawn: fn => { fn(cx); },
-    timer: {after: (_ms, fn) => { setTimeout(() => fn(cx), 1); return {cancel() {}}; }, every: () => ({cancel() {}})}};
+  const cx = {stopped: false, notify() {}, focus_handle: () => ({focus() {}}), spawn: fn => { fn(cx); },
+    timer: {after: (_ms, fn) => { setTimeout(() => { if (!cx.stopped) fn(cx); }, 1); return {cancel() {}}; }, every: () => ({cancel() {}})}};
+  cxs.push(cx);
   return cx;
 }
 // A socket that stays open until closed.
@@ -116,10 +120,10 @@ test('a Pane in another machine\'s space reaches its serve through an ssh tunnel
   await pane.close();
 });
 
-function dialogFixture({focus, exec}) {
+function dialogFixture({focus, exec, list = [{pane: 'p1', tab: 't', terminal: 't1', cwd: '/repo'}]}) {
   const calls = [];
   globalThis.herdr = {
-    focused: () => focus, panes: () => [{pane: 'p1', tab: 't', terminal: 't1', cwd: '/repo'}],
+    focused: () => focus, panes: () => list,
     spaces: () => [{id: 's', machine: null, folder: '/'}],
     exec: async (cmd, args, opts) => { calls.push(['exec', args, opts]); return exec(args); },
     run: (...args) => calls.push(['run', ...args]), closeOverlay: id => calls.push(['close', id]),
@@ -140,11 +144,23 @@ test('Open Kata issue… from a layout terminal block opens beside a pane in its
     ['close', 'o']]);
 });
 
-test('Open Kata issue… with a Kata pane focused asks for a terminal, since a bare id has no Project there', async () => {
-  const t = dialogFixture({focus: {pane: 'k1', terminal: null, tab: 't', space: 's', cwd: null}, exec: answers('web')});
+test('Open Kata issue… with a Kata pane focused opens project#id beside it, and asks for a terminal for a bare id', async () => {
+  const kataPane = {pane: 'k1', tab: 't', terminal: null, mod: 'kata-herdr'};
+  let t = dialogFixture({focus: {pane: 'k1', terminal: null, tab: 't', space: 's', cwd: null}, exec: answers('web'), list: [kataPane]});
   await t.open('#ab12');
   assert.equal(t.calls.length, 0);
-  assert.match(t.dialog.status.error, /Focus a terminal/);
+  assert.match(t.dialog.status.error, /focus a terminal, or type project#ab12/);
+  await t.open('web#ab12');
+  assert.deepEqual(t.calls.filter(c => c[0] === 'run').map(c => c[2].pane), ['k1']);
+});
+
+test('Open Kata issue… closed while kata looks the Issue up opens nothing', async () => {
+  const t = dialogFixture({focus: {pane: 'p1', terminal: 't1', tab: 't', space: 's', cwd: '/repo'}, exec: args => {
+    t.dialog.close(); // the person pressed Cancel or Esc meanwhile
+    return answers('web')(args);
+  }});
+  await t.open('#ab12');
+  assert.ok(!t.calls.some(c => c[0] === 'run'));
 });
 
 test('Open Kata issue… opens nothing for a reference changed during the lookup, a Project serve refuses, or a closed terminal', async () => {
@@ -181,4 +197,56 @@ test('the Worker block keeps its folder while the focus is on a mod, as the Boar
   focus = {cwd: '/repo/b', pane: 'p2', tab: 't', space: 's', terminal: 't2'};
   assert.equal(block.sync(), true);
   assert.equal(block.context.folder, '/repo/b');
+});
+
+test('the Worker block draws, reads the Project\'s runs, and follows a focus move made between renders', async () => {
+  let focus = {cwd: '/repo/a', pane: 'p1', tab: 't', space: 's', terminal: 't1'};
+  const reads = [];
+  globalThis.herdr = {focused: () => focus, panes: () => [], spaces: () => [{id: 's', machine: null, folder: '/'}], terminals: () => [],
+    exec: async (_cmd, _args, opts) => { reads.push(opts.cwd); return {code: 0, stdout: JSON.stringify({kata_api_version: 1, runs: []})}; }};
+  const block = new WorkerBlock({view: 'worker'}, fakeCx());
+  block.render(fakeCx());
+  await until(() => block.runs?.count === 0, 'the first runs read');
+  focus = {...focus, cwd: '/repo/b', pane: 'p2', terminal: 't2'};
+  block.render(fakeCx());
+  await until(() => reads.includes('/repo/b'), 'a read for the new folder');
+  assert.equal(block.context.folder, '/repo/b');
+});
+
+test('a Board the person quit stays quit when the focus moves; one that failed opens for the new folder', async () => {
+  let focus = {cwd: '/repo/a', pane: 'p1', tab: 't', space: 's', terminal: 't1'};
+  const sockets = [];
+  globalThis.herdr = {focused: () => focus, panes: () => [], spaces: () => [{id: 's', machine: null, folder: '/'}],
+    readTextFile: async () => endpoint('ws://127.0.0.1:41000/pane'),
+    connect: async url => { const sock = fakeSocket(url); sockets.push(sock); return sock; }};
+  const pane = new KataHerdr();
+  const cx = fakeCx();
+  pane.init({view: 'board'}, cx);
+  await until(() => pane.sock, 'the Pane');
+  pane.waiting = 'quit'; // as run sets it once a quit Pane ends
+  const quitReopen = pane.reopen = () => assert.fail('a quit Board reopened');
+  focus = {...focus, cwd: '/repo/b', pane: 'p2', terminal: 't2'};
+  pane.sock = null;
+  pane.follow(cx);
+  assert.equal(pane.reopen, quitReopen);
+  let reopened = false;
+  pane.waiting = 'failed';
+  pane.reopen = () => { reopened = true; };
+  focus = {...focus, cwd: '/repo/c', pane: 'p3', terminal: 't3'};
+  pane.follow(cx);
+  assert.ok(reopened, 'a failed Board tries the new folder');
+  await pane.close();
+});
+
+test('a Pane whose machine doesn\'t answer says so and tries again on its own', async () => {
+  let answers = 0;
+  globalThis.herdr = {focused: () => null, panes: () => [], spaces: () => [{id: 'vps/sp1', machine: 'vps', folder: '/home/me'}],
+    machines: () => [{name: null}, {name: 'vps'}],
+    exec: async cmd => { if (cmd === 'printenv' && ++answers < 3) throw new Error('vps is unreachable'); return {code: 1, stderr: 'stop here'}; },
+    readTextFile: async () => { throw new Error('none'); }, hc: async () => ({code: 1, stderr: 'no'}), connect: async () => { throw new Error('no'); }};
+  const pane = new KataHerdr();
+  pane.init({folder: '/home/me/repo', machine: 'vps', space: 'vps/sp1'}, fakeCx());
+  await until(() => /didn't answer.*Trying again every 30 s/.test(pane.status), 'the unreachable status');
+  await until(() => answers >= 3, 'the retries without a key');
+  await pane.close();
 });

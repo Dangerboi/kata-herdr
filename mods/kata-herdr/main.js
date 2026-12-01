@@ -56,13 +56,14 @@ function endpointPath(home) {
   return `${home}/.cache/tern-kata/serve.json`;
 }
 
-/** hc's JSON answer, or null when hc fails or answers with something else. */
+/** hc's JSON answer as {value}, or {error} saying why there is none. */
 async function hcJson(args) {
+  const failed = (why) => ({ error: `\`hc ${args.join(" ")}\` failed: ${String(why).trim()}` });
   try {
     const r = await hc(args);
-    return r.code === 0 ? JSON.parse(r.stdout) : null;
-  } catch {
-    return null;
+    return r.code === 0 ? { value: JSON.parse(r.stdout) } : failed(r.stderr || r.stdout || `exit ${r.code}`);
+  } catch (e) {
+    return failed(e?.message ?? e);
   }
 }
 
@@ -82,6 +83,7 @@ export default class KataHerdr extends View {
     this.size = null;
     this.workspace = null;
     this.reopen = null; // resolves the wait after a quit or a refusal: a key or a click opens the Pane again
+    this.waiting = null; // why the Pane waits for reopen: "quit", "failed", "unreachable"…
     this.sentDark = null;
     this.origin = { x: 0, y: 0 };
     this.lastPress = { x: 0, y: 0 }; // in window px, from the view's origin
@@ -164,30 +166,27 @@ export default class KataHerdr extends View {
     for (;;) {
       let ended;
       let began = 0;
-      // The location this connection is for: the Board block's follow() replaces this.location, and a connection opened
-      // for the old one closes at once.
+      this.relocate();
+      // The location this connection is for: the Board block's follow() replaces this.location, and a connection for the old
+      // one ends at once.
       const at = this.location;
       try {
         const sock = await this.connect(cx, at);
-        if (sock && this.location !== at) {
-          await sock.close().catch(() => {});
-          ended = "moved";
-        } else {
+        if (sock && this.location !== at) await sock.close().catch(() => {});
+        else if (sock) {
           began = Date.now();
-          ended = sock ? await this.serve(cx, sock) : "refused";
-          if (ended === "dropped" && this.moved) ended = "moved";
-        }
+          ended = await this.serve(cx, sock);
+        } else ended = "refused";
       } catch (e) {
         this.status = `${e?.message ?? e}`;
         ended = e?.unreachable ? "unreachable" : e?.unstarted ? "unstarted" : "dropped";
       }
-      const ran = began ? Date.now() - began : 0;
-      brief = ended === "dropped" && ran <= STEADY_MS ? brief + 1 : 0;
-      this.moved = false;
       await this.closeSocket();
       this.host = null;
       this.resetSession();
-      if (ended === "moved" || this.location !== at) continue; // the Board block follows the focus: a Pane for its folder, at once
+      if (this.location !== at) continue; // the Board block follows the focus: a Pane for its folder, at once
+      const ran = began ? Date.now() - began : 0;
+      brief = ended === "dropped" && ran <= STEADY_MS ? brief + 1 : 0;
       if (ended === "dropped" && brief < BRIEF_LIMIT) {
         cx.notify();
         await this.sleep(cx, BACKOFF_MS * 2 ** brief);
@@ -212,9 +211,20 @@ export default class KataHerdr extends View {
     }
   }
 
-  /** The folder a Pane at `at` asks serve for: on another machine none, so serve uses that machine's home, where it runs. */
+  /** The folder a Pane at `at` asks serve for: on another machine none, so serve uses its own working folder there. */
   folder(at) {
     return at.folder || (at.machine ? "" : home());
+  }
+
+  /**
+   * A pane whose props name its place (a link, the dialog) resolves it again before each connection: the machines and spaces
+   * this client lists can arrive after the pane was restored. One that took its folder from the focus keeps it.
+   */
+  relocate() {
+    const p = this.props;
+    if (!Object.hasOwn(p, "folder") && !Object.hasOwn(p, "machine") && !Object.hasOwn(p, "space")) return;
+    const next = resolveFolder(p, focused(), panes(), spaces(), machines());
+    if (next.folder !== this.location.folder || next.machine !== this.location.machine) this.location = next;
   }
 
   /** The layout's Board block follows the focused terminal: when that terminal's folder or machine changes, the Pane closes
@@ -232,7 +242,6 @@ export default class KataHerdr extends View {
       if (this.waiting !== "quit") this.reopen?.();
       return;
     }
-    this.moved = true;
     cx.timer.after(0, () => this.closeSocket());
   }
 
@@ -254,7 +263,7 @@ export default class KataHerdr extends View {
     const platform = where.machine ? "remote" : herdrWindow()?.platform;
     const { cmd, args } = aliveCommand(platform, pid);
     try {
-      return aliveFrom(platform, await exec(cmd, args, { on: where.machine }), pid);
+      return aliveFrom(platform, await exec(cmd, args, { on: where.machine }), pid, this.props.bin ?? "tern-kata");
     } catch {
       return false;
     }
@@ -340,7 +349,9 @@ export default class KataHerdr extends View {
       return null;
     }
     const live = await hcJson(["ls", "--json"]);
-    const [current, ...rest] = tunnels(live, machine, rport);
+    tunnel.error = live.error ?? null;
+    if (live.error) return null; // nothing starts without knowing which tunnels run
+    const [current, ...rest] = tunnels(live.value, machine, rport);
     const usable = current?.rport === rport ? current : null;
     for (const stale of usable ? rest : [current, ...rest].filter(Boolean)) await hc(["kill", stale.name]).catch(() => null);
     if (usable) {
@@ -350,7 +361,7 @@ export default class KataHerdr extends View {
         return null; // the tunnel is still opening
       }
     }
-    if (tunnel.started && live) {
+    if (tunnel.started) {
       tunnel.exited = true; // the tunnel this connect started is gone: its port is taken or ssh can't log in
       tunnel.started = null;
     }
@@ -358,7 +369,8 @@ export default class KataHerdr extends View {
     tunnel.next = Date.now() + START_RETRY_MS;
     this.status = `opening a tunnel to tern-kata serve on ${machine}`;
     cx.notify();
-    const { target, error } = sshTarget(await hcJson(["machine", "ls", "--json"]), machine);
+    const listing = await hcJson(["machine", "ls", "--json"]);
+    const { target, error } = listing.error ? { error: listing.error } : sshTarget(listing.value, machine);
     tunnel.error = error ?? null;
     if (error) return null;
     tunnel.target = target;

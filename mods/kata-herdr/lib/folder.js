@@ -13,16 +13,17 @@ export function spaceOf(spaces, id) {
 }
 
 /**
- * Props keep the names of the client that opened the pane, so its space, as this client names it, says which machine it is
- * on. Without a space, a machine this client doesn't list is this computer as another client named it.
+ * Props keep the names of the client that opened the pane. A machine this client lists is the one it names (a terminal on
+ * that machine can sit in a space of another). Otherwise, null or a name this client doesn't know (this computer, as
+ * another client of its core names it), the pane's space, as this client names it, says where it is; without one, this
+ * computer.
  */
 export function resolveFolder(props, focused, panes, spaces, machines = null) {
   if (Object.hasOwn(props, 'folder') || Object.hasOwn(props, 'machine') || Object.hasOwn(props, 'space')) {
     const space = spaceOf(spaces, props.space);
     const named = props.machine ?? null;
-    const machine = space ? space.machine ?? null
-      : named && machines && !machines.some(m => m.name === named) ? null : named;
-    return {folder: props.folder || space?.folder || '', machine};
+    const known = named && (!machines || machines.some(m => m.name === named));
+    return {folder: props.folder || space?.folder || '', machine: known ? named : space?.machine ?? null};
   }
   const space = spaces.find(s => s.id === focused?.space) || spaces.find(s => s.active);
   const terminal = panes.find(p => p.pane === focused?.pane && p.terminal) || panes.find(p => p.tab === focused?.tab && p.terminal && p.cwd);
