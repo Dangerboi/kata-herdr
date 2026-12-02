@@ -14,11 +14,11 @@ At the column's 520 pixels the Board shows its Lane view: a chip for each Lane (
 
 To make the column wider or narrower, run `herdr-app do layout.resize '{"id":"kata","px":780}'` with the width you want, from 280 to 1400 pixels. Herdr keeps the width in its own state for the layout (`layouts/.state/kata-herdr.json`), apart from the layout file, so a kata-herdr update keeps it.
 
-The Board takes the keyboard when you click it, or when `pane.go` (Alt with an arrow or with H, J, K or L, in Herdr's default keys) moves the focus to it. Its keys are tern-kata's: `?` lists the ones on screen, Esc opens the Menu, and `1` to `6` switch Pages.
+The Board takes the keyboard when you click it, or when `pane.go` (Alt+← or Alt+→, or Alt+H, J, K or L, in Herdr's default keys) moves the focus to it. Its keys are tern-kata's: `?` lists the ones on screen, Esc opens the Menu, and `1` to `6` switch Pages.
 
 ## The Worker block
 
-The line under the Board says what kata's worker is doing for the Board's Project: `● worker terminal live · 2 running in project` while a worker terminal runs on that machine, `○ no worker terminal · 0 running in project` when none does, and `? unknown` when it can't tell. It reads `hc`'s live terminals labeled as a worker, and the running runs among the Project's newest 100 cron runs, every 15 seconds and when the focus moves to another terminal. Click it for a popup listing those terminals and runs. It states what `hc` and `kata cron run list` report, not whether the worker holds its lock.
+The line under the Board says what herdr-kata's worker is doing for the Board's Project: `● worker terminal live · 2 running in project` while a worker terminal runs on that machine, `○ no worker terminal · 0 running in project` when none does, and `? unknown` when it can't tell. A worker terminal is a live `hc` terminal whose `kata.worker` label starts with `herdr-kata-`, which is how [herdr-kata](https://github.com/salmonumbrella/herdr-kata) labels its worker; tern-kata's own worker (`tern-kata worker`) doesn't count. The running count comes from the Project's newest 100 cron runs, whoever runs them. The block reads both every 15 seconds and when the focus moves to another terminal. Click it for a popup listing those terminals and runs. It states what `hc` and `kata cron run list` report, not whether the worker holds its lock.
 
 ## Kata links in your own layout
 

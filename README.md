@@ -27,7 +27,7 @@ kata ([source](https://github.com/kenn-io/kata)) is an issue tracker built for c
 ## Requirements
 
 - [Herdr](https://herdr.dev) 0.1.18 or newer.
-- [kata](https://katatracker.com/) on the `PATH`, with its daemon, and `kata init` run in your repos.
+- [kata](https://katatracker.com/) v0.21.0 or newer on the `PATH` (what tern-kata v0.20.0 needs), with its daemon, and `kata init` run in your repos.
 - [tern-kata](https://github.com/Dangerboi/tern-kata) v0.20.0 or newer on the `PATH`, on this computer and on every machine whose spaces you open Kata in. kata-herdr starts `tern-kata serve` itself.
 - For spaces on another machine: `ssh <target>` from this computer logs in without a prompt (a key, or an agent that holds one).
 
@@ -43,7 +43,7 @@ Agents: follow these steps only when the user has asked you to install kata-herd
 
 1. Check that `kata` and `tern-kata` are on `PATH` and that `tern-kata --version` is v0.20.0 or newer. If kata is missing, stop and tell the user to install it from https://katatracker.com/. If tern-kata is missing or older, tell the user it is needed and offer to install it with the one-liner in tern-kata's README (https://github.com/Dangerboi/tern-kata#install); go on only once it is there.
 2. Run the install one-liner from [Install](#install) for this machine's OS.
-3. Ask the user whether to switch to the kata-herdr layout now. If they agree, run `herdr-app do layout.switch '{"name":"kata-herdr"}'`. Ctrl+Shift+L switches back.
+3. Ask the user whether to switch to the kata-herdr layout now. If they agree, run `herdr-app do layout.switch '{"name":"kata-herdr"}'`, and tell them `herdr-app do layout.switch '{"name":"main"}'` goes back.
 4. Ask the user whether to add the kata link rule from [Kata links](docs/guide/links.md#the-rule) to your global rules file, the one you load in every repo. Copy the rule block exactly, and skip it if the file already has it.
 
 ## Install
@@ -60,21 +60,25 @@ On Windows, in PowerShell:
 irm https://raw.githubusercontent.com/Dangerboi/kata-herdr/main/install.ps1 | iex
 ```
 
-The script downloads the latest release, checks its SHA-256 against the release's `checksums.txt`, and puts the mod in `mods/kata-herdr` and the kata-herdr layout in `layouts/` of your Herdr home (`~/.config/herdr-app`, `%USERPROFILE%\.config\herdr-app` on Windows, or `HERDR_APP_HOME` when set). It replaces an earlier kata-herdr whole, then loads the mod once with `herdr-app check`, and says when tern-kata is missing or older than kata-herdr needs. Herdr picks the mod up as it runs; nothing restarts.
+The script downloads the latest release, checks its SHA-256 against the release's `checksums.txt`, and puts the mod in `mods/kata-herdr` and the kata-herdr layout in `layouts/` of your Herdr home (`~/.config/herdr-app`, `%USERPROFILE%\.config\herdr-app` on Windows, or `HERDR_APP_HOME` when set). It replaces an earlier kata-herdr whole, then loads the mod once with `herdr-app check`, and says when tern-kata is missing or older than kata-herdr needs. Herdr picks the mod up as it runs; nothing restarts. Each Herdr app has its own Herdr home, so a Windows app and a Linux app showing the same spaces each get their own install.
 
 Then, in a terminal inside a repo, run **Open Kata** from the palette (Ctrl+Shift+P). To show the layout, run `herdr-app do layout.switch '{"name":"kata-herdr"}'` or press Ctrl+Shift+L until it comes up.
 
 Kata links reach kata-herdr only in a layout that names it as a link handler. The kata-herdr layout does; Herdr's own layouts, `main` among them, don't, so a Ctrl-click there opens the browser. [The layout](docs/guide/layout.md#kata-links-in-your-own-layout) shows how to add it to a copy of `main`.
 
-To install from a clone instead, for instance to try a branch, copy `mods/kata-herdr` and `layouts/kata-herdr.json` and `.svg` into the same places. A copy made that way is never checked for updates; [Development](docs/guide/development.md) has the commands.
+To install from a clone instead, for instance to try a branch, copy `mods/kata-herdr` and `layouts/kata-herdr.json` and `.svg` into the same places; [Development](docs/guide/development.md#trying-a-change-in-herdr) has the commands.
+
+To uninstall, delete `mods/kata-herdr` and `layouts/kata-herdr.json` and `.svg` from your Herdr home, after switching to another layout.
 
 ## Updating
 
-Run **Update kata-herdr** from the palette. It opens a tab that compares this app's kata-herdr with the latest release and, when a newer one is out, runs the install script for this OS. Herdr reloads the mod when the new files land, and the tab then says which version is installed. Update, Reinstall and Check again are buttons in the tab, which also says which tern-kata this computer runs. Running the install one-liner again does the same from a terminal.
+Run **Update kata-herdr** from the palette. It opens a tab that compares this app's kata-herdr with the latest release and says which tern-kata this computer runs. **Update** runs the install script for this OS; Herdr reloads the mod when the new files land, and the tab then says which version is installed. When the copy is current the button says **Reinstall**, and **Check again** looks once more. Running the install one-liner again does the same from a terminal.
 
-Kata panes look for a new release once an hour, one look for the whole app, and post a notification once per new release; clicking it opens the Update kata-herdr tab. **Turn update checks off** in that tab stops them, and **Turn update checks on** starts them again. Only a kata-herdr the install script put in place is checked: a copy from a clone has no record of its version.
+Kata panes look for a new release once an hour, one look for the whole app, and post a notification once per new release; clicking it opens the Update kata-herdr tab. The look reads only the release's `version.txt` from GitHub; a failed one is retried an hour later. **Turn update checks off** in the tab stops the looks and the notifications, and **Turn update checks on** starts them again.
 
-tern-kata updates on its own, with `tern-kata update` on each machine that runs it. A kata-herdr release names the oldest tern-kata it works with in its changelog, and a Kata pane that meets an older serve says which command stops it.
+Only a kata-herdr the install script put in place is checked, since the script records which release it installed. A copy made by hand, from Herdr's gallery or from a clone has no such record: the tab calls its button **Install**, and that install, or the one-liner, makes it a checked copy.
+
+tern-kata updates on its own, with `tern-kata update` on each machine that runs it. When a kata-herdr release needs a newer tern-kata, its changelog says so, and the install script and the Update tab warn; a Kata pane that meets an older serve says which command stops it.
 
 ## Guides
 

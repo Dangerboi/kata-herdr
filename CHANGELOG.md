@@ -10,6 +10,7 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 - Install with one line: `curl -fsSL https://raw.githubusercontent.com/Dangerboi/kata-herdr/main/install.sh | sh` on Linux and macOS, `irm https://raw.githubusercontent.com/Dangerboi/kata-herdr/main/install.ps1 | iex` on Windows. The script downloads the latest release, checks its SHA-256, puts the mod and the kata-herdr layout in your Herdr home, and says when tern-kata is missing or too old. Running it again updates kata-herdr.
 - Releases carry `kata-herdr.tar.gz`, `kata-herdr.zip`, `checksums.txt` and `version.txt`.
+- A kata-herdr copied by hand or from Herdr's gallery, as every earlier version was, isn't checked for updates: run the one-liner once, or **Install** in the Update kata-herdr tab.
 
 #### Updates
 

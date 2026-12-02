@@ -14,8 +14,8 @@ Back to the [guide index](README.md).
 
 **Update kata-herdr can't read the latest release.** The tab reads `version.txt` from GitHub with `curl`. Check that this computer reaches github.com, or run the install one-liner from a terminal, which says what failed.
 
-**The installer says `herdr-app check failed: cannot open windows while headless`.** It ran where no desktop session is, over ssh for instance. The mod is installed all the same, and Herdr loads it; the check only loads it once more as a test.
+**The installer says `herdr-app check failed:` and gives a reason.** The mod is installed all the same; the check only loads it once more as a test, and Herdr loads it as it runs. On Windows, run over ssh or anywhere without a desktop session, the reason is `cannot open windows while headless`, which is harmless. Any other reason is worth an issue on this repo, with the output.
 
 **Typing with an input method (IME) doesn't reach the search or filter field.** Herdr gives mods no composition events, so composed text can't reach the Pane's own typed-in fields (search, filter, the Menu's filter). Native text fields, such as comments and descriptions, take it.
 
-**An edit to the mod's files is gone after an update.** The install script replaces `mods/kata-herdr` whole. To change the mod, clone it in Herdr (`herdr-app do mod.clone '{"name":"kata-herdr","as":"my-kata"}'`) and point a copy of the layout at the clone.
+**An edit to the mod's files is gone after an update.** The install script replaces `mods/kata-herdr` whole. To change the mod, clone it in Herdr (`herdr-app do mod.clone '{"name":"kata-herdr","as":"my-kata"}'`) and point a copy of the layout at the clone: its blocks' `mod` and its `link_handlers` both name `my-kata`. The clone's palette entries and Update kata-herdr still open and update `kata-herdr`, the original; updating the clone is yours to do.
