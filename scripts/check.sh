@@ -14,7 +14,7 @@ mkdir -p "$home/mods"
 cp -R "$root/mods/kata-herdr" "$mod"
 mv "$mod/main.js" "$mod/production.js"
 for props in '{}' '{"view":"board"}' '{"view":"inbox"}' '{"issue":"demo#ab12","folder":"/tmp"}' '{"view":"worker"}' \
-  '{"view":"worker","detail":true,"overlay":"o"}' '{"overlay":"o"}'; do
+  '{"view":"worker","detail":true,"overlay":"o"}' '{"overlay":"o"}' '{"view":"update"}'; do
   cat > "$mod/main.js" <<EOF
 import Production from "./production.js";
 export default class Harness extends Production {
