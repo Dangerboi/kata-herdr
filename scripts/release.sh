@@ -11,9 +11,10 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
 version=${tag#v}
-case $version in
-*[!0-9.]* | *..* | .* | *.) echo "\"$tag\" is not a release tag such as v0.2.0" >&2; exit 1 ;;
-esac
+if ! printf '%s\n' "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+'; then
+	echo "\"$tag\" is not a release tag such as v0.2.0" >&2
+	exit 1
+fi
 scripts/release-notes.sh "$tag" >/dev/null
 
 rm -rf "$dist"
@@ -22,11 +23,8 @@ dist=$(cd "$dist" && pwd)
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 
-mkdir -p "$stage/mods" "$stage/layouts"
-# The mod as git has it at this commit: no untracked or ignored files, no marker from an install.
-git archive HEAD mods/kata-herdr | tar -x -C "$stage"
-cp layouts/kata-herdr.json layouts/kata-herdr.svg "$stage/layouts/"
-cp LICENSE "$stage/"
+# The files as git has them at this commit: no uncommitted edits, untracked files or marker from an install.
+git archive HEAD mods/kata-herdr layouts/kata-herdr.json layouts/kata-herdr.svg LICENSE | tar -x -C "$stage"
 printf '%s\n' "$version" >"$stage/version.txt"
 
 (cd "$stage" && tar -czf "$dist/kata-herdr.tar.gz" mods layouts version.txt LICENSE)

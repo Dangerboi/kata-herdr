@@ -1,6 +1,10 @@
 // The release check: version order, when a check is due, one notification per release, and the installer command.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {registerHooks} from 'node:module';
 const stub = name => new URL(`./stubs/${name}.mjs`, import.meta.url).href;
 registerHooks({resolve: (specifier, context, next) =>
@@ -42,10 +46,25 @@ test('one notification per newer release, which opens the Update kata-herdr tab'
 test('the installer runs for the platform, into the app home it is given', () => {
   const [sh, shArgs] = installer('linux', "/home/o'neil/.config/herdr-app");
   assert.equal(sh, 'sh');
-  assert.match(shArgs[1], /install\.sh \| HERDR_APP_HOME='\/home\/o'\\''neil\/\.config\/herdr-app' sh$/);
-  const [ps, psArgs] = installer('windows', "C:\\Users\\O'Neil\\.config\\herdr-app");
+  assert.match(shArgs[1], /HERDR_APP_HOME='\/home\/o'\\''neil\/\.config\/herdr-app' sh "\$f"$/);
+  const [ps, psArgs] = installer('windows', "C:\\Users\\O'Neil\\O\u2019Hara\\.config\\herdr-app");
   assert.equal(ps, 'powershell');
-  assert.match(psArgs.at(-1), /^\$env:HERDR_APP_HOME = 'C:\\Users\\O''Neil\\\.config\\herdr-app'; irm \S+\/install\.ps1 \| iex$/);
+  assert.match(psArgs.at(-1), /^\$env:HERDR_APP_HOME = 'C:\\Users\\O''Neil\\O\u2019\u2019Hara\\\.config\\herdr-app'; irm \S+\/install\.ps1 \| iex$/);
+});
+
+test('the Linux and macOS installer command fails when the script cannot be downloaded', () => {
+  // A curl that fails as an offline one does; mktemp and rm come from the system.
+  const bin = mkdtempSync(join(tmpdir(), 'kata-herdr-curl-'));
+  writeFileSync(join(bin, 'curl'), '#!/bin/sh\necho "curl: (6) Could not resolve host" >&2\nexit 6\n', {mode: 0o755});
+  const [sh, args] = installer('linux', join(bin, 'home'));
+  const r = spawnSync(sh, args, {encoding: 'utf8', env: {PATH: `${bin}:/usr/bin:/bin`}});
+  rmSync(bin, {recursive: true, force: true});
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /Could not resolve host/);
+});
+
+test('with update checks off, no notification shows, even for a release already found', () => {
+  assert.equal(notice({latest: '0.3.0', off: true}, {version: '0.2.0'}), null);
 });
 
 test('Kata panes check once for all of them and notify once per release', async () => {

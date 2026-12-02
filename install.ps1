@@ -36,21 +36,44 @@ function Install-KataHerdr {
         $mods = Join-Path $home_ 'mods'
         $layouts = Join-Path $home_ 'layouts'
         New-Item -ItemType Directory -Path $mods, $layouts -Force | Out-Null
+        foreach ($f in 'kata-herdr.json', 'kata-herdr.svg') {
+            Copy-Item -LiteralPath (Join-Path $x "layouts\$f") -Destination (Join-Path $layouts ".$f.new") -Force
+            Move-Item -LiteralPath (Join-Path $layouts ".$f.new") -Destination (Join-Path $layouts $f) -Force
+        }
+
+        $need = (Select-String -LiteralPath (Join-Path $src 'lib\release.js') -Pattern '^export const TERN_KATA_MIN = "(.*)";$').Matches[0].Groups[1].Value
+        if (Get-Command tern-kata -ErrorAction SilentlyContinue) {
+            # A development build prints no version and is taken as new enough.
+            $line = (& tern-kata --version 2>$null | Out-String)
+            if ($line -match '(\d+\.\d+\.\d+)' -and [version]$Matches[1] -lt [version]$need) {
+                Write-Host "tern-kata v$($Matches[1]) is older than v$need, which kata-herdr needs: run tern-kata update"
+            }
+        } else {
+            Write-Host "kata-herdr needs tern-kata v$need or newer on the PATH, on this machine and on each machine with spaces you open Kata in:"
+            Write-Host '  irm https://raw.githubusercontent.com/Dangerboi/tern-kata/main/install.ps1 | iex'
+        }
+
         # Herdr reloads a mod when a file in its folder changes, and loads every folder in mods\, so the new folder is put
-        # together beside mods\ under a hidden name, with the installer's marker already in it, and renamed into place at the end.
+        # together beside mods\ under a hidden name, with the installer's marker already in it, and renamed into place last: the
+        # reload it sets off may end the Update kata-herdr tab that runs this script.
         $new = Join-Path $home_ '.kata-herdr.new'
         $old = Join-Path $home_ '.kata-herdr.old'
         $dest = Join-Path $mods 'kata-herdr'
         foreach ($p in $new, $old) { if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force } }
         Copy-Item -LiteralPath $src -Destination $new -Recurse
-        $stamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+        $stamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
         [IO.File]::WriteAllText((Join-Path $new '.installed'), "{`"version`": `"$version`", `"installed`": `"$stamp`"}`n")
         if (Test-Path -LiteralPath $dest) { Move-Item -LiteralPath $dest -Destination $old }
-        Move-Item -LiteralPath $new -Destination $dest
-        if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
-        foreach ($f in 'kata-herdr.json', 'kata-herdr.svg') {
-            Copy-Item -LiteralPath (Join-Path $x "layouts\$f") -Destination (Join-Path $layouts ".$f.new") -Force
-            Move-Item -LiteralPath (Join-Path $layouts ".$f.new") -Destination (Join-Path $layouts $f) -Force
+        try {
+            Move-Item -LiteralPath $new -Destination $dest
+        } catch {
+            if (Test-Path -LiteralPath $old) { Move-Item -LiteralPath $old -Destination $dest }
+            throw "install.ps1: could not move the new kata-herdr into ${mods}; the one you had is back in place: $_"
+        }
+        if (Test-Path -LiteralPath $old) {
+            # A link to a clone goes, and the clone stays: Remove-Item -Recurse would empty the folder it points to.
+            if ((Get-Item -LiteralPath $old -Force).LinkType) { [IO.Directory]::Delete($old) }
+            else { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }
         }
         Write-Host "Installed kata-herdr v$version to $dest, and the kata-herdr layout"
 
@@ -65,19 +88,6 @@ function Install-KataHerdr {
             if ($LASTEXITCODE -eq 0) { Write-Host 'herdr-app check passed' } else { Write-Host "herdr-app check failed:`n$out" }
         } else {
             Write-Host "herdr-app is not on this PATH, so the mod wasn't checked; Herdr loads it when it starts"
-        }
-
-        $need = (Select-String -LiteralPath (Join-Path $src 'lib\release.js') -Pattern '^export const TERN_KATA_MIN = "(.*)";$').Matches[0].Groups[1].Value
-        $have = $null
-        if (Get-Command tern-kata -ErrorAction SilentlyContinue) {
-            $line = (& tern-kata --version 2>$null | Out-String)
-            if ($line -match '(\d+\.\d+\.\d+)') { $have = $Matches[1] }
-        }
-        if (-not $have) {
-            Write-Host "kata-herdr needs tern-kata v$need or newer on the PATH, on this machine and on each machine with spaces you open Kata in:"
-            Write-Host '  irm https://raw.githubusercontent.com/Dangerboi/tern-kata/main/install.ps1 | iex'
-        } elseif ([version]$have -lt [version]$need) {
-            Write-Host "tern-kata v$have is older than v$need, which kata-herdr needs: run tern-kata update"
         }
 
         Write-Host "In Herdr: the palette's Open Kata opens a Kata pane; Ctrl+Shift+L until the kata-herdr layout shows switches to it."

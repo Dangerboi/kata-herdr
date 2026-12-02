@@ -45,10 +45,10 @@ export function checkDue(state, installed, now) {
   return !(typeof state?.checked === "number" && now - state.checked < CHECK_EVERY_MS && now >= state.checked);
 }
 
-/** The notification for a newer release, or null: one per release, never one already shown. */
+/** The notification for a newer release, or null: one per release, never one already shown, none with checks off. */
 export function notice(state, installed) {
   const latest = version(state?.latest);
-  if (!installed || !latest || !newer(latest, installed.version) || state?.notified === latest) return null;
+  if (!installed || state?.off || !latest || !newer(latest, installed.version) || state?.notified === latest) return null;
   return {
     title: `kata-herdr v${latest} is available`,
     body: `This app runs v${installed.version}. Click to update.`,
@@ -63,12 +63,14 @@ export const UPDATE_TAB = { name: "Update kata-herdr", mod: "kata-herdr", props:
 /** The command that runs the installer for this platform into the Herdr home appHome, as [program, args]. */
 export function installer(platform, appHome) {
   if (platform === "windows") {
-    const home = appHome.replace(/'/g, "''");
+    // PowerShell also ends a single-quoted string at the typographic single quotes, so those are doubled too.
+    const home = appHome.replace(/['\u2018-\u201B]/g, "$&$&");
     return ["powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
       `$env:HERDR_APP_HOME = '${home}'; irm ${RAW}/install.ps1 | iex`]];
   }
   const home = `'${appHome.replace(/'/g, `'\\''`)}'`;
-  return ["sh", ["-c", `curl -fsSL ${RAW}/install.sh | HERDR_APP_HOME=${home} sh`]];
+  // Downloaded first, so a failed download fails the command; `curl | sh` would exit 0 with sh reading nothing.
+  return ["sh", ["-c", `set -e; f=$(mktemp); trap 'rm -f "$f"' EXIT; curl -fsSL -o "$f" ${RAW}/install.sh; HERDR_APP_HOME=${home} sh "$f"`]];
 }
 
 /** The one-liner a person runs in a terminal for the same install, for messages. */

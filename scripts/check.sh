@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The local checks (the pr-gate runs this): the node tests, the layout's JSON, then `herdr-app check` loading the mod as each
-# of its parts (a Pane, the Board block, a link's Pane, the Worker block and its popup, the Open Kata issue… dialog) in a
-# throwaway Herdr home. Needs node and herdr-app on the PATH; it starts no tern-kata serve and reads no kata data.
+# of its parts (a Pane, the Board block, a link's Pane, the Worker block and its popup, the Open Kata issue… dialog, the
+# Update kata-herdr tab) in a throwaway Herdr home. Needs node and herdr-app on the PATH; it starts no tern-kata serve and
+# reads no kata data.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 node --test "$root"/test/*.test.mjs

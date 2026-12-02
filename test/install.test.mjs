@@ -16,10 +16,18 @@ const version = readFileSync(join(root, 'CHANGELOG.md'), 'utf8').match(/^## \[(\
 before(() => execFileSync(join(root, 'scripts/release.sh'), [`v${version}`, dist], {cwd: root}));
 after(() => rmSync(tmp, {recursive: true, force: true}));
 
-function install(home, base = dist) {
-  // No herdr-app or tern-kata on this PATH, so the run doesn't depend on the machine.
+// No herdr-app on this PATH, so the run doesn't depend on the machine; bin, when given, comes first and holds a tern-kata.
+function install(home, base = dist, bin = null) {
   return spawnSync('sh', [join(root, 'install.sh')], {encoding: 'utf8',
-    env: {PATH: '/usr/bin:/bin', HOME: tmp, HERDR_APP_HOME: home, KATA_HERDR_BASE_URL: `file://${base}`}});
+    env: {PATH: `${bin ? `${bin}:` : ''}/usr/bin:/bin`, HOME: tmp, HERDR_APP_HOME: home, KATA_HERDR_BASE_URL: `file://${base}`}});
+}
+
+// A folder with a tern-kata that prints `line` for --version.
+function ternKata(name, line) {
+  const bin = join(tmp, `bin-${name}`);
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'tern-kata'), `#!/bin/sh\necho '${line}'\n`, {mode: 0o755});
+  return bin;
 }
 
 test('a fresh install puts the mod, its marker and the layout in the Herdr home', () => {
@@ -34,16 +42,31 @@ test('a fresh install puts the mod, its marker and the layout in the Herdr home'
   assert.match(r.stderr, /needs tern-kata v\d+\.\d+\.\d+ or newer/);
 });
 
-test('an update replaces the whole mod folder and leaves other mods alone', () => {
+test('an update replaces the whole mod folder and the layout, and leaves other mods alone', () => {
   const home = join(tmp, 'update');
   mkdirSync(join(home, 'mods/kata-herdr'), {recursive: true});
   mkdirSync(join(home, 'mods/other'), {recursive: true});
+  mkdirSync(join(home, 'layouts'), {recursive: true});
   writeFileSync(join(home, 'mods/kata-herdr/stale.js'), 'old');
   writeFileSync(join(home, 'mods/other/main.js'), 'mine');
+  writeFileSync(join(home, 'layouts/kata-herdr.json'), '{}');
   const r = install(home);
   assert.equal(r.status, 0, r.stderr);
   assert.ok(!existsSync(join(home, 'mods/kata-herdr/stale.js')), 'files of the old copy are gone');
   assert.equal(readFileSync(join(home, 'mods/other/main.js'), 'utf8'), 'mine');
+  assert.equal(readFileSync(join(home, 'layouts/kata-herdr.json'), 'utf8'), readFileSync(join(root, 'layouts/kata-herdr.json'), 'utf8'));
+});
+
+test('the installer warns about a tern-kata older than the mod needs, and only then', () => {
+  const need = readFileSync(join(root, 'mods/kata-herdr/lib/release.js'), 'utf8').match(/TERN_KATA_MIN = "(.*)"/)[1];
+  const older = install(join(tmp, 'tk-old'), dist, ternKata('old', 'tern-kata v0.19.9 (go1.23.4)'));
+  assert.equal(older.status, 0, older.stderr);
+  assert.match(older.stderr, new RegExp(`tern-kata v0\\.19\\.9 is older than v${need.replace(/\./g, '\\.')}`));
+  for (const [name, line] of [['big', 'tern-kata v10.2.3'], ['dev', 'tern-kata dev'], ['same', `tern-kata v${need}`]]) {
+    const r = install(join(tmp, `tk-${name}`), dist, ternKata(name, line));
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stderr, /tern-kata/, `${line}: no warning`);
+  }
 });
 
 test('a download that fails its checksum installs nothing', () => {
