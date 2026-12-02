@@ -26,7 +26,7 @@ export PATH="$B:/usr/local/bin:/usr/bin:/bin" HERDR_APP_HOME="$HOME/.config/herd
 A=$HERDR_APP_HOME
 mkdir -p "$A/mods" "$A/layouts" "$XDG_RUNTIME_DIR" "$T/repos/acme-shop" "$T/repos/acme-infra"
 chmod 700 "$XDG_RUNTIME_DIR"
-printf 'export HOME="%s" XDG_RUNTIME_DIR="%s" HERDR_APP_HOME="%s" PATH="%s:$PATH"\n' "$HOME" "$XDG_RUNTIME_DIR" "$A" "$B" >"$T/env.sh"
+printf 'export HOME="%s" XDG_RUNTIME_DIR="%s" WAYLAND_DISPLAY="%s" HERDR_APP_HOME="%s" PATH="%s:$PATH"\n' "$HOME" "$XDG_RUNTIME_DIR" "$wayland" "$A" "$B" >"$T/env.sh"
 printf '#!/bin/sh\n. "%s"\nherdr-app do window.close; hc server stop; kata daemon stop\n' "$T/env.sh" >"$T/stop.sh"
 chmod +x "$T/stop.sh"
 printf '%s\n' "PS1='\\[\\e[1;32m\\]alice@acme\\[\\e[0m\\]:\\[\\e[1;34m\\]\\w\\[\\e[0m\\]\\$ '" >"$HOME/.bashrc"
