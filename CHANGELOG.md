@@ -9,6 +9,7 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 #### Panes
 
 - Kata links: the kata-herdr layout names kata-herdr as its link handler, and the README says how to add it to another layout. A layout without it, such as `main`, leaves a Ctrl-click on a kata link to the browser.
+- The Menu button stays on the top bar of a Kata pane or Board block too narrow for all the facts beside it (the Daemon and the versions): they shorten to make room, where they pushed it out of sight before.
 
 ## [0.1.0] - 2026-12-02
 

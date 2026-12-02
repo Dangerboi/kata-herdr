@@ -175,6 +175,7 @@ export class Renderer {
     if (p.grow) el = el.flex_grow(p.grow).min_w(0);
     if (typeof p.basis === "number") el = el.flex_basis(`${Math.round(p.basis * 100)}%`);
     if (p.shrink === 0) el = el.flex_shrink_0();
+    else if (typeof p.shrink === "number" && p.shrink > 0) el = el.flex_shrink(p.shrink);
     const minW = extent(p.min?.w); const minH = extent(p.min?.h);
     const maxW = extent(p.max?.w); const maxH = typeof p.max === "object" ? extent(p.max?.h) : null;
     if (minW != null) el = el.min_w(minW);
@@ -249,7 +250,11 @@ export class Renderer {
     switch (n.k) {
       case "col":
       case "row": {
-        let el = this.flex(n.k === "col" ? v_flex() : h_flex(), p).id(n.id || "anon").min_h(0);
+        // min_w(0): a flex item's least width is otherwise its content's. A row the Pane holds at shrink 0 whose own cells may
+        // shrink (the top bar's facts) gives way through them: Herdr's text runs wider than the Pane's cells reckon, and a row
+        // that kept its width would push what sits at the bar's end (the Menu button) out of sight.
+        const holds = p.shrink === 0 && !n.c.some((c) => typeof c.p?.shrink === "number" && c.p.shrink > 0);
+        let el = this.flex((n.k === "col" ? v_flex() : h_flex()).min_h(0).min_w(0), holds || p.shrink !== 0 ? p : { ...p, shrink: undefined }).id(n.id || "anon");
         if (roles(p).includes("tern-kata.column")) el = el.overflow_hidden();
         if (roles(p).includes("tern-kata.lane")) el = this.lane(el, n, t);
         if (roles(p).includes("tern-kata.stripe")) el = el.bg(this.v.shade(0.05));
