@@ -4,7 +4,7 @@ Browse and edit [kata](https://katatracker.com/) Issues in [Herdr](https://herdr
 
 kata ([source](https://github.com/kenn-io/kata)) is an issue tracker built for coding agents and the people steering them: agents create, claim and close Issues from its CLI, and you follow the same work beside their terminals. kata-herdr puts [tern-kata](https://github.com/Dangerboi/tern-kata)'s Pane in Herdr: the Issues list and detail, the Board, Jobs, Runs, Workflows and Attention, with every key, card, menu and drag tern-kata has, next to the terminals your agents run in.
 
-![The kata-herdr layout on the acme-shop example Project: a terminal listing the Project's Issues with a kata link, a Kata pane under it showing "Add Apple Pay to checkout", and the Board in the column on the right on its Ready for agent Lane](preview.png)
+![The kata-herdr layout on the acme-shop example Project: a terminal listing the Project's Issues with a kata link, a Kata pane under it showing "Add Apple Pay to checkout", and the Board in the column on the right on its Ready for agent Lane](docs/images/layout.png)
 
 ## Features
 
