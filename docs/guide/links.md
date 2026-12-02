@@ -1,6 +1,10 @@
-# Linking kata Issues from agent chat
+# Kata links
+
+Back to the [guide index](README.md).
 
 kata-herdr opens a kata Issue when you Ctrl-click (Cmd-click on macOS) its link in a Herdr terminal. Each click opens a new Kata pane beside the terminal, in the same tab, showing that Issue in its Project. It never reuses or changes a Kata pane you already have open, so a second link leaves the first pane as it was. Agents only write these links if you give them a rule.
+
+Herdr hands a Ctrl-click to kata-herdr only in a layout that names it as a link handler: the kata-herdr layout does, Herdr's own layouts don't. [Kata links in your own layout](layout.md#kata-links-in-your-own-layout) shows how to add it to yours.
 
 ## The rule
 
@@ -29,4 +33,4 @@ If the Issue is gone or its Project isn't on the daemon, the new pane says why.
 
 ## Opening an Issue by reference
 
-**Open Kata issue…** in the palette asks for a reference: `#ab12` or `ab12` (looked up in the Project of the focused terminal's folder), `project#ab12`, a 26-character Issue ULID, or a pasted `https://kata.invalid/…` link. Run it with the terminal you want the pane beside focused (a terminal in the layout opens it beside a pane in its tab); with a Kata pane focused it asks you to focus a terminal. On **Open** or Enter it looks the Issue up with `kata show`, then opens it in a new Kata pane beside that terminal, as a link click does. If kata can't find the Issue, or tern-kata can't open its Project, the dialog says why and keeps what you typed. Esc or **Cancel** closes it, also while it looks the Issue up.
+**Open Kata issue…** in the palette asks for a reference: `#ab12` or `ab12` (looked up in the Project of the focused terminal's folder), `project#ab12`, a 26-character Issue ULID, or a pasted `https://kata.invalid/…` link. Run it with the pane you want the Issue beside focused (a terminal in the layout opens it beside a pane in its tab). With a mod pane focused, such as a Kata pane, a bare id is refused, since it has no terminal's Project: type `project#ab12` instead. On **Open** or Enter it looks the Issue up with `kata show`, then opens it in a new Kata pane beside that pane, as a link click does. If kata can't find the Issue, or tern-kata can't open its Project, the dialog says why and keeps what you typed. Esc or **Cancel** closes it, also while it looks the Issue up.

@@ -1,0 +1,41 @@
+# Development
+
+Back to the [guide index](README.md).
+
+## Checks
+
+`scripts/check.sh` runs the node tests (`npm test`), checks the layout's JSON, and loads the mod with `herdr-app check` as each of its parts: a Pane, the Board block, a link's Pane, the Worker block and its popup, the Open Kata issue… dialog and the Update kata-herdr tab. It reads no kata data and starts no serve. It needs `node` and `herdr-app` on the `PATH`. Hosted CI runs the node tests on pushes to `main` and on pull requests.
+
+The node tests run the mod's logic and its runtime against stand-ins for Herdr's modules (`test/stubs`), and run `install.sh` against a release that `scripts/release.sh` builds into a temporary folder.
+
+## Trying a change in Herdr
+
+Copy the mod and the layout from your clone into your Herdr home; Herdr reloads the mod as the files change:
+
+```sh
+HERDR_HOME="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
+mkdir -p "$HERDR_HOME/mods" "$HERDR_HOME/layouts"
+rsync -a --delete --exclude .installed mods/kata-herdr/ "$HERDR_HOME/mods/kata-herdr/"
+cp layouts/kata-herdr.json layouts/kata-herdr.svg "$HERDR_HOME/layouts/"
+herdr-app check "$HERDR_HOME/mods/kata-herdr"
+```
+
+`--exclude .installed` keeps the install script's record of the release you had, so update checks go on; delete `.installed` to stop them while you work on the mod, since an update would replace your copy.
+
+To try a tern-kata build, give a pane the `bin` prop: `herdr-app do tab.new '{"mod":"kata-herdr","props":{"folder":"/path/to/repo","bin":"/path/to/tern-kata"}}'`. A serve already running keeps serving; stop it with `hc kill tern-kata-serve` first.
+
+`herdr-app do kata-herdr.key-<name>` types a key into every shown Kata pane (`key-ctrl+d`), and `kata-herdr.click-<text>` clicks the button whose text starts with `<text>`, for driving a Pane without a keyboard. Herdr has no way to send a key to a mod's overlay from the command line, and no pointer input on Wayland, so the dialog's typing and real mouse clicks are checked by hand.
+
+## Releasing
+
+1. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - <date>`, add an empty `## [Unreleased]` above it, and update the links at the end.
+2. Commit as `Release vX.Y.Z`, tag it `vX.Y.Z` and push the commit and the tag.
+3. The release workflow runs the tests, builds the assets with `scripts/release.sh vX.Y.Z` and publishes them with the tag's changelog section as the notes: `kata-herdr.tar.gz` (for `install.sh`), `kata-herdr.zip` (for `install.ps1`), `checksums.txt` and `version.txt`. Kata panes see the release within the hour.
+
+`scripts/release.sh vX.Y.Z dist` builds the same assets locally from `HEAD`; it fails when the changelog has no section for the version. To try the install scripts against them, point `KATA_HERDR_BASE_URL` at the folder (`file:///…/dist` for `install.sh`) or at a web server serving it, and `HERDR_APP_HOME` at a throwaway Herdr home.
+
+When a release needs a newer tern-kata, raise `TERN_KATA_MIN` in `mods/kata-herdr/lib/release.js` (the install scripts and the Update tab read it) and say so in the changelog.
+
+## Screenshots
+
+`preview.png`, the picture Herdr's gallery shows, and the images in `docs/images` come from a Herdr with its own home and its own herdr-core, on an example Project (`acme-shop`) in a kata of its own, so no real Issues or sessions show. Run that Herdr with `HOME`, `XDG_RUNTIME_DIR` and `KATA_HOME` set to throwaway folders, and give it copies of the `hc`, `herdr-app`, `kata` and `tern-kata` binaries rather than links: updating its herdr-core writes to the binary it runs. Take each picture with `herdr-app shot`.

@@ -4,6 +4,22 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+
+#### Install
+
+- Install with one line: `curl -fsSL https://raw.githubusercontent.com/Dangerboi/kata-herdr/main/install.sh | sh` on Linux and macOS, `irm https://raw.githubusercontent.com/Dangerboi/kata-herdr/main/install.ps1 | iex` on Windows. The script downloads the latest release, checks its SHA-256, puts the mod and the kata-herdr layout in your Herdr home, and says when tern-kata is missing or too old. Running it again updates kata-herdr.
+- Releases carry `kata-herdr.tar.gz`, `kata-herdr.zip`, `checksums.txt` and `version.txt`.
+
+#### Updates
+
+- **Update kata-herdr** in the palette opens a tab that installs the latest release when a newer one is out, and says which kata-herdr and tern-kata this computer runs.
+- Kata panes look for a new release once an hour and post a notification once per release; clicking it opens the Update kata-herdr tab. The tab turns the checks off and on. Only a kata-herdr installed by the install script is checked.
+
+#### Docs
+
+- A guide in `docs/guide`: the layout, kata links (moved from `LINKS.md`), spaces on another machine, how it runs, troubleshooting and development. The README and the gallery picture show an example Project.
+
 ## [0.1.1] - 2026-12-02
 
 ### Fixed

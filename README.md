@@ -1,90 +1,96 @@
 # kata-herdr
 
-[tern-kata](https://github.com/Dangerboi/tern-kata)'s Pane for [Herdr](https://herdr.dev): browse and edit [kata](https://github.com/kenn-io/kata) Issues in a Herdr pane, drawn natively.
+Browse and edit [kata](https://katatracker.com/) Issues in [Herdr](https://herdr.dev), drawn with Herdr's own widgets.
 
-![kata-herdr](preview.png)
+kata ([source](https://github.com/kenn-io/kata)) is an issue tracker built for coding agents and the people steering them: agents create, claim and close Issues from its CLI, and you follow the same work beside their terminals. kata-herdr puts [tern-kata](https://github.com/Dangerboi/tern-kata)'s Pane in Herdr: the Issues list and detail, the Board, Jobs, Runs, Workflows and Attention, with every key, card, menu and drag tern-kata has, next to the terminals your agents run in.
 
-The Pane is tern-kata's own: the Issues list and detail, the Board, Jobs, Runs, Workflows, Attention, the Menu with its Collections, Views and Pages, and every card, key and context menu. tern-kata runs it in `tern-kata serve`, and this mod draws what it sends with Herdr's native elements and sends back your keys, clicks, drags and typing. tern-kata's own docs cover what the Pane does; this README covers what kata-herdr adds around it.
+![The kata-herdr layout on the acme-shop example Project: a terminal listing the Project's Issues with a kata link, a Kata pane under it showing "Add Apple Pay to checkout", and the Board in the column on the right on its Ready for agent Lane](preview.png)
 
-## What you get
+## Features
 
-- **Open Kata** in the command palette opens a Pane beside the focused terminal, for that terminal's folder and its kata Project.
-- **Open Kata Inbox** opens one on the Inbox.
-- **Open Kata issue…** asks for an Issue (`#ab12`, `project#ab12`, or a pasted link) and opens a Pane on it beside the focused pane. A bare `#ab12` is looked up in the focused terminal's Project, so it needs a terminal focused.
-- **Kata links**: Ctrl-clicking (Cmd-clicking on macOS) a `https://kata.invalid/<project>/<id>` link in a terminal opens a Pane on that Issue. [LINKS.md](LINKS.md) has the rule that makes agents write them.
-- **The kata-herdr layout**: Herdr's main layout with a column on the right, a Board over a one-row Worker block. The Board follows the focused terminal: focus a terminal in another repo and it shows that repo's Project.
+**Kata panes.** **Open Kata** in the command palette opens a Pane beside the focused terminal, on that terminal's folder and its kata Project; **Open Kata Inbox** opens one on the Inbox. The Pane is tern-kata's: `?` shows its keys, and [tern-kata's guides](https://github.com/Dangerboi/tern-kata/blob/main/docs/guide/README.md) cover its Pages.
 
-The Worker block reads what herdr-kata's worker is doing: whether `hc` reports a live terminal labeled `kata.worker=herdr-kata-…` on that machine, and how many of the Project's newest 100 cron runs are running. Click it for the terminals and runs. It states what `hc` and `kata cron run list` report, not proof of the worker's lock.
+**The kata-herdr layout.** Herdr's main layout with a column on the right: the Board for the focused terminal's Project, over a one-line Worker block. Focus a terminal in another repo and the Board shows that repo's Project. See [The layout](docs/guide/layout.md).
+
+![A Kata pane in its own tab on the Board Page: the acme-shop Issues as cards in seven Lanes, from No lane to Done](docs/images/board.png)
+
+**Kata links.** Ctrl-click (Cmd-click on macOS) a `https://kata.invalid/<project>/<id>` link in a terminal, and a Kata pane opens beside it on that Issue. Agents write these links once you give them the rule in [Kata links](docs/guide/links.md).
+
+**Open Kata issue…** asks for an Issue (`#ab12`, `project#ab12` or a pasted link) and opens a Kata pane on it beside the focused pane.
+
+![The Open Issue dialog over the layout, with its field, hint and the Cancel and Open buttons](docs/images/open-issue.png)
+
+**Spaces on other machines.** A Kata pane for a space on another machine runs that machine's tern-kata, with its kata and folders, through an ssh tunnel the pane opens. See [Spaces on another machine](docs/guide/remote-spaces.md).
+
+**Updates from Herdr.** **Update kata-herdr** in the palette installs the latest release, and Kata panes say when a new one is out. See [Updating](#updating).
 
 ## Requirements
 
-- Herdr 0.1.18 or newer.
-- [kata](https://github.com/kenn-io/kata) on the `PATH`, with its daemon, and `kata init` run in your repos.
-- [tern-kata](https://github.com/Dangerboi/tern-kata) v0.20.0 or newer on the `PATH` (its install script puts it there), on every machine whose spaces you open Kata in. kata-herdr starts `tern-kata serve` itself.
-- For spaces on another machine: `ssh <target>` from this computer logs in to it without a prompt (a key, or an agent that holds one), with `<target>` what `hc machine ls` shows for it.
+- [Herdr](https://herdr.dev) 0.1.18 or newer.
+- [kata](https://katatracker.com/) on the `PATH`, with its daemon, and `kata init` run in your repos.
+- [tern-kata](https://github.com/Dangerboi/tern-kata) v0.20.0 or newer on the `PATH`, on this computer and on every machine whose spaces you open Kata in. kata-herdr starts `tern-kata serve` itself.
+- For spaces on another machine: `ssh <target>` from this computer logs in without a prompt (a key, or an agent that holds one).
+
+## Install with an agent
+
+In a Herdr terminal, give your coding agent this prompt:
+
+```text
+Install kata-herdr by following the "Install with an agent" section of https://raw.githubusercontent.com/Dangerboi/kata-herdr/main/README.md
+```
+
+Agents: follow these steps only when the user has asked you to install kata-herdr.
+
+1. Check that `kata` and `tern-kata` are on `PATH` and that `tern-kata --version` is v0.20.0 or newer. If kata is missing, stop and tell the user to install it from https://katatracker.com/. If tern-kata is missing or older, tell the user it is needed and offer to install it with the one-liner in tern-kata's README (https://github.com/Dangerboi/tern-kata#install); go on only once it is there.
+2. Run the install one-liner from [Install](#install) for this machine's OS.
+3. Ask the user whether to switch to the kata-herdr layout now. If they agree, run `herdr-app do layout.switch '{"name":"kata-herdr"}'`. Ctrl+Shift+L switches back.
+4. Ask the user whether to add the kata link rule from [Kata links](docs/guide/links.md#the-rule) to your global rules file, the one you load in every repo. Copy the rule block exactly, and skip it if the file already has it.
 
 ## Install
 
-Copy the mod and the layout into your Herdr home (`~/.config/herdr-app`, or `HERDR_APP_HOME` if you set it):
+On Linux or macOS:
 
 ```sh
-HERDR_HOME="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
-mkdir -p "$HERDR_HOME/mods" "$HERDR_HOME/layouts"
-cp -R mods/kata-herdr "$HERDR_HOME/mods/"
-cp layouts/kata-herdr.json layouts/kata-herdr.svg "$HERDR_HOME/layouts/"
-herdr-app check "$HERDR_HOME/mods/kata-herdr"
+curl -fsSL https://raw.githubusercontent.com/Dangerboi/kata-herdr/main/install.sh | sh
 ```
 
-Run **Open Kata** from the palette in a terminal inside a repo. For the layout, run `herdr-app do layout.switch '{"name":"kata-herdr"}'` or press Ctrl+Shift+L until it comes up; `'{"name":"main"}'` switches back.
+On Windows, in PowerShell:
 
-Kata links reach the mod only in a layout whose root lists it in `link_handlers`. Herdr's shipped layouts, `main` among them, don't, and a Ctrl-click on a kata link there opens the browser. The kata-herdr layout lists it. To keep a layout of your own, clone the shipped one and add kata-herdr to the clone: Herdr replaces its shipped layouts on every start, so an edit to `main.json` itself is moved aside. The clone becomes the shown layout:
-
-```sh
-herdr-app do layout.clone '{"name":"main","as":"my-main"}'
-L="$HERDR_HOME/layouts/my-main.json"
-jq '.link_handlers = (.link_handlers // [] | if index("kata-herdr") then . else . + ["kata-herdr"] end)' "$L" > "$L.new" && mv "$L.new" "$L"
+```powershell
+irm https://raw.githubusercontent.com/Dangerboi/kata-herdr/main/install.ps1 | iex
 ```
 
-A layout you made yourself gets kata-herdr from Herdr the first time it sees the mod's link rules; the same `jq` line adds it otherwise.
+The script downloads the latest release, checks its SHA-256 against the release's `checksums.txt`, and puts the mod in `mods/kata-herdr` and the kata-herdr layout in `layouts/` of your Herdr home (`~/.config/herdr-app`, `%USERPROFILE%\.config\herdr-app` on Windows, or `HERDR_APP_HOME` when set). It replaces an earlier kata-herdr whole, then loads the mod once with `herdr-app check`, and says when tern-kata is missing or older than kata-herdr needs. Herdr picks the mod up as it runs; nothing restarts.
 
-## How it runs
+Then, in a terminal inside a repo, run **Open Kata** from the palette (Ctrl+Shift+P). To show the layout, run `herdr-app do layout.switch '{"name":"kata-herdr"}'` or press Ctrl+Shift+L until it comes up.
 
-The first Kata pane starts `tern-kata serve` as an `hc` terminal named `tern-kata-serve`. Every Kata pane on the machine shares that one serve, each with its own Pane for its own folder. serve writes where it listens to `~/.cache/tern-kata/serve.json`; the mod reads it to connect.
+Kata links reach kata-herdr only in a layout that names it as a link handler. The kata-herdr layout does; Herdr's own layouts, `main` among them, don't, so a Ctrl-click there opens the browser. [The layout](docs/guide/layout.md#kata-links-in-your-own-layout) shows how to add it to a copy of `main`.
 
-- **serve stops** (`hc kill tern-kata-serve`, a reboot, a crash): each pane starts it again and reconnects on its own. A pane that loses its connection three times in a row within ten seconds of opening stops and waits for a key or a click, with the reason. A pane whose machine doesn't answer (it is off or offline) says so and tries again every 30 seconds.
-- **You quit the Pane** (Q): the pane says so and waits for a key or a click to open it again.
-- **The Pane fails** (a folder that isn't absolute, an Issue reference tern-kata can't open): the pane shows serve's reason and waits.
-- **Versions**: the mod and serve check each other's protocol. A serve from an older tern-kata is named with the command that stops it; install the tern-kata release the mod asks for.
-- A Herdr reload of the mod leaves the old copy's connection behind; serve ends it within a minute, once the old copy's heartbeat stops.
+To install from a clone instead, for instance to try a branch, copy `mods/kata-herdr` and `layouts/kata-herdr.json` and `.svg` into the same places. A copy made that way is never checked for updates; [Development](docs/guide/development.md) has the commands.
 
-### Spaces on another machine
+## Updating
 
-A Kata pane for a space on a machine from `hc machine ls` runs its Pane in that machine's serve, with that machine's kata and folders:
+Run **Update kata-herdr** from the palette. It opens a tab that compares this app's kata-herdr with the latest release and, when a newer one is out, runs the install script for this OS. Herdr reloads the mod when the new files land, and the tab then says which version is installed. Update, Reinstall and Check again are buttons in the tab, which also says which tern-kata this computer runs. Running the install one-liner again does the same from a terminal.
 
-- The pane starts serve there (`hc run --on <machine>`) if it isn't running and reads its endpoint file there.
-- serve listens on that machine's 127.0.0.1 only, so the pane opens an ssh port forward to it: an `hc` terminal on this computer named `tern-kata-tun-…` running `ssh -N -L 127.0.0.1:<port>:127.0.0.1:<serve's port> <target>`. Every pane for that machine shares it. When serve restarts on another port, the next pane opens a new tunnel and stops the old ones. A tunnel that ends as it starts (its local port is taken) is tried again on another port.
-- If the tunnel doesn't open, the pane names the `ssh` command to check. A machine added with `--via`, or one that dials in to this computer's core and isn't in its `hc machine ls`, has no ssh target here: the pane says so.
-- A pane belongs to its space: opened by one Herdr app and shown in another app on the same core (a Windows app with spaces on a Linux machine, and an app on that Linux machine), it runs on the space's machine in both.
-- Another machine is taken to run Linux or macOS. A space on a Windows machine reached from another computer isn't supported.
+Kata panes look for a new release once an hour, one look for the whole app, and post a notification once per new release; clicking it opens the Update kata-herdr tab. **Turn update checks off** in that tab stops them, and **Turn update checks on** starts them again. Only a kata-herdr the install script put in place is checked: a copy from a clone has no record of its version.
 
-## Upgrading from kata-herdr's own view
+tern-kata updates on its own, with `tern-kata update` on each machine that runs it. A kata-herdr release names the oldest tern-kata it works with in its changelog, and a Kata pane that meets an older serve says which command stops it.
 
-Before this release kata-herdr drew its own list, Board, cards and Pages from the kata CLI. That code is gone, and tern-kata's Pane takes its place:
+## Guides
 
-- Views saved in kata-herdr (Herdr's shared `kata-herdr.views`) aren't read. Make them again in the Pane: Menu → Views → New view.
-- **Kata: refresh** is gone: the Pane follows kata's changes as they happen. **Kata: start agent on selected Issue** is gone: press W in the Pane.
-- Keys are tern-kata's: press ? in the Pane for the ones on screen.
+The [guide index](docs/guide/README.md) lists every page:
 
-## Limits
+- [The layout](docs/guide/layout.md): the Board and Worker blocks, the layout's keys, and kata links in a layout of your own
+- [Kata links](docs/guide/links.md): the rule that makes agents write them, and what a click opens
+- [Spaces on another machine](docs/guide/remote-spaces.md): serve on the space's machine and the ssh tunnel to it
+- [How it runs](docs/guide/how-it-runs.md): the shared `tern-kata serve`, reconnects, versions, and upgrading from kata-herdr's own view
+- [Troubleshooting](docs/guide/troubleshooting.md) and [Development](docs/guide/development.md)
 
-- **Remote Windows machines**: see Spaces on another machine. Herdr on Windows itself works: serve runs there as on Linux.
-- **Input methods**: IME composition doesn't reach the Pane's own typed-in fields (search, filter, the Menu's filter): Herdr gives mod elements no composition events. Native text fields (comments, descriptions) are fine.
-- Herdr has no way to send a key to a mod's own overlay from the command line, and no pointer injection on Wayland, so the mod's key and click paths are checked by hand.
+## Credits
 
-## Development
+- [salmonumbrella](https://github.com/salmonumbrella) started kata-herdr, with its own list, Board and detail drawn from the kata CLI; v0.1.0 replaced them with tern-kata's Pane.
+- [kata](https://github.com/kenn-io/kata) is the issue tracker, [tern-kata](https://github.com/Dangerboi/tern-kata) draws the Pane, [Herdr](https://herdr.dev) hosts it, and the icons are [Lucide](https://lucide.dev) (ISC).
 
-`scripts/check.sh` runs the node tests (`npm test`), checks the layout's JSON, and loads the mod with `herdr-app check` as each of its parts: a Pane, the Board block, a link's Pane, the Worker block and its popup, and the Open Kata issue… dialog. It reads no kata data and starts no serve. Hosted CI runs the node tests.
+## License
 
-To try a tern-kata build, give a pane the `bin` prop: `herdr-app do tab.new '{"mod":"kata-herdr","props":{"folder":"/path/to/repo","bin":"/path/to/tern-kata"}}'`. A serve already running keeps serving; stop it with `hc kill tern-kata-serve` first.
-
-`herdr-app do kata-herdr.key-<name>` types a key into every shown Kata pane (`key-ctrl+d`), and `kata-herdr.click-<text>` clicks the button whose text starts with `<text>`, for driving a Pane without a keyboard.
+MIT. See [LICENSE](LICENSE).

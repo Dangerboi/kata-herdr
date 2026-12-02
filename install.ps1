@@ -59,7 +59,8 @@ function Install-KataHerdr {
         if (Get-Command herdr-app -ErrorAction SilentlyContinue) {
             $saved = $env:HERDR_APP_HOME
             $env:HERDR_APP_HOME = $home_
-            $out = (& herdr-app check $dest 2>&1 | ForEach-Object { "$_" } | Out-String).Trim()
+            # An empty stderr line comes back as an error record whose text is its type name.
+            $out = (& herdr-app check $dest 2>&1 | ForEach-Object { "$_" } | Where-Object { $_ -ne 'System.Management.Automation.RemoteException' } | Out-String).Trim()
             $env:HERDR_APP_HOME = $saved
             if ($LASTEXITCODE -eq 0) { Write-Host 'herdr-app check passed' } else { Write-Host "herdr-app check failed:`n$out" }
         } else {
