@@ -76,7 +76,7 @@ Run **Update kata-herdr** from the palette. It opens a tab that compares this ap
 
 Kata panes look for a new release once an hour, one look for the whole app, and post a notification once per new release; clicking it opens the Update kata-herdr tab. The look reads only the release's `version.txt` from GitHub; a failed one is retried an hour later. **Turn update checks off** in the tab stops the looks and the notifications, and **Turn update checks on** starts them again.
 
-Only a kata-herdr the install script put in place is checked, since the script records which release it installed. A copy made by hand, from Herdr's gallery or from a clone has no such record: the tab calls its button **Install**, and that install, or the one-liner, makes it a checked copy.
+Only a kata-herdr the install script put in place is checked, since the script records which release it installed in `mods/kata-herdr/.installed`. A copy made by hand, from Herdr's gallery or from a clone has no such record, unless it kept an earlier install's: the tab calls its button **Install**, and that install, or the one-liner, makes it a checked copy.
 
 tern-kata updates on its own, with `tern-kata update` on each machine that runs it. When a kata-herdr release needs a newer tern-kata, its changelog says so, and the install script and the Update tab warn; a Kata pane that meets an older serve says which command stops it.
 

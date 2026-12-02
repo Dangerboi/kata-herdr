@@ -1,29 +1,35 @@
 #!/bin/sh
 # Starts a throwaway Herdr for screenshots: its own home, herdr-core, kata daemon and tern-kata serve under DIR (default
 # /tmp/kata-herdr-demo), with this checkout's mod and layout and the acme-shop example Project, so no real Issue or session
-# shows. Linux with Wayland. Needs hc, herdr-app, kata and tern-kata on the PATH; it copies them, since updating the demo's
-# herdr-core would write to a linked binary. Take pictures with the HERDR_APP_HOME it prints and `herdr-app shot`.
+# shows. Linux with Wayland. Needs hc, herdr-app, kata and tern-kata on the PATH, which it copies (updating the demo's
+# herdr-core would write to a linked binary), and git and jq. DIR/env.sh sets a shell up to drive it; DIR/stop.sh stops it.
 # Usage: scripts/demo.sh [DIR]
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 T=${1:-/tmp/kata-herdr-demo}
 [ ! -e "$T" ] || { echo "$T exists: remove it or pass another folder" >&2; exit 1; }
-app=$(readlink -f "$(command -v herdr-app)")
-bins=
-for b in hc herdr-app kata tern-kata; do bins="$bins $(readlink -f "$(command -v "$b")")"; done
 wayland=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-0}
+B="$T/home/.local/bin"
+mkdir -p "$B"
+for b in hc herdr-app kata tern-kata; do
+	src=$(command -v "$b") || { echo "$b isn't on the PATH" >&2; exit 1; }
+	cp "$(readlink -f "$src")" "$B/$b"
+done
 
-# Herdr's terminals and the serve they start see HOME and XDG_RUNTIME_DIR but not KATA_HOME, so kata keeps its data under HOME.
+# Everything the demo starts reads its data from here: no variable may point it at a real store, home or git config. Herdr's
+# terminals and the serve they start see HOME and XDG_RUNTIME_DIR, not KATA_HOME, so kata keeps its data under HOME.
+unset KATA_HOME KATA_DB KATA_DSN KATA_LISTEN KATA_SERVER KATA_AUTH_TOKEN KATA_AUTH_TOKEN_FILE KATA_AUTHOR GIT_CONFIG_GLOBAL \
+	XDG_CONFIG_HOME XDG_STATE_HOME XDG_DATA_HOME XDG_CACHE_HOME HC_TERMINAL_SOCKET HC_SCOPE HC_TERMINAL_ID
 export HOME="$T/home" XDG_RUNTIME_DIR="$T/run" WAYLAND_DISPLAY="$wayland" SHELL=/bin/bash KATA_TELEMETRY_ENABLED=0
-export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
-unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_DATA_HOME XDG_CACHE_HOME KATA_SERVER KATA_AUTH_TOKEN KATA_AUTHOR HC_TERMINAL_SOCKET HC_SCOPE HC_TERMINAL_ID
-A="$HOME/.config/herdr-app"
-mkdir -p "$HOME/.local/bin" "$A/mods" "$A/layouts" "$XDG_RUNTIME_DIR" "$T/repos/acme-shop" "$T/repos/acme-infra"
-printf '%s\n' "PS1='\\[\\e[1;32m\\]alice@acme\\[\\e[0m\\]:\\[\\e[1;34m\\]\\w\\[\\e[0m\\]\\$ '" >"$HOME/.bashrc"
+export PATH="$B:/usr/local/bin:/usr/bin:/bin" HERDR_APP_HOME="$HOME/.config/herdr-app"
+A=$HERDR_APP_HOME
+mkdir -p "$A/mods" "$A/layouts" "$XDG_RUNTIME_DIR" "$T/repos/acme-shop" "$T/repos/acme-infra"
 chmod 700 "$XDG_RUNTIME_DIR"
-set -- $bins
-for b in hc herdr-app kata tern-kata; do cp "$1" "$HOME/.local/bin/$b"; shift; done
+printf 'export HOME="%s" XDG_RUNTIME_DIR="%s" HERDR_APP_HOME="%s" PATH="%s:$PATH"\n' "$HOME" "$XDG_RUNTIME_DIR" "$A" "$B" >"$T/env.sh"
+printf '#!/bin/sh\n. "%s"\nherdr-app do window.close; hc server stop; kata daemon stop\n' "$T/env.sh" >"$T/stop.sh"
+chmod +x "$T/stop.sh"
+printf '%s\n' "PS1='\\[\\e[1;32m\\]alice@acme\\[\\e[0m\\]:\\[\\e[1;34m\\]\\w\\[\\e[0m\\]\\$ '" >"$HOME/.bashrc"
 cp -R "$root/mods/kata-herdr" "$A/mods/"
 cp "$root/layouts/kata-herdr.json" "$root/layouts/kata-herdr.svg" "$A/layouts/"
 printf '{"frame.welcomed": "skipped"}\n' >"$A/shared.json"
@@ -33,12 +39,12 @@ git config --global user.email alice@acme.example
 for r in acme-shop acme-infra; do (cd "$T/repos/$r" && git init -q -b main && git commit -q --allow-empty -m init); done
 
 kata daemon start >/dev/null
-shop="--workspace $T/repos/acme-shop"
-infra="--workspace $T/repos/acme-infra"
-kata $shop init --project acme-shop --json >/dev/null
-kata $infra init --project acme-infra --json >/dev/null
+shop="$T/repos/acme-shop"
+infra="$T/repos/acme-infra"
+kata --workspace "$shop" init --project acme-shop --json >/dev/null
+kata --workspace "$infra" init --project acme-infra --json >/dev/null
 d() { date -d "$1" +%F; }
-mk() { ws=$1 title=$2; shift 2; kata $ws create "$title" --json --as alice "$@" | jq -r .issue.short_id; }
+mk() { ws=$1 title=$2; shift 2; kata --workspace "$ws" create "$title" --json --as alice "$@" | jq -r .issue.short_id; }
 cert_infra=$(mk "$infra" "Renew the payments TLS certificate" --body "The certificate on pay.acme.example expires next month." --priority 1 --owner carol)
 pg=$(mk "$shop" "Upgrade the database to Postgres 17" --body "Move production and staging to Postgres 17." --priority 2 --owner bob --label ready-for-agent)
 v2=$(mk "$shop" "Checkout v2" --body "Rebuild checkout as a single page with saved wallets." --priority 1 --owner alice --label spec)
@@ -56,17 +62,15 @@ mk "$shop" "Search ignores accented characters" --body "Searching for creme miss
 mk "$shop" "Fix refund currency" --body "EUR refunds are mailed as USD." --priority 2 --label ready-for-agent --label bug --label payments --owner bob --meta deadline_on="$(d '+6 days')" >/dev/null
 mk "$shop" "Product images load slowly on mobile" --body "Serve resized WebP images below 800px." --priority 2 >/dev/null
 mk "$shop" "Get the PSD2 exemption confirmed by the bank" --body "We asked the bank for a transaction-risk exemption on payments under 30 EUR." --priority 2 --label waiting --owner carol >/dev/null
-kata $shop comment "$ap" -m "Merchant validation works in the sandbox. Waiting on the production certificate." --as bob >/dev/null
-kata $shop comment "$ap" -m "Certificate request is in. I'll test on a real device once it lands." --as alice >/dev/null
-kata $shop close "$pg" --done -m "Production and staging run Postgres 17; migrations and backups verified." --evidence external:demo >/dev/null
+kata --workspace "$shop" comment "$ap" -m "Merchant validation works in the sandbox. Waiting on the production certificate." --as bob >/dev/null
+kata --workspace "$shop" comment "$ap" -m "Certificate request is in. I'll test on a real device once it lands." --as alice >/dev/null
+kata --workspace "$shop" close "$pg" --done -m "Production and staging run Postgres 17; migrations and backups verified." --evidence external:demo >/dev/null
 
-cd "$T/repos/acme-shop"
-setsid nohup "$HOME/.local/bin/herdr-app" >"$T/app.log" 2>&1 </dev/null &
+cd "$shop"
+setsid nohup "$B/herdr-app" >"$T/app.log" 2>&1 </dev/null &
 sleep 8
-export HERDR_APP_HOME="$A"
-herdr-app do space.new "{\"folder\":\"$T/repos/acme-shop\",\"name\":\"acme-shop\"}" >/dev/null
+herdr-app do space.new "{\"folder\":\"$shop\",\"name\":\"acme-shop\"}" >/dev/null
 herdr-app do layout.switch '{"name":"kata-herdr"}' >/dev/null
-echo "Demo Herdr running. Add Apple Pay to checkout is acme-shop#$ap. In a shell for it:"
-echo "  export HOME=$HOME XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR HERDR_APP_HOME=$A PATH=$HOME/.local/bin:\$PATH"
-echo "  herdr-app shot picture.png"
-echo "Stop it: herdr-app do window.close; hc server stop; kata daemon stop; then remove $T"
+echo "Demo Herdr running. Add Apple Pay to checkout is acme-shop#$ap."
+echo "Drive it from a shell after: . \"$T/env.sh\"   (then herdr-app shot picture.png)"
+echo "Stop it with \"$T/stop.sh\", then remove $T."

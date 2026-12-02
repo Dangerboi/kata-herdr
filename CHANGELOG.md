@@ -14,7 +14,7 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 #### Updates
 
-- **Update kata-herdr** in the palette opens a tab that installs the latest release when a newer one is out, and says which kata-herdr and tern-kata this computer runs.
+- **Update kata-herdr** in the palette opens a tab that says which kata-herdr and tern-kata this computer runs and whether a newer release is out; its **Update** button installs it.
 - Kata panes look for a new release once an hour and post a notification once per release; clicking it opens the Update kata-herdr tab. The tab turns the checks off and on. Only a kata-herdr installed by the install script is checked.
 
 #### Docs

@@ -2,6 +2,14 @@
 # $env:KATA_HERDR_BASE_URL replaces the download location (default: the latest GitHub release); $env:HERDR_APP_HOME is the
 # Herdr home it installs into (default %USERPROFILE%\.config\herdr-app).
 
+# Removes a folder; a link to one (a clone linked into mods\) goes and the folder it points to stays, since Windows PowerShell
+# 5.1's Remove-Item -Recurse on a link empties its target.
+function Remove-KataHerdrFolder([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    if ((Get-Item -LiteralPath $Path -Force).LinkType) { [IO.Directory]::Delete($Path) }
+    else { Remove-Item -LiteralPath $Path -Recurse -Force }
+}
+
 # One function called last, so a download cut short runs nothing; errors throw (not exit) so `| iex` leaves the shell open.
 function Install-KataHerdr {
     $ErrorActionPreference = 'Stop'
@@ -43,8 +51,11 @@ function Install-KataHerdr {
 
         $need = (Select-String -LiteralPath (Join-Path $src 'lib\release.js') -Pattern '^export const TERN_KATA_MIN = "(.*)";$').Matches[0].Groups[1].Value
         if (Get-Command tern-kata -ErrorAction SilentlyContinue) {
-            # A development build prints no version and is taken as new enough.
+            # Continue, not Stop: under Windows PowerShell 5.1 a native command's stderr line is an error record, which Stop
+            # throws. A development build prints no version and is taken as new enough.
+            $ErrorActionPreference = 'Continue'
             $line = (& tern-kata --version 2>$null | Out-String)
+            $ErrorActionPreference = 'Stop'
             if ($line -match '(\d+\.\d+\.\d+)' -and [version]$Matches[1] -lt [version]$need) {
                 Write-Host "tern-kata v$($Matches[1]) is older than v$need, which kata-herdr needs: run tern-kata update"
             }
@@ -59,22 +70,25 @@ function Install-KataHerdr {
         $new = Join-Path $home_ '.kata-herdr.new'
         $old = Join-Path $home_ '.kata-herdr.old'
         $dest = Join-Path $mods 'kata-herdr'
-        foreach ($p in $new, $old) { if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force } }
+        Remove-KataHerdrFolder $new
+        Remove-KataHerdrFolder $old
         Copy-Item -LiteralPath $src -Destination $new -Recurse
         $stamp = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
         [IO.File]::WriteAllText((Join-Path $new '.installed'), "{`"version`": `"$version`", `"installed`": `"$stamp`"}`n")
         if (Test-Path -LiteralPath $dest) { Move-Item -LiteralPath $dest -Destination $old }
         try {
             Move-Item -LiteralPath $new -Destination $dest
+            if (-not (Test-Path -LiteralPath (Join-Path $dest 'main.js'))) { throw "the new folder isn't at $dest" }
         } catch {
-            if (Test-Path -LiteralPath $old) { Move-Item -LiteralPath $old -Destination $dest }
-            throw "install.ps1: could not move the new kata-herdr into ${mods}; the one you had is back in place: $_"
+            $why = $_
+            if (Test-Path -LiteralPath $old) {
+                Remove-KataHerdrFolder $dest
+                Move-Item -LiteralPath $old -Destination $dest
+                throw "install.ps1: could not move the new kata-herdr into ${mods}; the one you had is back in place: $why"
+            }
+            throw "install.ps1: could not move kata-herdr into ${mods}: $why"
         }
-        if (Test-Path -LiteralPath $old) {
-            # A link to a clone goes, and the clone stays: Remove-Item -Recurse would empty the folder it points to.
-            if ((Get-Item -LiteralPath $old -Force).LinkType) { [IO.Directory]::Delete($old) }
-            else { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }
-        }
+        try { Remove-KataHerdrFolder $old } catch { Write-Host "Could not remove ${old}: $_" }
         Write-Host "Installed kata-herdr v$version to $dest, and the kata-herdr layout"
 
         # Continue, not Stop: under Windows PowerShell 5.1 a native command's stderr line is an error record, which Stop throws.

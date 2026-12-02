@@ -8,7 +8,7 @@ export const TERN_KATA_MIN = "0.20.0";
 const RAW = `https://raw.githubusercontent.com/${REPO}/main`;
 // The release check runs at most this often, whichever copy runs it: the time is kept in shared state.
 export const CHECK_EVERY_MS = 60 * 60 * 1000;
-// Shared state (shared.json, every copy of the mod in this app): {checked, latest, notified, off}.
+// Shared state (shared.json, every copy of the mod in this app): {checked, latest, notified, off, installing}.
 export const RELEASE_KEY = "kata-herdr.release";
 // The installer writes this file into the mod's folder; a copy without it (a clone, a development copy) never checks.
 // A hidden file, so writing it doesn't reload the mod.

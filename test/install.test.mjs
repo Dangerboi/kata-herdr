@@ -54,7 +54,7 @@ test('an update replaces the whole mod folder and the layout, and leaves other m
   assert.equal(r.status, 0, r.stderr);
   assert.ok(!existsSync(join(home, 'mods/kata-herdr/stale.js')), 'files of the old copy are gone');
   assert.equal(readFileSync(join(home, 'mods/other/main.js'), 'utf8'), 'mine');
-  assert.equal(readFileSync(join(home, 'layouts/kata-herdr.json'), 'utf8'), readFileSync(join(root, 'layouts/kata-herdr.json'), 'utf8'));
+  assert.equal(readFileSync(join(home, 'layouts/kata-herdr.json'), 'utf8'), execFileSync('git', ['show', 'HEAD:layouts/kata-herdr.json'], {cwd: root, encoding: 'utf8'}));
 });
 
 test('the installer warns about a tern-kata older than the mod needs, and only then', () => {

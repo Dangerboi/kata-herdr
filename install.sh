@@ -83,8 +83,9 @@ main() {
 	printf '{"version": "%s", "installed": "%s"}\n' "$version" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$new/.installed"
 	[ ! -e "$home/mods/kata-herdr" ] || mv "$home/mods/kata-herdr" "$old"
 	if ! mv "$new" "$home/mods/kata-herdr" || [ ! -f "$home/mods/kata-herdr/main.js" ]; then
-		rm -rf "$home/mods/kata-herdr"
-		[ ! -e "$old" ] || mv "$old" "$home/mods/kata-herdr"
+		rm -rf "$home/mods/kata-herdr" || :
+		[ -e "$old" ] || die "could not move kata-herdr into $home/mods"
+		mv "$old" "$home/mods/kata-herdr" || die "could not move the new kata-herdr into $home/mods, nor the one you had back from $old"
 		die "could not move the new kata-herdr into $home/mods; the one you had is back in place"
 	fi
 	rm -rf "$old" || :

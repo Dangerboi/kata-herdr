@@ -86,8 +86,9 @@ export class UpdatePane {
     cx.spawn(async cx => {
       [this.mine, this.latest, this.tern] = await Promise.all([installed(), latestRelease(), ternKata()]);
       const state = shared(RELEASE_KEY) ?? {};
-      // An install that finished (its marker is newer than the claim) no longer holds the claim; Herdr reloaded the tab that ran it.
-      const done = state.installing && this.mine?.installed && Date.parse(this.mine.installed) >= state.installing - 60000;
+      // An install that finished (its marker, written to the second, is no older than the claim) no longer holds the claim;
+      // Herdr reloaded the tab that ran it.
+      const done = state.installing && this.mine?.installed && Date.parse(this.mine.installed) >= state.installing - 2000;
       setShared(RELEASE_KEY, {...state, ...(typeof this.latest === 'string' ? {checked: Date.now(), latest: this.latest} : {}), ...(done ? {installing: null} : {})});
       this.phase = 'ready';
       cx.notify();
