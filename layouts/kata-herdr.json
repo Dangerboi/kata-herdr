@@ -235,5 +235,6 @@
         }
       ]
     }
-  ]
+  ],
+  "link_handlers": ["kata-herdr"]
 }

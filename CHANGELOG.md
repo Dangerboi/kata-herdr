@@ -4,6 +4,12 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed
+
+#### Panes
+
+- Kata links: the kata-herdr layout names kata-herdr as its link handler, and the README says how to add it to another layout. A layout without it, such as `main`, leaves a Ctrl-click on a kata link to the browser.
+
 ## [0.1.0] - 2026-12-02
 
 ### Changed

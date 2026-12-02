@@ -37,6 +37,16 @@ herdr-app check "$HERDR_HOME/mods/kata-herdr"
 
 Run **Open Kata** from the palette in a terminal inside a repo. For the layout, run `herdr-app do layout.switch '{"name":"kata-herdr"}'` or press Ctrl+Shift+L until it comes up; `'{"name":"main"}'` switches back.
 
+Kata links reach the mod only in a layout whose root lists it in `link_handlers`. Herdr's shipped layouts, `main` among them, don't, and a Ctrl-click on a kata link there opens the browser. The kata-herdr layout lists it. To keep a layout of your own, clone the shipped one and add kata-herdr to the clone: Herdr replaces its shipped layouts on every start, so an edit to `main.json` itself is moved aside. The clone becomes the shown layout:
+
+```sh
+herdr-app do layout.clone '{"name":"main","as":"my-main"}'
+L="$HERDR_HOME/layouts/my-main.json"
+jq '.link_handlers = (.link_handlers // [] | if index("kata-herdr") then . else . + ["kata-herdr"] end)' "$L" > "$L.new" && mv "$L.new" "$L"
+```
+
+A layout you made yourself gets kata-herdr from Herdr the first time it sees the mod's link rules; the same `jq` line adds it otherwise.
+
 ## How it runs
 
 The first Kata pane starts `tern-kata serve` as an `hc` terminal named `tern-kata-serve`. Every Kata pane on the machine shares that one serve, each with its own Pane for its own folder. serve writes where it listens to `~/.cache/tern-kata/serve.json`; the mod reads it to connect.
