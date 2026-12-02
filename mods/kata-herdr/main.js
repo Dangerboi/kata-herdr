@@ -1,6 +1,7 @@
 // kata-herdr: tern-kata's Pane drawn natively in Herdr. The Pane runs in `tern-kata serve`; this mod is a TSP host that
 // keeps the node tree the Pane sends and draws it with GPUI (render.js). The same mod is the layout's Worker block
-// (view/worker-block.js) and the Open Kata issue… dialog (open-issue.js), chosen by its props.
+// (view/worker-block.js), the Open Kata issue… dialog (open-issue.js) and the Update kata-herdr tab (update.js), chosen by
+// its props.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input, TextareaState, Textarea } from "gpui-base";
@@ -14,6 +15,7 @@ import { serveQuery } from "./lib/serve.js";
 import { aliveCommand, aliveFrom, localUrl, sshTarget, tunnelArgs, tunnelName, tunnelPort, tunnels, urlPort } from "./lib/remote.js";
 import { WorkerBlock } from "./view/worker-block.js";
 import { OpenIssueDialog } from "./open-issue.js";
+import { UpdatePane, watchReleases } from "./update.js";
 
 // PROTOCOL is the serve protocol this mod speaks: the endpoint file and the connection carry serve's, and a mismatch stops
 // here with a message instead of a Pane drawn wrong. Keep it equal to serveProtocol in cmd/tern-kata/serve.go.
@@ -70,8 +72,10 @@ async function hcJson(args) {
 export default class KataHerdr extends View {
   init(initial, cx) {
     const props = { ...(initial || {}), ...(herdrProps() || {}) };
-    // One mod, three parts: the layout's Worker block, the Open Kata issue… dialog (mod.open gives it no view), or a Pane.
+    // One mod, four parts: the layout's Worker block, the Update kata-herdr tab, the Open Kata issue… dialog (mod.open gives
+    // it no view), or a Pane.
     if (props.view === "worker") this.part = new WorkerBlock(props, cx);
+    else if (props.view === "update") this.part = new UpdatePane(props, cx);
     else if (props.overlay && !props.view && !props.issue) this.part = new OpenIssueDialog(props, cx);
     if (this.part) return;
     this.props = props;
@@ -116,6 +120,7 @@ export default class KataHerdr extends View {
       }
     });
     cx.spawn(async (cx) => this.run(cx));
+    watchReleases(cx);
   }
 
   async close() {

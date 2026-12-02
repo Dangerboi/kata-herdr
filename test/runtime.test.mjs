@@ -115,7 +115,7 @@ test('a Pane in another machine\'s space reaches its serve through an ssh tunnel
   // As a link pane opened by the Linux app stores it: no machine, its space as that app names it.
   pane.init({folder: '/home/me/repo', machine: null, space: 'sp1', issue: 'web#ab12'}, fakeCx());
   await until(() => sockets.length === 1, 'the Pane through the tunnel');
-  assert.deepEqual(calls.find(c => c[0] === 'read'), ['read', '/home/me/.cache/tern-kata/serve.json', machine]);
+  assert.deepEqual(calls.find(c => c[0] === 'read' && c[1].endsWith('serve.json')), ['read', '/home/me/.cache/tern-kata/serve.json', machine]);
   assert.ok(calls.some(c => c[0] === 'hc' && c[1] === 'kill' && c[2] === tunnelName(machine, 41000, 30000)), 'the tunnel to the old serve is stopped');
   const tunnelRuns = calls.filter(c => c[0] === 'hc' && c[1] === 'run');
   assert.deepEqual(tunnelRuns.map(c => c.at(-2)), [0, 1].map(a => `127.0.0.1:${tunnelPort(machine, rport, a)}:127.0.0.1:${rport}`));
