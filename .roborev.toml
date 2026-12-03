@@ -1,0 +1,11 @@
+display_name = "kata-herdr"
+
+review_guidelines = """
+A Herdr mod and layout that draw tern-kata's Pane (tern-kata serve). A new part
+of the mod (a props value that picks another view) needs its props line in
+scripts/check.sh. The tern-kata minimum lives in TERN_KATA_MIN in
+mods/kata-herdr/lib/release.js and the install scripts read that line as
+written. User-visible changes add a line under ## [Unreleased] in
+CHANGELOG.md. No kata ids in code, comments, tests or commit messages. Don't
+flag same-user filesystem access as injection.
+"""
