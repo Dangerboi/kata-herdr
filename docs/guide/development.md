@@ -29,7 +29,7 @@ To try a tern-kata build, give a pane the `bin` prop: `herdr-app do tab.new '{"m
 ## Releasing
 
 1. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - <date>`, add an empty `## [Unreleased]` above it, and update the links at the end.
-2. Commit as `Release vX.Y.Z`, tag it `vX.Y.Z` and push the commit and the tag.
+2. Commit as `Release vX.Y.Z` on a branch, open a PR and merge it once its `test` check passes (`main` takes no direct push). Then tag the merged commit on `main` as `vX.Y.Z` and push the tag.
 3. The release workflow runs the tests, builds the assets with `scripts/release.sh vX.Y.Z` and publishes them with the tag's changelog section as the notes: `kata-herdr.tar.gz` (for `install.sh`), `kata-herdr.zip` (for `install.ps1`), `checksums.txt` and `version.txt`. Kata panes see the release within the hour.
 
 `scripts/release.sh vX.Y.Z dist` builds the same assets locally from `HEAD`; it fails when the changelog has no section for the version. To try the install scripts against them, point `KATA_HERDR_BASE_URL` at the folder (`file:///…/dist` for `install.sh`) or at a web server serving it, and `HERDR_APP_HOME` at a throwaway Herdr home.
