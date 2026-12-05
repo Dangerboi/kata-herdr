@@ -1,5 +1,7 @@
 kata-herdr is a Herdr mod and layout that draw tern-kata's Pane (`tern-kata serve`). Herdr's own reference for mods, layouts and commands is `AGENTS.md` in the Herdr home (`~/.config/herdr-app`), with `herdr.d.ts` and `gpui-kit.d.ts` beside it.
 
+Issues live in kata, project `kata-herdr` (`.kata.toml`), driven through the `kata` CLI. Work in tern-kata itself (the Pane, `tern-kata serve`, the worker) is tracked in the `tern-kata` project.
+
 ## Checks
 
 - Before each commit: `scripts/check.sh` (node tests, layout JSON, `herdr-app check` of each part).

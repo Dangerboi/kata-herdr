@@ -1,1 +1,3 @@
 dist/
+.kata.local.toml
+.codegraph
