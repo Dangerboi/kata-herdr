@@ -4,11 +4,11 @@
 import { checking, closeOverlay, exec, focused, machines, openOverlay, panes, spaces, terminals, theme } from 'herdr';
 import { resolveFolder } from '../lib/folder.js';
 import { run } from '../lib/kata.js';
-import { workerState, runningCount, pausedFrom, refusedStatus, renderWorkerRow, renderWorkerDetail, WORKER_ARGS, RUNNING_ARGS, CAPABILITIES_ARGS, WORKER_POLL_MS, WORKER_POPUP } from './worker.js';
+import { workerState, runningCount, pausedFrom, refusedStatus, statusFallbackActive, renderWorkerRow, renderWorkerDetail, WORKER_ARGS, RUNNING_ARGS, CAPABILITIES_ARGS, WORKER_POLL_MS, WORKER_POPUP } from './worker.js';
 
 export class WorkerBlock {
   constructor(props, cx) {
-    this.props = props; this.context = null; this.runs = null; this.pause = null; this.statusFallback = false; this.version = 0;
+    this.props = props; this.context = null; this.runs = null; this.pause = null; this.statusFallback = null; this.version = 0;
     this.sync();
     if (checking()) return;
     this.refresh(cx);
@@ -23,13 +23,19 @@ export class WorkerBlock {
   sync() {
     const next = this.location();
     if (JSON.stringify(next) === JSON.stringify(this.context)) return false;
-    this.context = next; this.runs = null; this.pause = null; this.statusFallback = false; this.version++; return true;
+    this.context = next; this.runs = null; this.pause = null; this.statusFallback = null; this.version++; return true;
   }
-  /** The Project's running runs, from `--status running`; the newest 100 runs, filtered here, on a kata that refuses it. */
-  async readRuns(context) {
-    if (!this.statusFallback) {
-      try { return runningCount(await run(exec, RUNNING_ARGS, context), true); }
-      catch (error) { if (!refusedStatus(error)) throw error; this.statusFallback = true; }
+  /** The Project's running runs, from `--status running`; the newest 100 runs, filtered here, for 5 minutes after a kata refuses it. */
+  async readRuns(context, version) {
+    if (!statusFallbackActive(this.statusFallback, Date.now())) {
+      try {
+        const runs = runningCount(await run(exec, RUNNING_ARGS, context), true);
+        if (version === this.version) this.statusFallback = null;
+        return runs;
+      } catch (error) {
+        if (!refusedStatus(error)) throw error;
+        if (version === this.version) this.statusFallback = Date.now();
+      }
     }
     return runningCount(await run(exec, WORKER_ARGS, context), false);
   }
@@ -38,7 +44,7 @@ export class WorkerBlock {
     this.busy = true;
     const context = {...this.context}, version = this.version;
     cx.spawn(async cx => {
-      try { const runs = await this.readRuns(context); if (version === this.version) this.runs = runs; }
+      try { const runs = await this.readRuns(context, version); if (version === this.version) this.runs = runs; }
       catch (error) { if (version === this.version) this.runs = {error}; }
       try { const pause = pausedFrom(await run(exec, CAPABILITIES_ARGS, context)); if (version === this.version) this.pause = pause; }
       catch { if (version === this.version) this.pause = null; }

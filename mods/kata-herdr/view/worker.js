@@ -19,6 +19,7 @@ export const WORKER_ARGS = ['cron', 'run', 'list', '--limit', String(RUN_LIMIT)]
 export const RUNNING_ARGS = ['cron', 'run', 'list', '--status', 'running', '--limit', String(RUN_LIMIT)];
 export const CAPABILITIES_ARGS = ['cron', 'capabilities'];
 export const WORKER_POLL_MS = 15000;
+export const STATUS_RETRY_MS = 5 * 60 * 1000;
 export const WORKER_POPUP = {width: 380, height: 300};
 const RUN_ROWS = 6;
 
@@ -49,6 +50,25 @@ export function runningCount(value, filtered = false) {
   const running = filtered ? value.runs : value.runs.filter(r => r?.status === 'running');
   const stale = running.filter(r => r?.staleness?.stale === true).length;
   return {count: running.length, total: value.runs.length, running, stale, more: filtered && Boolean(value.next_before_uid), filtered};
+}
+
+/** Pure: whether a refused `--status` (noted at `since`, ms) still decides the read; it expires so a kata upgrade is noticed. */
+export function statusFallbackActive(since, now, retryMs = STATUS_RETRY_MS) {
+  return since != null && now - since < retryMs;
+}
+
+/** Pure: an RFC3339 instant as local `YYYY-MM-DD HH:MM`; anything unparsable comes back unchanged. */
+export function shortTime(value) {
+  const d = new Date(value);
+  if (typeof value !== 'string' || Number.isNaN(d.getTime())) return value;
+  const two = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/** Pure: the popup's note under the run rows when more runs are running than are listed. */
+export function overflowNote(runs, shown = RUN_ROWS) {
+  if (runs.running.length <= shown) return null;
+  return runs.more ? `${countText(runs)} running, ${shown} shown` : `${runs.running.length - shown} more running`;
 }
 
 /** Pure: the count as shown; `100+` when kata has more running runs than one page. */
@@ -110,9 +130,9 @@ export function renderWorkerDetail({worker, runs, pause = null, machine = null},
             ? `${countText(runs)} running${runs.stale > 0 ? ` (${runs.stale} stale)` : ''}`
             : `${runs.count} running of the newest ${runs.total} recorded runs`, null, t.muted),
           ...runs.running.slice(0, RUN_ROWS).map(run => run.staleness?.stale === true
-            ? row(`run-${run.uid}`, runName(run), `stale since ${run.staleness.stale_at}`, t.blocked)
+            ? row(`run-${run.uid}`, runName(run), `stale since ${shortTime(run.staleness.stale_at)}`, t.blocked)
             : row(`run-${run.uid}`, runName(run), run.issue_short_id ? `#${run.issue_short_id}` : run.executor_label ?? '', t.working)),
-          ...(runs.running.length > RUN_ROWS ? [note(`${runs.running.length - RUN_ROWS} more running`)] : []),
+          ...(overflowNote(runs) ? [note(overflowNote(runs))] : []),
         ];
   return v_flex().id('kata-worker-detail').size_full().p(12).gap(8).text_size(12).bg(t.popover || t.surface).overflow_y_scrollbar()
     .child(head(`WORKER TERMINALS ON ${machine ?? 'THIS COMPUTER'} (hc)`))
@@ -122,7 +142,7 @@ export function renderWorkerDetail({worker, runs, pause = null, machine = null},
     .children(runRows)
     .children(pause ? [
       head('PROJECT CRON'),
-      ...[pause.paused_by && `Paused by ${pause.paused_by}`, pause.paused_at && `Paused ${pause.paused_at}`, pause.reason]
+      ...[pause.paused_by && `Paused by ${pause.paused_by}`, pause.paused_at && `Paused ${shortTime(pause.paused_at)}`, pause.reason]
         .filter(Boolean).map((text, i) => div().id(`pause-${i}`).text_color(t.blocked).child(text)),
     ] : [])
     .child(h_flex().id('kata-worker-close').justify_end()
