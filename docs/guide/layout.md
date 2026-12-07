@@ -8,9 +8,9 @@ The kata-herdr layout is Herdr's main layout with a column on the right: the Boa
 
 The Board block is a Kata pane on its Board Page, for the Project of the focused terminal's folder. Focus a terminal in another repo and it shows that repo's Project; focus a mod, a Kata pane included, or nothing, and it keeps the one it has. A folder with no kata Project shows tern-kata's notice that the Board needs one.
 
-At the column's 520 pixels the Board shows its Lane view: a chip for each Lane (No lane, Needs triage, Needs info, Ready for agent, Ready for human, Waiting, Done) with its count, over a list of the chosen Lane's Issues. Click a chip, or press ← and → with the Board focused, to choose a Lane; click a row to select its Issue, and press Enter or double-click it to open the Issue. A wider Board shows the Lanes side by side as columns of cards, as a Kata pane in a tab of its own does:
+At the column's 520 pixels the Board shows its Column view: a chip for each of kata's four columns (Open, In progress, Needs attention, Done) with its count, over a list of the chosen column's Issues. Click a chip, or press ← and → with the Board focused, to choose a column; click a row to select its Issue, and press Enter or double-click it to open the Issue. A wider Board shows the four columns side by side as cards, as a Kata pane in a tab of its own does. The columns come with tern-kata 0.22; an older tern-kata shows its Lanes in the same places:
 
-![A Kata pane in its own tab on the Board Page, the acme-shop Issues as cards in seven Lanes](../images/board.png)
+![A Kata pane in its own tab on the Board Page, the acme-shop Issues as cards in the Open, In progress, Needs attention and Done columns](../images/board.png)
 
 To make the column wider or narrower, run `herdr-app do layout.resize '{"id":"kata","px":780}'` with the width you want, from 280 to 1400 pixels. Herdr keeps the width in its own state for the layout (`layouts/.state/kata-herdr.json`), apart from the layout file, so a kata-herdr update keeps it.
 

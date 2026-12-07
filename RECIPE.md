@@ -8,7 +8,7 @@ Herdr's main window with a kata column on the right: tern-kata's Board for the r
 
 - **Left to right**: Herdr's sidebar (268px: brand, Spaces, Agents, footer), the work column (tabs bar 42px, the terminals, a 28px status bar), the hidden Files/Changes panel, and the kata column (520px wide, 280 to 1400px through `layout.resize`, 8px gap).
 - **The kata column**, top to bottom:
-  - **Board** (2 weight, at least 160px, 10px radius, 1px `border`, `background`): tern-kata's Pane on its Board page for the focused terminal's Project. At this width the Pane shows the Lane view: chips for the Lanes (No lane, Needs triage, Needs info, Ready for agent, Ready for human, Waiting, Done, each with its count) over a list of the chosen Lane's Issues (ID, Priority, Title, Owner, Updated), its top bar (Project name, page icons, Menu) above and its key footer below.
+  - **Board** (2 weight, at least 160px, 10px radius, 1px `border`, `background`): tern-kata's Pane on its Board page for the focused terminal's Project. At this width the Pane shows the Column view: chips for kata's four columns (Open, In progress, Needs attention, Done, each with its count) over a list of the chosen column's Issues (ID, Priority, Title, Owner, Updated), its top bar (Project name, page icons, Menu) above and its key footer below.
   - **Worker block** (40px, 10px radius, 1px `border`): `●`/`○`/`?` and one line: `worker terminal live · 2 running in project`, `no worker terminal · 0 running in project` or `unknown`. A worker terminal is a live `hc` terminal whose `kata.worker` label starts with `herdr-kata-` (herdr-kata's worker).
 - **A Kata pane** split beside the focused pane (Open Kata, Open Kata Inbox, a link, Open Kata issue…): the same Pane at full size, with the Issues list beside the Issue detail.
 - **Open Kata issue…**: a 460×170 dialog titled Open Issue with one field, a hint line, Cancel and Open.
@@ -16,7 +16,7 @@ Herdr's main window with a kata column on the right: tern-kata's Board for the r
 
 ## How it behaves
 
-- The Pane is tern-kata's: every key, click, double-click, right-click menu, drag of a card between Lanes, card and Page works as in Tern. Its top bar's Menu and Esc open the Menu; ? shows the keys.
+- The Pane is tern-kata's: every key, click, double-click, right-click menu, drag of a card between columns, card and Page works as in Tern. Its top bar's Menu and Esc open the Menu; ? shows the keys.
 - **The Board follows the focused terminal**: focusing a terminal in another folder closes the Pane and opens one for that folder; focusing a mod or nothing keeps it.
 - **Kata links**: Ctrl-clicking (Cmd-clicking on macOS) `https://kata.invalid/<project>/<id>` in a terminal splits a new Kata pane to the right of that terminal, on the Issue; panes already open stay as they are. A Project name with `/ ? % \` gets a notice instead.
 - **Open Kata issue…**: Enter or Open looks the text up with `kata show` in the focused pane's folder (`#ab12`, `project#ab12`, a ULID or a pasted link), splits a pane beside the focused pane (a terminal's, one in a layout terminal block's tab, or a mod pane such as a Kata pane) on the Issue and closes. With a mod pane focused a bare id is refused, since it has no terminal's Project; that and kata's own refusals show under the field, which keeps the text. Esc or Cancel closes it, also during the lookup.

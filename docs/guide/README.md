@@ -4,7 +4,7 @@ Back to the [overview](../../README.md).
 
 | Guide | Covers |
 |---|---|
-| [The layout](layout.md) | The Board block and its Lane view, the column's width, the Worker block, kata links in a layout of your own, changing the layout |
+| [The layout](layout.md) | The Board block and its Column view, the column's width, the Worker block, kata links in a layout of your own, changing the layout |
 | [Kata links](links.md) | The rule that makes agents write kata links, what a click opens, and Open Kata issue… |
 | [Spaces on another machine](remote-spaces.md) | serve on the space's machine, the ssh tunnel, what the machine needs, limits |
 | [How it runs](how-it-runs.md) | The shared `tern-kata serve`, reconnects, versions, upgrading from kata-herdr's own view |

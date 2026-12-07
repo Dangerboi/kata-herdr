@@ -33,6 +33,8 @@ printf '%s\n' "PS1='\\[\\e[1;32m\\]alice@acme\\[\\e[0m\\]:\\[\\e[1;34m\\]\\w\\[\
 cp -R "$root/mods/kata-herdr" "$A/mods/"
 cp "$root/layouts/kata-herdr.json" "$root/layouts/kata-herdr.svg" "$A/layouts/"
 printf '{"frame.welcomed": "skipped"}\n' >"$A/shared.json"
+# Without this record Herdr shows an "Updated to <version>" toast on its first start, which would land in the pictures.
+printf '{"last_run": "%s", "presented": []}\n' "$("$B/herdr-app" --version | sed 's/^[^0-9]*//; s/ .*//')" >"$A/update-notes.json"
 printf '{"state": "windowed", "bounds": [20.0, 20.0, 1920.0, 1080.0]}\n' >"$A/window.json"
 git config --global user.name "Alice Doe"
 git config --global user.email alice@acme.example
@@ -46,22 +48,25 @@ kata --workspace "$infra" init --project acme-infra --json >/dev/null
 d() { date -d "$1" +%F; }
 mk() { ws=$1 title=$2; shift 2; kata --workspace "$ws" create "$title" --json --as alice "$@" | jq -r .issue.short_id; }
 cert_infra=$(mk "$infra" "Renew the payments TLS certificate" --body "The certificate on pay.acme.example expires next month." --priority 1 --owner carol)
-pg=$(mk "$shop" "Upgrade the database to Postgres 17" --body "Move production and staging to Postgres 17." --priority 2 --owner bob --label ready-for-agent)
+pg=$(mk "$shop" "Upgrade the database to Postgres 17" --body "Move production and staging to Postgres 17." --priority 2 --owner bob)
 v2=$(mk "$shop" "Checkout v2" --body "Rebuild checkout as a single page with saved wallets." --priority 1 --owner alice --label spec)
-cert=$(mk "$shop" "Get the production Apple Pay merchant certificate" --body "Request it from the Apple developer account; needs an admin." --priority 1 --label ready-for-human --owner alice --meta deadline_on="$(d tomorrow)")
+cert=$(mk "$shop" "Get the production Apple Pay merchant certificate" --body "Request it from the Apple developer account; needs an admin." --priority 1 --owner alice --meta deadline_on="$(d tomorrow)")
 ap=$(printf '%s\n' "Offer Apple Pay on Safari and iOS when the device supports it." "" \
 	"- Show the button only when \`ApplePaySession.canMakePayments()\` is true" \
 	"- Fall back to the card form on any merchant validation error" "- Record the wallet type on the order" |
-	mk "$shop" "Add Apple Pay to checkout" --priority 1 --owner alice --label ready-for-agent --label feature --label payments --parent "$v2" \
+	mk "$shop" "Add Apple Pay to checkout" --priority 1 --owner alice --label feature --label payments --parent "$v2" \
 		--blocked-by "$cert" --related "acme-infra#$cert_infra" --meta deadline_on="$(d '+3 days')" --body-stdin)
-mk "$shop" "Validate postcode before payment" --body "Reject a postcode that doesn't match the country before the card is charged." --priority 0 --label needs-triage --parent "$v2" --meta deadline_on="$(d yesterday)" >/dev/null
-mk "$shop" "Store the wallet type on orders" --body "Add a wallet column so reports can split Apple Pay from cards." --priority 2 --label ready-for-agent --parent "$v2" --owner bob --meta scheduled_on="$(d '+5 days')" >/dev/null
-cb=$(mk "$shop" "Cart badge shows a stale count after removing an item" --body "Remove the last item: the badge still says 1 until reload." --priority 1 --label needs-info --label bug)
-mk "$shop" "Write a runbook for payment outages" --body "Who to page, how to switch providers, how to tell customers." --priority 3 --label ready-for-human --meta scheduled_on="$(d today)" >/dev/null
-mk "$shop" "Search ignores accented characters" --body "Searching for creme misses Crème brûlée." --priority 2 --label needs-triage --label bug --related "$cb" >/dev/null
-mk "$shop" "Fix refund currency" --body "EUR refunds are mailed as USD." --priority 2 --label ready-for-agent --label bug --label payments --owner bob --meta deadline_on="$(d '+6 days')" >/dev/null
+mk "$shop" "Validate postcode before payment" --body "Reject a postcode that doesn't match the country before the card is charged." --priority 0 --label needs-review --owner bob --parent "$v2" --meta deadline_on="$(d yesterday)" >/dev/null
+mk "$shop" "Store the wallet type on orders" --body "Add a wallet column so reports can split Apple Pay from cards." --priority 2 --parent "$v2" --owner bob --meta scheduled_on="$(d '+5 days')" >/dev/null
+cb=$(mk "$shop" "Cart badge shows a stale count after removing an item" --body "Remove the last item: the badge still says 1 until reload." --priority 1 --label bug)
+mk "$shop" "Write a runbook for payment outages" --body "Who to page, how to switch providers, how to tell customers." --priority 3 --meta scheduled_on="$(d today)" >/dev/null
+mk "$shop" "Search ignores accented characters" --body "Searching for creme misses Crème brûlée." --priority 2 --label bug --related "$cb" >/dev/null
+mk "$shop" "Update the footer links" --body "Point the legal links at the new policy pages." --priority 3 >/dev/null
+old=$(mk "$shop" "Remove the unused coupon banner" --body "The banner shipped last year and no campaign uses it." --priority 3)
+kata --workspace "$shop" close "$old" --done -m "The banner and its styles are removed from the storefront and the build." --evidence external:demo >/dev/null
+mk "$shop" "Fix refund currency" --body "EUR refunds are mailed as USD." --priority 2 --label bug --label payments --owner bob --meta work.attention=stuck --meta work.attention_msg="Needs the bank's currency table" --meta deadline_on="$(d '+6 days')" >/dev/null
 mk "$shop" "Product images load slowly on mobile" --body "Serve resized WebP images below 800px." --priority 2 >/dev/null
-mk "$shop" "Get the PSD2 exemption confirmed by the bank" --body "We asked the bank for a transaction-risk exemption on payments under 30 EUR." --priority 2 --label waiting --owner carol >/dev/null
+mk "$shop" "Get the PSD2 exemption confirmed by the bank" --body "We asked the bank for a transaction-risk exemption on payments under 30 EUR." --priority 2 --owner carol >/dev/null
 kata --workspace "$shop" comment "$ap" -m "Merchant validation works in the sandbox. Waiting on the production certificate." --as bob >/dev/null
 kata --workspace "$shop" comment "$ap" -m "Certificate request is in. I'll test on a real device once it lands." --as alice >/dev/null
 kata --workspace "$shop" close "$pg" --done -m "Production and staging run Postgres 17; migrations and backups verified." --evidence external:demo >/dev/null
