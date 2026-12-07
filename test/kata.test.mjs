@@ -9,6 +9,7 @@ test('runner adds JSON before separator and preserves location', async () => {
 });
 test('a failure reads as kata\'s own first line, a launch failure as the error', async () => {
   assert.throws(() => parse({code:1,stderr:JSON.stringify({error:{code:'issue_not_found',message:'issue not found\nmore'}})}), {message:'issue not found'});
+  assert.throws(() => parse({code:1,stderr:JSON.stringify({error:{code:'daemon_api_too_old',kind:'usage',message:'m'}})}), {code:'daemon_api_too_old', kind:'usage'});
   assert.throws(() => parse({code:2,stderr:'plain failure'}), {message:'plain failure'});
   assert.throws(() => parse({code:0,stdout:'{"kata_api_version":2}'}), {message:/Unsupported kata JSON version: 2/});
   assert.throws(() => parse({code:0,stdout:'broken'}), {message:'Invalid kata JSON output'});

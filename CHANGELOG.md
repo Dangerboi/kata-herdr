@@ -4,6 +4,19 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+
+#### Worker block
+
+- The block says `cron paused` when the Project's cron is paused in kata, and its popup shows who paused it, when and why. Needs kata 0.25 or newer.
+
+### Fixed
+
+#### Worker block
+
+- The running count no longer misses running runs that are older than the newest 100 recorded runs, and reads `100+` (at least 100) when kata has a full page of them. Needs kata 0.25 or newer.
+- Runs kata marks stale show as `(N stale)` in the block and `stale since …` in the popup instead of counting as healthy. Needs kata 0.25 or newer.
+
 ## [0.2.0] - 2026-12-02
 
 ### Added
