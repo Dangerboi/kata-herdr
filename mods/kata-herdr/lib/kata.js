@@ -31,7 +31,7 @@ export function parse(result) {
     let error;
     try { error = JSON.parse(result.stderr).error; } catch { /* plain stderr */ }
     const message = error?.message || result.stderr || `kata exited ${result.code}`;
-    throw {message: message.split('\n')[0]};
+    throw {message: message.split('\n')[0], code: error?.code, kind: error?.kind};
   }
   let value;
   try { value = JSON.parse(result.stdout); } catch { throw {message: 'Invalid kata JSON output'}; }

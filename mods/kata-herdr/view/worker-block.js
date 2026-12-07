@@ -4,11 +4,11 @@
 import { checking, closeOverlay, exec, focused, machines, openOverlay, panes, spaces, terminals, theme } from 'herdr';
 import { resolveFolder } from '../lib/folder.js';
 import { run } from '../lib/kata.js';
-import { workerState, runningCount, renderWorkerRow, renderWorkerDetail, WORKER_ARGS, WORKER_POLL_MS, WORKER_POPUP } from './worker.js';
+import { workerState, runningCount, pausedFrom, refusedStatus, renderWorkerRow, renderWorkerDetail, WORKER_ARGS, RUNNING_ARGS, CAPABILITIES_ARGS, WORKER_POLL_MS, WORKER_POPUP } from './worker.js';
 
 export class WorkerBlock {
   constructor(props, cx) {
-    this.props = props; this.context = null; this.runs = null; this.version = 0;
+    this.props = props; this.context = null; this.runs = null; this.pause = null; this.statusFallback = false; this.version = 0;
     this.sync();
     if (checking()) return;
     this.refresh(cx);
@@ -23,15 +23,25 @@ export class WorkerBlock {
   sync() {
     const next = this.location();
     if (JSON.stringify(next) === JSON.stringify(this.context)) return false;
-    this.context = next; this.runs = null; this.version++; return true;
+    this.context = next; this.runs = null; this.pause = null; this.statusFallback = false; this.version++; return true;
+  }
+  /** The Project's running runs, from `--status running`; the newest 100 runs, filtered here, on a kata that refuses it. */
+  async readRuns(context) {
+    if (!this.statusFallback) {
+      try { return runningCount(await run(exec, RUNNING_ARGS, context), true); }
+      catch (error) { if (!refusedStatus(error)) throw error; this.statusFallback = true; }
+    }
+    return runningCount(await run(exec, WORKER_ARGS, context), false);
   }
   refresh(cx) {
     if (this.busy) { this.queued = true; return; }
     this.busy = true;
     const context = {...this.context}, version = this.version;
     cx.spawn(async cx => {
-      try { const runs = runningCount(await run(exec, WORKER_ARGS, context)); if (version === this.version) this.runs = runs; }
+      try { const runs = await this.readRuns(context); if (version === this.version) this.runs = runs; }
       catch (error) { if (version === this.version) this.runs = {error}; }
+      try { const pause = pausedFrom(await run(exec, CAPABILITIES_ARGS, context)); if (version === this.version) this.pause = pause; }
+      catch { if (version === this.version) this.pause = null; }
       finally { this.busy = false; cx.notify(); if (this.queued) { this.queued = false; this.refresh(cx); } }
     });
   }
@@ -41,7 +51,7 @@ export class WorkerBlock {
       cx.timer.after(0, cx => { this.pending = false; if (this.sync()) this.refresh(cx); });
     }
     let worker; try { worker = workerState(terminals(), this.context.machine); } catch { worker = workerState(null); }
-    const state = {worker, runs: this.runs, machine: this.context.machine};
+    const state = {worker, runs: this.runs, pause: this.pause, machine: this.context.machine};
     if (this.props.detail) return renderWorkerDetail(state, theme(), {close: () => closeOverlay(this.props.overlay)});
     return renderWorkerRow(state, theme(), {open: () => openOverlay({mod: 'kata-herdr', kind: 'popup', ...WORKER_POPUP, props: {view: 'worker', detail: true, ...this.context}})});
   }
