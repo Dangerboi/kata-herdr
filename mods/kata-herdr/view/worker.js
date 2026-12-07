@@ -151,12 +151,12 @@ export function renderWorkerDetail({worker, runs, pause = null, machine = null},
     .child(head(`WORKER TERMINALS ON ${machine ?? 'THIS COMPUTER'} (hc)`))
     .children(terminalRows)
     .child(note('A live labeled terminal is what hc reports, not proof of the worker\'s lock.'))
-    .child(head(runs?.filtered ? 'PROJECT CRON RUNS' : `CURRENT PROJECT CRON RUNS (newest ${RUN_LIMIT})`))
-    .children(runRows)
     .children(pause ? [
       head('PROJECT CRON', t.blocked),
       ...pauseLines(pause).map((text, i) => div().id(`pause-${i}`).text_color(t.blocked).child(text)),
     ] : [])
+    .child(head(runs?.filtered ? 'PROJECT CRON RUNS' : `CURRENT PROJECT CRON RUNS (newest ${RUN_LIMIT})`))
+    .children(runRows)
     .child(h_flex().id('kata-worker-close').justify_end()
       .child(div().id('kata-worker-close-btn').px(8).py(2).rounded(4).cursor_pointer().text_color(t.muted)
         .hover(s => s.bg(t.hover)).on_click((_e, cx) => intents.close?.(cx)).child('Close')));

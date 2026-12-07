@@ -1,5 +1,5 @@
 // The layout's Worker block and its popup (props.view === 'worker'): it polls herdr-kata's worker terminals and the
-// Project's running cron runs, and draws them with view/worker.js. It follows the folder the Board block resolves: the
+// Project's running cron runs and cron pause, and draws them with view/worker.js. It follows the folder the Board block resolves: the
 // focused terminal's, kept while the focus is on a mod or nothing.
 import { checking, closeOverlay, exec, focused, machines, openOverlay, panes, spaces, terminals, theme } from 'herdr';
 import { resolveFolder } from '../lib/folder.js';
