@@ -1,6 +1,7 @@
-// The worker block: a 40 px row under the Board and its popup. It states two
-// observed facts only: which terminals hc reports with a herdr-kata worker
-// label, and what the newest recorded Kata cron runs say. A live labeled
+// The worker block: a 40 px row under the Board and its popup. It states observed
+// facts only: which terminals hc reports with a herdr-kata worker label, the
+// Project's running Kata cron runs (with kata's stale marks), and the Project's
+// cron pause. A live labeled
 // terminal is not proof of the worker's lock, so nothing here claims more.
 //
 // Render contract (view/worker-block.js owns polling, folder and popup):
@@ -71,6 +72,12 @@ export function overflowNote(runs, shown = RUN_ROWS) {
   return runs.more ? `${countText(runs)} running, ${shown} shown` : `${runs.running.length - shown} more running`;
 }
 
+/** Pure: the popup's PROJECT CRON lines for a pause from pausedFrom. */
+export function pauseLines(pause) {
+  if (pause?.invalid === true) return ['Pause unreadable in kata; pause or resume the Project\'s cron again'];
+  return [pause.paused_by && `Paused by ${pause.paused_by}`, pause.paused_at && `Paused ${shortTime(pause.paused_at)}`, pause.reason].filter(Boolean);
+}
+
 /** Pure: the count as shown; `100+` when kata has more running runs than one page. */
 export function countText(runs) {
   return runs.more ? `${RUN_LIMIT}+` : String(runs.count);
@@ -117,7 +124,7 @@ export function renderWorkerRow({worker, runs, pause = null}, t, intents = {}) {
 const runName = run => run.workflow_name || run.job_name || run.occurrence_key || run.uid;
 
 export function renderWorkerDetail({worker, runs, pause = null, machine = null}, t, intents = {}) {
-  const head = text => div().text_size(11).font_semibold().text_color(t.muted).child(text);
+  const head = (text, color = t.muted) => div().text_size(11).font_semibold().text_color(color).child(text);
   const note = text => div().text_size(11).text_color(t.dim).child(text);
   const row = (key, left, right, tone) => h_flex().id(key).gap(8)
     .child(div().flex_1().min_w(0).truncate().text_color(tone ?? t.foreground).child(left))
@@ -147,9 +154,8 @@ export function renderWorkerDetail({worker, runs, pause = null, machine = null},
     .child(head(runs?.filtered ? 'PROJECT CRON RUNS' : `CURRENT PROJECT CRON RUNS (newest ${RUN_LIMIT})`))
     .children(runRows)
     .children(pause ? [
-      head('PROJECT CRON'),
-      ...[pause.paused_by && `Paused by ${pause.paused_by}`, pause.paused_at && `Paused ${shortTime(pause.paused_at)}`, pause.reason]
-        .filter(Boolean).map((text, i) => div().id(`pause-${i}`).text_color(t.blocked).child(text)),
+      head('PROJECT CRON', t.blocked),
+      ...pauseLines(pause).map((text, i) => div().id(`pause-${i}`).text_color(t.blocked).child(text)),
     ] : [])
     .child(h_flex().id('kata-worker-close').justify_end()
       .child(div().id('kata-worker-close-btn').px(8).py(2).rounded(4).cursor_pointer().text_color(t.muted)

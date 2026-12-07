@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {registerHooks} from 'node:module';
 const gpui = new URL('./stubs/gpui.mjs', import.meta.url).href;
 registerHooks({resolve: (specifier, context, next) => specifier === 'gpui-kit' || specifier === 'gpui-base' ? {url:gpui, shortCircuit:true} : next(specifier, context)});
-const {workerState, runningCount, workerLine, refusedStatus, pausedFrom, statusFallbackActive, shortTime, overflowNote} = await import('../mods/kata-herdr/view/worker.js');
+const {workerState, runningCount, workerLine, refusedStatus, pausedFrom, statusFallbackActive, shortTime, overflowNote, pauseLines} = await import('../mods/kata-herdr/view/worker.js');
 
 test('worker terminals respect machine and live state', () => {
   const terminals = [{address:'remote/a',state:'live',labels:{'kata.worker':'herdr-kata-123'}}, {address:'local',state:'live',labels:{'kata.worker':'herdr-kata-456'}}, {address:'remote/dead',state:'finished',labels:{'kata.worker':'herdr-kata-dead'}}, {address:'remote/other',state:'live',labels:{'kata.worker':'other'}}];
@@ -67,4 +67,9 @@ test('shortTime formats local minutes and passes junk through', () => {
   assert.equal(shortTime(d.toISOString()), '2026-12-07 09:05');
   assert.equal(shortTime('soon'), 'soon');
   assert.equal(shortTime(undefined), undefined);
+});
+
+test('pauseLines names an unreadable pause', () => {
+  assert.deepEqual(pauseLines({reason: '', invalid: true}), ["Pause unreadable in kata; pause or resume the Project's cron again"]);
+  assert.deepEqual(pauseLines({paused_by: 'me', reason: 'why'}), ['Paused by me', 'why']);
 });

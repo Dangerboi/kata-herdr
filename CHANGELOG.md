@@ -14,8 +14,8 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 #### Worker block
 
-- The running count no longer misses running runs that are older than the newest 100 recorded runs, and reads `100+` (at least 100) when kata has a full page of them.
-- Runs kata marks stale show as `(N stale)` in the block and `stale since …` in the popup instead of counting as healthy.
+- The running count no longer misses running runs that are older than the newest 100 recorded runs, and reads `100+` (at least 100) when kata has a full page of them. Needs kata 0.25 or newer.
+- Runs kata marks stale show as `(N stale)` in the block and `stale since …` in the popup instead of counting as healthy. Needs kata 0.25 or newer.
 
 ## [0.2.0] - 2026-12-02
 

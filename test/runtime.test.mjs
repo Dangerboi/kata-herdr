@@ -218,6 +218,51 @@ test('the Worker block draws, reads the Project\'s runs, and follows a focus mov
   assert.equal(block.context.folder, '/repo/b');
 });
 
+function workerFixture(answer) {
+  const calls = [];
+  globalThis.herdr = {focused: () => ({cwd: '/repo/a', pane: 'p1', tab: 't', space: 's', terminal: 't1'}), panes: () => [],
+    spaces: () => [{id: 's', machine: null, folder: '/'}], terminals: () => [],
+    exec: async (_cmd, args) => { const a = args.join(' '); calls.push(a); return answer(a); }};
+  return calls;
+}
+const ok = body => ({code: 0, stdout: JSON.stringify({kata_api_version: 1, ...body})});
+const fail = error => ({code: 2, stderr: JSON.stringify({error})});
+
+test('the Worker block falls back to the newest runs when kata refuses --status', async () => {
+  const calls = workerFixture(a => a.includes('--status') ? fail({kind: 'usage', message: 'unknown flag: --status'})
+    : a.includes('capabilities') ? ok({project_pause: null}) : ok({runs: [{status: 'running'}, {status: 'failed'}]}));
+  const block = new WorkerBlock({view: 'worker'}, fakeCx());
+  block.render(fakeCx());
+  await until(() => block.runs?.count === 1, 'the fallback read');
+  assert.equal(block.runs.filtered, false);
+  assert.ok(block.statusFallback);
+  assert.ok(calls.some(c => c.includes('--status')) && calls.some(c => !c.includes('--status') && c.includes('run list')));
+});
+
+test('the Worker block keeps --status after another error and shows it', async () => {
+  workerFixture(a => a.includes('capabilities') ? ok({project_pause: null}) : fail({code: 'daemon_unreachable', kind: 'other', message: 'x'}));
+  const block = new WorkerBlock({view: 'worker'}, fakeCx());
+  block.render(fakeCx());
+  await until(() => block.runs?.error, 'the error');
+  assert.equal(block.runs.error.message, 'x');
+  assert.ok(!block.statusFallback);
+});
+
+test('a failing capabilities read leaves the runs line alone; a folder change resets pause and fallback', async () => {
+  const calls = workerFixture(a => a.includes('capabilities') ? fail({kind: 'other', message: 'no'}) : ok({runs: [{status: 'running'}]}));
+  const block = new WorkerBlock({view: 'worker'}, fakeCx());
+  block.render(fakeCx());
+  await until(() => block.runs?.count === 1 && calls.some(c => c.includes('capabilities')), 'both reads');
+  await until(() => !block.busy, 'the refresh to end');
+  assert.equal(block.pause, null);
+  assert.equal(block.runs.error, undefined);
+  block.pause = {reason: 'x'}; block.statusFallback = Date.now();
+  globalThis.herdr.focused = () => ({cwd: '/repo/b', pane: 'p2', tab: 't', space: 's', terminal: 't2'});
+  assert.equal(block.sync(), true);
+  assert.equal(block.pause, null);
+  assert.equal(block.statusFallback, null);
+});
+
 test('a Board the person quit stays quit when the focus moves; one that failed opens for the new folder', async () => {
   let focus = {cwd: '/repo/a', pane: 'p1', tab: 't', space: 's', terminal: 't1'};
   const sockets = [];
