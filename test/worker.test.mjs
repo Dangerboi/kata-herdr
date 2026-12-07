@@ -28,6 +28,8 @@ test('worker summary distinguishes machine terminals and project runs', () => {
 test('filtered count pages, stale runs and pause show in the line', () => {
   const more = runningCount({runs:[{status:'running'}], next_before_uid:'x'}, true);
   assert.equal(workerLine({state:'none'}, more).text, 'no worker terminal · 100+ running in project');
+  const moreStale = runningCount({runs:[{status:'running',staleness:{stale:true}}], next_before_uid:'x'}, true);
+  assert.equal(workerLine({state:'none'}, moreStale).text, 'no worker terminal · 100+ running in project (1+ stale)');
   const stale = runningCount({runs:[{status:'running',staleness:{stale:true}},{status:'running'}]}, true);
   assert.equal(stale.stale, 1);
   assert.equal(workerLine({state:'live'}, stale).text, 'worker terminal live · 2 running in project (1 stale)');

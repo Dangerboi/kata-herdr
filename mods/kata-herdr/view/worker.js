@@ -76,6 +76,11 @@ export function countText(runs) {
   return runs.more ? `${RUN_LIMIT}+` : String(runs.count);
 }
 
+/** Pure: the stale clause; a lower bound when kata has more running runs than the page read. */
+export function staleText(runs) {
+  return runs.stale > 0 ? ` (${runs.stale}${runs.more ? '+' : ''} stale)` : '';
+}
+
 /** Pure: the parsed `kata cron capabilities` value -> the Project's cron pause, or null. */
 export function pausedFrom(value) {
   const pause = value?.project_pause;
@@ -85,7 +90,7 @@ export function pausedFrom(value) {
 /** Pure: the row's one line. Either read failing reads "unknown", never a guess. */
 export function workerLine(worker, runs, pause = null) {
   if (worker?.state === 'error' || runs?.error) return {mark: '?', text: 'unknown', tone: 'unknown'};
-  const count = runs ? ` · ${countText(runs)} running in project${runs.stale > 0 ? ` (${runs.stale} stale)` : ''}` : '';
+  const count = runs ? ` · ${countText(runs)} running in project${staleText(runs)}` : '';
   const cron = pause ? ' · cron paused' : '';
   const live = worker?.state === 'live';
   const lead = live ? 'worker terminal live' : 'no worker terminal';
@@ -95,12 +100,13 @@ export function workerLine(worker, runs, pause = null) {
 
 export function renderWorkerRow({worker, runs, pause = null}, t, intents = {}) {
   const line = workerLine(worker, runs, pause);
+  const tone = line.tone === 'dim' ? t.muted : t.foreground;
   const label = line.paused
-    ? h_flex().flex_1().min_w(0).truncate().gap(0)
-        .child(div().flex_none().text_color(t.foreground).child(line.lead))
+    ? h_flex().flex_1().min_w(0).gap(0)
+        .child(div().flex_none().text_color(tone).child(line.lead))
         .child(div().flex_none().text_color(t.blocked).child(' · cron paused'))
-        .child(div().flex_none().text_color(t.foreground).child(line.rest))
-    : div().flex_1().min_w(0).truncate().text_color(line.tone === 'dim' ? t.muted : t.foreground).child(line.text);
+        .child(div().flex_1().min_w(0).truncate().text_color(tone).child(line.rest))
+    : div().flex_1().min_w(0).truncate().text_color(tone).child(line.text);
   return h_flex().id('kata-worker').size_full().h(40).px(10).gap(6).items_center().text_size(12).bg(t.surface)
     .cursor_pointer().hover(s => s.bg(t.hover))
     .on_click((_e, cx) => intents.open?.(cx))
@@ -127,7 +133,7 @@ export function renderWorkerDetail({worker, runs, pause = null, machine = null},
       ? [div().text_color(t.blocked).child(`Kata error: ${runs.error.message || runs.error}`)]
       : [
           row('run-count', runs.filtered
-            ? `${countText(runs)} running${runs.stale > 0 ? ` (${runs.stale} stale)` : ''}`
+            ? `${countText(runs)} running${staleText(runs)}`
             : `${runs.count} running of the newest ${runs.total} recorded runs`, null, t.muted),
           ...runs.running.slice(0, RUN_ROWS).map(run => run.staleness?.stale === true
             ? row(`run-${run.uid}`, runName(run), `stale since ${shortTime(run.staleness.stale_at)}`, t.blocked)
