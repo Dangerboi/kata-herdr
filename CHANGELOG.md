@@ -10,6 +10,12 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 - The block says `cron paused` when the Project's cron is paused in kata, and its popup shows who paused it, when and why. Needs kata 0.25 or newer.
 
+### Changed
+
+#### Layout
+
+- The docs and pictures show tern-kata's Board with kata's four columns (Open, In progress, Needs attention, Done) instead of Lanes. Needs tern-kata 0.22 or newer to match.
+
 ### Fixed
 
 #### Worker block
