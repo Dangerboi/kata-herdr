@@ -4,6 +4,12 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed
+
+#### Layout
+
+- The docs and pictures show tern-kata 0.23's Board, whose last column is Closed (it was Done), with each closed card's close reason. Needs tern-kata 0.23 or newer to match.
+
 ## [0.3.0] - 2026-12-08
 
 ### Added
