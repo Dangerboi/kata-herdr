@@ -63,7 +63,7 @@ mk "$shop" "Write a runbook for payment outages" --body "Who to page, how to swi
 mk "$shop" "Search ignores accented characters" --body "Searching for creme misses Crème brûlée." --priority 2 --label bug --related "$cb" >/dev/null
 mk "$shop" "Update the footer links" --body "Point the legal links at the new policy pages." --priority 3 >/dev/null
 old=$(mk "$shop" "Remove the unused coupon banner" --body "The banner shipped last year and no campaign uses it." --priority 3)
-kata --workspace "$shop" close "$old" --done -m "The banner and its styles are removed from the storefront and the build." --evidence external:demo >/dev/null
+kata --workspace "$shop" close "$old" --wontfix -m "Marketing wants the coupon banner back for the spring campaign, so it stays in the storefront." >/dev/null
 mk "$shop" "Fix refund currency" --body "EUR refunds are mailed as USD." --priority 2 --label bug --label payments --owner bob --meta work.attention=stuck --meta work.attention_msg="Needs the bank's currency table" --meta deadline_on="$(d '+6 days')" >/dev/null
 mk "$shop" "Product images load slowly on mobile" --body "Serve resized WebP images below 800px." --priority 2 >/dev/null
 mk "$shop" "Get the PSD2 exemption confirmed by the bank" --body "We asked the bank for a transaction-risk exemption on payments under 30 EUR." --priority 2 --owner carol >/dev/null
