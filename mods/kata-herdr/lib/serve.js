@@ -20,8 +20,7 @@ export function releaseVersion(text) {
 /**
  * Whether a serve that reports serveVersion (its endpoint file's version) is one an update left behind: both are releases
  * and the tern-kata a pane would start now is newer. A development build on either side is never taken as stale, nor a
- * serve newer than the binary (a pane's bin prop naming a newer build started it), so panes with and without bin don't
- * stop each other's serve.
+ * serve newer than the binary: a pane's bin prop naming a newer build started it, and the PATH's panes leave it running.
  */
 export function staleServe(serveVersion, binaryVersion) {
   return newer(releaseVersion(binaryVersion), releaseVersion(serveVersion));
