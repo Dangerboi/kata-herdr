@@ -381,3 +381,212 @@ test('a remote Pane gives the reason of its last try, not a tunnel list that fai
   assert.match(pane.status, /tern-kata serve did not start: name tern-kata-serve is taken/);
   await pane.close();
 });
+
+// This machine's serve as an update left it: v0.20.0 runs while the PATH's tern-kata is v0.23.0. Starting serve starts the
+// new one.
+function staleServeFixture({alive = true, kill = {code: 0, stdout: ''}, killEnds = true, protocol = 3} = {}) {
+  const calls = [];
+  let ep = {url: 'ws://127.0.0.1:41000/pane', token: 'T', pid: 42, protocol, version: 'v0.20.0'};
+  globalThis.herdr = {
+    shared: {}, focused: () => null, panes: () => [], spaces: () => [{id: 's', machine: null, folder: '/'}],
+    exec: async (cmd, args) => {
+      calls.push([cmd, ...args]);
+      if (cmd === 'tern-kata' && args[0] === '--version') return {code: 0, stdout: 'tern-kata v0.23.0\n'};
+      if (cmd === 'tern-kata' && args[0] === 'update') return {code: 0, stdout: 'tern-kata v0.23.0 installed\n'};
+      if (cmd === 'kill') return {code: alive ? 0 : 1, stdout: ''};
+      if (cmd === 'hc' && args[0] === 'run') {
+        ep = {...ep, url: 'ws://127.0.0.1:41001/pane', token: 'U', pid: 43, protocol: 3, version: 'v0.23.0'};
+        return {code: 0, stdout: ''};
+      }
+      return {code: 1, stderr: 'unexpected'};
+    },
+    readTextFile: async () => JSON.stringify(ep),
+    hc: async args => {
+      calls.push(['hc', ...args]);
+      if (args[0] !== 'kill') return {code: 0, stdout: ''};
+      if (killEnds) alive = false;
+      return kill;
+    },
+    connect: async url => fakeSocket(url),
+  };
+  return calls;
+}
+
+test('Panes that find a serve from an older tern-kata stop it once and connect to the new one', async () => {
+  const calls = staleServeFixture();
+  const panes = [new KataHerdr(), new KataHerdr()];
+  for (const pane of panes) pane.init({folder: '/repo'}, fakeCx());
+  await until(() => panes.every(p => p.sock), 'both Panes');
+  assert.deepEqual(calls.filter(c => c[0] === 'hc' && c[1] === 'kill'), [['hc', 'kill', 'tern-kata-serve']]);
+  for (const pane of panes) assert.match(pane.sock.url, /^ws:\/\/127\.0\.0\.1:41001\/pane\?/);
+  for (const pane of panes) await pane.close();
+});
+
+test('an endpoint file left by a serve that ended is not stopped', async () => {
+  const {stopStaleServe} = await import('../mods/kata-herdr/restart.js');
+  const calls = staleServeFixture({alive: false});
+  assert.equal(await stopStaleServe({machine: null, home: '/home/me'}), null);
+  assert.ok(!calls.some(c => c[0] === 'hc'));
+});
+
+test('Update tern-kata runs tern-kata update, then stops the serve it left behind', async () => {
+  const {UpdatePane} = await import('../mods/kata-herdr/update.js');
+  const calls = staleServeFixture();
+  globalThis.herdr.checking = true; // no look on opening
+  const tab = new UpdatePane({view: 'update'}, fakeCx());
+  globalThis.herdr.checking = false;
+  let task;
+  const cx = {notify() {}, spawn: fn => { task = fn(cx); }};
+  tab.updateTern(cx);
+  assert.equal(tab.summary(), 'Updating tern-kata…');
+  await task;
+  assert.ok(calls.some(c => c[0] === 'tern-kata' && c[1] === 'update'));
+  assert.deepEqual(calls.filter(c => c[0] === 'hc'), [['hc', 'kill', 'tern-kata-serve']]);
+  assert.equal(tab.phase, 'ready');
+  assert.equal(tab.serveLine().text, 'tern-kata serve v0.20.0 was stopped for tern-kata v0.23.0: Kata panes reconnect to the new one.');
+});
+
+test('a stale serve that ends while hc reports its terminal gone counts as stopped; one still running is named', async () => {
+  const {stopStaleServe} = await import('../mods/kata-herdr/restart.js');
+  const removed = {code: 1, stderr: '{"error":{"kind":"not_found","message":"t2 was removed"}}'};
+  staleServeFixture({kill: removed});
+  assert.deepEqual(await stopStaleServe({machine: null, home: '/home/me'}), {pid: 42, from: '0.20.0', to: '0.23.0'});
+  staleServeFixture({kill: removed, killEnds: false});
+  assert.match((await stopStaleServe({machine: null, home: '/home/me'})).error, /t2 was removed/);
+});
+
+test('Update runs tern-kata update before the kata-herdr installer, and installs nothing when it fails', async () => {
+  const {UpdatePane} = await import('../mods/kata-herdr/update.js');
+  for (const ternOk of [true, false]) {
+    const calls = staleServeFixture();
+    const exec = globalThis.herdr.exec;
+    globalThis.herdr.exec = async (cmd, args, opts) => cmd === 'tern-kata' && args[0] === 'update' && !ternOk
+      ? (calls.push([cmd, ...args]), {code: 1, stderr: 'no network'}) : cmd === 'sh' ? (calls.push([cmd]), {code: 0, stdout: 'installed'}) : exec(cmd, args, opts);
+    globalThis.herdr.checking = true;
+    const tab = new UpdatePane({view: 'update'}, fakeCx());
+    globalThis.herdr.checking = false;
+    tab.tern = {version: '0.20.0', build: 'tern-kata v0.20.0'};
+    let task;
+    const cx = {notify() {}, spawn: fn => { task = fn(cx); }};
+    tab.install(cx);
+    assert.equal(tab.summary(), 'Updating tern-kata…');
+    await task;
+    const order = calls.filter(c => (c[0] === 'tern-kata' && c[1] === 'update') || c[0] === 'sh').map(c => c[0]);
+    if (ternOk) {
+      assert.deepEqual(order, ['tern-kata', 'sh']);
+      assert.equal(tab.phase, 'done');
+      assert.deepEqual(calls.filter(c => c[0] === 'hc'), [['hc', 'kill', 'tern-kata-serve']], 'the old serve is stopped before the mod reloads');
+    } else {
+      assert.deepEqual(order, ['tern-kata']);
+      assert.match(tab.summary(), /^`tern-kata update` failed, so kata-herdr was not installed/);
+      assert.equal(globalThis.herdr.shared['kata-herdr.release'].installing, null);
+    }
+  }
+});
+
+test('a stop hc refuses is tried again by the next pane, which connects to the old serve meanwhile', async () => {
+  const {stopStaleServe} = await import('../mods/kata-herdr/restart.js');
+  const calls = staleServeFixture({kill: {code: 1, stderr: 'not under hc'}, killEnds: false});
+  const where = {machine: null, home: '/home/me'};
+  assert.match((await stopStaleServe(where)).error, /not under hc/);
+  assert.match((await stopStaleServe(where)).error, /not under hc/);
+  assert.equal(calls.filter(c => c[0] === 'hc' && c[1] === 'kill').length, 2);
+  const pane = new KataHerdr();
+  pane.init({folder: '/repo'}, fakeCx());
+  await until(() => pane.sock, 'the Pane');
+  assert.match(pane.sock.url, /^ws:\/\/127\.0\.0\.1:41000\/pane\?/);
+  await pane.close();
+});
+
+test('a serve from an older tern-kata that speaks another protocol is restarted, not refused', async () => {
+  const calls = staleServeFixture({protocol: 2});
+  const pane = new KataHerdr();
+  pane.init({folder: '/repo'}, fakeCx());
+  await until(() => pane.sock, 'the Pane');
+  assert.deepEqual(calls.filter(c => c[0] === 'hc' && c[1] === 'kill'), [['hc', 'kill', 'tern-kata-serve']]);
+  assert.match(pane.sock.url, /^ws:\/\/127\.0\.0\.1:41001\/pane\?/);
+  await pane.close();
+});
+
+test('after a failed tern-kata update, Install kata-herdr only installs the mod; a development build is never updated', async () => {
+  const {UpdatePane} = await import('../mods/kata-herdr/update.js');
+  const calls = staleServeFixture();
+  const exec = globalThis.herdr.exec;
+  globalThis.herdr.exec = async (cmd, args, opts) => cmd === 'tern-kata' && args[0] === 'update'
+    ? (calls.push([cmd, ...args]), {code: 1, stderr: 'built with go install'}) : cmd === 'sh' ? (calls.push([cmd]), {code: 0, stdout: 'installed'}) : exec(cmd, args, opts);
+  globalThis.herdr.checking = true;
+  const tab = new UpdatePane({view: 'update'}, fakeCx());
+  globalThis.herdr.checking = false;
+  let task;
+  const cx = {notify() {}, spawn: fn => { task = fn(cx); }};
+  tab.tern = {version: '0.23.0', build: 'tern-kata v0.23.0'};
+  tab.install(cx);
+  await task;
+  assert.match(tab.summary(), /Install kata-herdr only/);
+  tab.install(cx, true);
+  await task;
+  assert.equal(tab.phase, 'done');
+  tab.tern = {version: null, build: 'tern-kata v0.23.0-4-gabc-dev'};
+  tab.install(cx);
+  await task;
+  assert.deepEqual(calls.filter(c => (c[0] === 'tern-kata' && c[1] === 'update') || c[0] === 'sh').map(c => c[0]), ['tern-kata', 'sh', 'sh']);
+});
+
+test('a failed installer after tern-kata updated says kata-herdr was not replaced', async () => {
+  const {UpdatePane} = await import('../mods/kata-herdr/update.js');
+  staleServeFixture();
+  const exec = globalThis.herdr.exec;
+  globalThis.herdr.exec = async (cmd, args, opts) => cmd === 'sh' ? {code: 1, stderr: 'download failed'} : exec(cmd, args, opts);
+  globalThis.herdr.checking = true;
+  const tab = new UpdatePane({view: 'update'}, fakeCx());
+  globalThis.herdr.checking = false;
+  tab.tern = {version: '0.20.0', build: 'tern-kata v0.20.0'};
+  let task;
+  const cx = {notify() {}, spawn: fn => { task = fn(cx); }};
+  tab.install(cx);
+  await task;
+  assert.equal(tab.summary(), 'The installer failed: its output is below. tern-kata was updated; kata-herdr was not replaced unless it says so.');
+});
+
+test('a stop record left by a pane that went away mid-stop lapses, so a later check stops the serve', async () => {
+  const {STOPPED_KEY, stopStaleServe} = await import('../mods/kata-herdr/restart.js');
+  const calls = staleServeFixture();
+  const where = {machine: null, home: '/home/me'};
+  globalThis.herdr.shared[STOPPED_KEY] = {'': {id: 'T', at: Date.now()}}; // a reload ended the pane that wrote it
+  await stopStaleServe(where);
+  assert.equal(calls.filter(c => c[0] === 'hc').length, 0, 'a fresh record: another pane is stopping it');
+  globalThis.herdr.shared[STOPPED_KEY] = {'': {id: 'T', at: Date.now() - 61_000}};
+  await stopStaleServe(where);
+  assert.deepEqual(calls.filter(c => c[0] === 'hc'), [['hc', 'kill', 'tern-kata-serve']]);
+});
+
+test('the minute check runs once per app, with the PATH\'s tern-kata, and not for remote or bin panes', async () => {
+  const {watchServe} = await import('../mods/kata-herdr/restart.js');
+  const calls = staleServeFixture();
+  const ticks = [];
+  const cx = {timer: {every: (_ms, fn) => { ticks.push(fn); return {cancel() {}}; }}};
+  watchServe(cx, () => false); // a pane on another machine, or with a bin prop
+  ticks[0]();
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(calls.length, 0, 'it does not look');
+  assert.equal(globalThis.herdr.shared['kata-herdr.serve-watch'], undefined, 'nor take the minute from the others');
+  watchServe(cx, () => true);
+  watchServe(cx, () => true);
+  for (const tick of ticks.slice(1)) tick();
+  await until(() => calls.some(c => c[0] === 'hc'), 'the stop');
+  assert.equal(calls.filter(c => c[0] === 'tern-kata' && c[1] === '--version').length, 1);
+});
+
+test('a pane whose stop outlived its record does not clear the record a later pane took', async () => {
+  const {STOPPED_KEY, stopStaleServe, stopping} = await import('../mods/kata-herdr/restart.js');
+  staleServeFixture({kill: {code: 1, stderr: 'slow'}, killEnds: false});
+  const where = {machine: null, home: '/home/me'};
+  const hc = globalThis.herdr.hc;
+  globalThis.herdr.hc = async args => { // the kill outlives the hold; meanwhile another pane takes the record again
+    const mine = globalThis.herdr.shared[STOPPED_KEY][''];
+    globalThis.herdr.shared[STOPPED_KEY] = {'': {id: 'T', at: mine.at - 1}};
+    return hc(args);
+  };
+  await stopStaleServe(where);
+  assert.ok(stopping(where, {token: 'T'}), 'the later pane still holds its record');
+});

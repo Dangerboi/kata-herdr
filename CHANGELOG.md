@@ -4,7 +4,20 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+
+#### Update
+
+- **Update** in the Update kata-herdr tab now runs `tern-kata update` first, since a kata-herdr release often needs the tern-kata released with it. A development build of tern-kata is left alone.
+- When `tern-kata update` fails (as it does for a `go install` build), Update installs nothing and offers **Install kata-herdr only**.
+- **Update tern-kata** in the same tab updates only tern-kata.
+
 ### Changed
+
+#### Panes
+
+- After a tern-kata update, Kata panes stop the old `tern-kata serve` and reconnect to a new one: on this computer within a minute, and on any machine when a pane connects. Before, it ran until stopped by hand or a restart. Development builds are left alone.
+- A pane that meets a serve from an older tern-kata release on another protocol restarts it instead of naming the `hc kill` command to run.
 
 #### Layout
 

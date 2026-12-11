@@ -6,7 +6,7 @@ Herdr shows spaces on other machines, added in Settings → Machines or with `hc
 
 ## What the pane does
 
-1. It reads serve's endpoint file on that machine, and starts serve there (`hc run --on <machine>`) when none runs.
+1. It reads serve's endpoint file on that machine, and starts serve there (`hc run --on <machine>`) when none runs. A serve from an older tern-kata release than that machine's `tern-kata --version` is stopped first (`hc kill <machine>/tern-kata-serve`); see [Versions](how-it-runs.md#versions).
 2. serve listens on that machine's `127.0.0.1` only, so the pane opens an ssh port forward to it: an `hc` terminal on this computer named `tern-kata-tun-…`, running `ssh -N -L 127.0.0.1:<port>:127.0.0.1:<serve's port> <target>`, with `<target>` what `hc machine ls` shows for the machine.
 3. It connects through the tunnel. Every pane for that machine shares one tunnel. When serve restarts on another port, the next pane opens a new tunnel and stops the old ones; a tunnel that ends as it starts, because its local port is taken, is tried again on another port.
 

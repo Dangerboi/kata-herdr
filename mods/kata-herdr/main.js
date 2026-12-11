@@ -5,17 +5,18 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { exec, focused, hc, home, machines, nextCommand, panes, props as herdrProps, readTextFile, settings, spaces, theme, checking, window as herdrWindow } from "herdr";
+import { exec, focused, hc, home, machines, nextCommand, panes, props as herdrProps, settings, spaces, theme, checking } from "herdr";
 import { WebSocket } from "websocket";
 import { TspHost, encodeKey } from "./tsp.js";
 import { Renderer, str, tone, pressSpot, CONTEXT_MENU_WIDTH } from "./render.js";
 import { dropEvent } from "./logic.js";
 import { resolveFolder, spaceOf } from "./lib/folder.js";
-import { serveQuery } from "./lib/serve.js";
-import { aliveCommand, aliveFrom, localUrl, sshTarget, tunnelArgs, tunnelName, tunnelPort, tunnels, urlPort } from "./lib/remote.js";
+import { SERVE_NAME, endpointPath, serveQuery } from "./lib/serve.js";
+import { localUrl, sshTarget, tunnelArgs, tunnelName, tunnelPort, tunnels, urlPort } from "./lib/remote.js";
 import { WorkerBlock } from "./view/worker-block.js";
 import { OpenIssueDialog } from "./open-issue.js";
 import { UpdatePane, watchReleases } from "./update.js";
+import { readEndpoint, serveAlive, stopStaleServe, stopping, watchServe } from "./restart.js";
 
 // PROTOCOL is the serve protocol this mod speaks: the endpoint file and the connection carry serve's, and a mismatch stops
 // here with a message instead of a Pane drawn wrong. Keep it equal to serveProtocol in cmd/tern-kata/serve.go.
@@ -27,7 +28,6 @@ const KINDS = ["col", "row", "card", "section", "text", "md", "code", "badge", "
 // What this renderer draws that the Pane would otherwise gate on Tern's version (cmd/tern-kata: clientGates). It draws no
 // in-place doc, so tern-kata.doc is not listed and the Pane sends the body as Markdown.
 const FEATURES = ["tern-kata.hidden-menu-items", "tern-kata.outside"];
-const SERVE_NAME = "tern-kata-serve";
 // A connection that ran this long before it dropped reconnects after BACKOFF_MS; a brief drop waits 2 s, the next 4 s, and
 // the BRIEF_LIMIT-th waits for a key.
 const STEADY_MS = 10000;
@@ -52,11 +52,6 @@ const ECHO_MS = 3000;
 // Chords a native field keeps for its own editing (copy, paste, select all, undo, redo); every other Ctrl chord, Ctrl+X
 // included (the Pane binds it in the step editor), goes to the Pane, as from Tern.
 const FIELD_CHORDS = new Set(["c", "v", "a", "z", "y"]);
-
-// serve's default endpoint file (cmd/tern-kata/serve.go defaultEndpointFile), passed to serve explicitly as well.
-function endpointPath(home) {
-  return `${home}/.cache/tern-kata/serve.json`;
-}
 
 /** hc's JSON answer as {value}, or {error} saying why there is none. */
 async function hcJson(args) {
@@ -121,6 +116,7 @@ export default class KataHerdr extends View {
     });
     cx.spawn(async (cx) => this.run(cx));
     watchReleases(cx);
+    watchServe(cx, () => !props.bin && !this.location?.machine);
   }
 
   async close() {
@@ -256,28 +252,8 @@ export default class KataHerdr extends View {
     cx.timer.after(0, () => this.closeSocket());
   }
 
-  async endpoint(where) {
-    try {
-      return JSON.parse(await readTextFile(endpointPath(where.home), { on: where.machine }));
-    } catch {
-      return null;
-    }
-  }
-
   async sleep(cx, ms) {
     await new Promise((resolve) => cx.timer.after(ms, () => resolve()));
-  }
-
-  /** Whether serve's process pid still runs on where's machine. */
-  async alive(pid, where) {
-    if (!pid) return false;
-    const platform = where.machine ? "remote" : herdrWindow()?.platform;
-    const { cmd, args } = aliveCommand(platform, pid);
-    try {
-      return aliveFrom(platform, await exec(cmd, args, { on: where.machine }), pid, ["tern-kata", this.props.bin].filter(Boolean));
-    } catch {
-      return false;
-    }
   }
 
   /**
@@ -300,13 +276,27 @@ export default class KataHerdr extends View {
     let started = null;
     let nextStart = 0;
     let running = false; // the last pass found the machine's serve running: the tunnel, not serve, is what failed
+    let versionChecked = false;
     for (const until = Date.now() + START_WAIT_MS; Date.now() < until; ) {
       if (this.location !== at) return null; // the Board moved on: run opens a Pane for the new location
-      const ep = await this.endpoint(where);
+      const found = await readEndpoint(where);
+      // A serve stopped for an older tern-kata (here or by another pane) may still be closing its Panes: its endpoint is taken
+      // as gone, and the start below retries until hc frees the name.
+      const ep = stopping(where, found) ? null : found;
       running = false;
+      // Before the protocol check: a serve from an older tern-kata that speaks another protocol is restarted too.
+      if (ep && !versionChecked) {
+        versionChecked = true;
+        const restart = await stopStaleServe(where, this.props.bin, ep);
+        if (restart && !restart.error) {
+          this.status = `restarting tern-kata serve: v${restart.from} → v${restart.to}`;
+          cx.notify();
+          continue;
+        }
+      }
       if (ep) {
         if (ep.protocol !== PROTOCOL) {
-          if (await this.alive(ep.pid, where)) {
+          if (await serveAlive(ep.pid, where, this.props.bin)) {
             const there = where.machine ? ` on ${where.machine}` : "";
             this.status = `A tern-kata serve ${ep.version ?? ""} speaking protocol ${ep.protocol ?? "0"} still runs (process ${ep.pid}${there}); this mod speaks ${PROTOCOL}. Stop it with \`hc kill ${SERVE_NAME}\`${there}, or install the mod and tern-kata from the same release.`;
             return null;
@@ -318,7 +308,7 @@ export default class KataHerdr extends View {
           } catch {
             // A stale endpoint: serve is gone. Start it below.
           }
-        } else if (await this.alive(ep.pid, where)) {
+        } else if (await serveAlive(ep.pid, where, this.props.bin)) {
           running = true;
           const sock = await this.throughTunnel(cx, at, where, ep, tunnel);
           if (sock) return sock;
