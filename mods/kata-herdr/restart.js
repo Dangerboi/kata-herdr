@@ -1,16 +1,20 @@
 // Restarting a tern-kata serve that an update left behind. serve runs until it is stopped, so after `tern-kata update` the
-// panes keep talking to the old binary. Its endpoint file names its version: a serve whose release differs from the
+// panes keep talking to the old binary. Its endpoint file names its version: a serve whose release is older than the
 // tern-kata a pane would start now is stopped, and the panes start the new one as they reconnect.
 import { checking, exec, hc, home, readTextFile, setShared, shared, window as herdrWindow } from 'herdr';
 import { SERVE_NAME, endpointPath, releaseVersion, staleServe } from './lib/serve.js';
 import { aliveCommand, aliveFrom } from './lib/remote.js';
 
-// Shared state: {[machine, '' for this one]: token} of the stale serve a pane is stopping or stopped, so the other panes
-// neither stop the serve that replaces it nor connect to the old one meanwhile. Cleared when the serve turns out to have
-// ended already or hc can't stop it, so the next pane tries again. A token names one serve's run; a pid can come back.
+// Shared state: {[machine, '' for this one]: {id, at}} of the stale serve a pane is stopping or stopped (id: its token; a
+// pid can come back), so the other panes neither stop the serve that replaces it nor connect to the old one meanwhile.
+// Cleared when the serve turns out to have ended already or hc can't stop it, and taken as lapsed after STOP_HOLD_MS (a
+// reload or a quit mid-stop, a kill that left it running), so a later check tries again.
 export const STOPPED_KEY = 'kata-herdr.serve-stopped';
-// How often a Kata pane compares this machine's serve with its tern-kata, for an update run from a terminal.
+const STOP_HOLD_MS = 60 * 1000;
+// How often this computer's serve is compared with its tern-kata, for an update run from a terminal: one look for the whole
+// app, whichever pane's timer fires first (shared key WATCH_KEY holds the last look's time).
 const WATCH_MS = 60 * 1000;
+export const WATCH_KEY = 'kata-herdr.serve-watch';
 
 /** The release of the tern-kata at bin (the PATH's by default) on machine; null for a development build or none. */
 export async function binaryVersion(bin, machine) {
@@ -47,12 +51,14 @@ const serveId = ep => ep.token ?? ep.pid;
 
 /** Whether ep is a serve a pane is stopping or stopped for an older tern-kata: a pane takes its endpoint as gone. */
 export function stopping(where, ep) {
-  return !!ep && (shared(STOPPED_KEY) ?? {})[machineKey(where)] === serveId(ep);
+  const record = (shared(STOPPED_KEY) ?? {})[machineKey(where)];
+  const age = Date.now() - (record?.at ?? 0);
+  return !!ep && record?.id === serveId(ep) && age >= 0 && age < STOP_HOLD_MS;
 }
 
 function forget(where, ep) {
   const stopped = shared(STOPPED_KEY) ?? {};
-  if (stopped[machineKey(where)] === serveId(ep)) setShared(STOPPED_KEY, {...stopped, [machineKey(where)]: null});
+  if (stopped[machineKey(where)]?.id === serveId(ep)) setShared(STOPPED_KEY, {...stopped, [machineKey(where)]: null});
 }
 
 /**
@@ -70,7 +76,7 @@ export async function stopStaleServe(where, bin, ep) {
   if (stopping(where, ep)) return restart;
   // Taken before the checks below are awaited, so a pane that reads the same endpoint meanwhile doesn't stop the serve
   // started after it.
-  setShared(STOPPED_KEY, {...(shared(STOPPED_KEY) ?? {}), [machineKey(where)]: serveId(ep)});
+  setShared(STOPPED_KEY, {...(shared(STOPPED_KEY) ?? {}), [machineKey(where)]: {id: serveId(ep), at: Date.now()}});
   // An endpoint file left by a serve that ended is nothing to stop.
   if (!await serveAlive(ep.pid, where, bin)) {
     forget(where, ep);
@@ -86,9 +92,18 @@ export async function stopStaleServe(where, bin, ep) {
 
 /**
  * Runs in every Kata pane: stops this computer's serve once a minute when tern-kata was updated under it. The first look is a
- * minute in: a Pane that connects checks its serve as it does.
+ * minute in: a Pane that connects checks its serve as it does. binHere() names the tern-kata the pane would start on this
+ * computer (undefined: the PATH's), or false while the pane's serve is on another machine, where its bin prop names a path
+ * on that machine.
  */
-export function watchServe(cx, bin) {
+export function watchServe(cx, binHere) {
   if (checking()) return;
-  cx.timer.every(WATCH_MS, () => void stopStaleServe({machine: null, home: home()}, bin));
+  cx.timer.every(WATCH_MS, () => {
+    const bin = binHere();
+    const last = shared(WATCH_KEY);
+    // A little early counts: every pane's timer runs on its own clock.
+    if (bin === false || (typeof last === 'number' && Date.now() - last < WATCH_MS - 5000 && Date.now() >= last)) return;
+    setShared(WATCH_KEY, Date.now());
+    void stopStaleServe({machine: null, home: home()}, bin);
+  });
 }

@@ -196,7 +196,7 @@ export class UpdatePane {
     if (this.phase === 'failed' && this.task === 'tern') return this.withMod
       ? '`tern-kata update` failed, so kata-herdr was not installed: its output is below. Install kata-herdr only installs it without updating tern-kata (a tern-kata built with go install, for one, is updated with go install).'
       : '`tern-kata update` failed: its output is below.';
-    if (this.phase === 'failed') return `The installer failed: its output is below. ${this.ternUpdated ? 'tern-kata was updated; kata-herdr' : 'Nothing'} was replaced unless it says so.`;
+    if (this.phase === 'failed') return `The installer failed: its output is below. ${this.ternUpdated ? 'tern-kata was updated; kata-herdr was not' : 'Nothing was'} replaced unless it says so.`;
     if (typeof latest !== 'string') return `Couldn't read the latest release: ${latest?.error ?? 'no answer'}.`;
     if (!mine) return `kata-herdr v${latest} is the latest release. This copy wasn't put here by the install script (it was copied by hand, from Herdr's gallery or from a clone), so it isn't checked for updates; Install replaces it with v${latest}.`;
     if (newer(latest, mine.version)) return `kata-herdr v${latest} is out; this app runs v${mine.version}.`;

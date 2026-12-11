@@ -15,7 +15,7 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 #### Panes
 
-- After a tern-kata update, Kata panes stop the `tern-kata serve` the old version left running and reconnect to a serve started from the new one: on this computer within a minute, and on any machine when a pane connects or the Update kata-herdr tab looks. That includes a serve that speaks an older protocol, which a pane used to refuse with the `hc kill` command to run. Before, the old serve kept running until it was stopped by hand or the computer restarted. Development builds of tern-kata are left alone.
+- After a tern-kata update, Kata panes stop the `tern-kata serve` the old version left running and reconnect to a serve started from the new one: on this computer within a minute or when the Update kata-herdr tab looks, and on any machine when a pane connects. That includes a serve that speaks an older protocol, which a pane used to refuse with the `hc kill` command to run. Before, the old serve kept running until it was stopped by hand or the computer restarted. Development builds of tern-kata are left alone.
 
 #### Layout
 

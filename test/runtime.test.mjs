@@ -531,3 +531,44 @@ test('after a failed tern-kata update, Install kata-herdr only installs the mod;
   await task;
   assert.deepEqual(calls.filter(c => (c[0] === 'tern-kata' && c[1] === 'update') || c[0] === 'sh').map(c => c[0]), ['tern-kata', 'sh', 'sh']);
 });
+
+test('a failed installer after tern-kata updated says kata-herdr was not replaced', async () => {
+  const {UpdatePane} = await import('../mods/kata-herdr/update.js');
+  staleServeFixture();
+  const exec = globalThis.herdr.exec;
+  globalThis.herdr.exec = async (cmd, args, opts) => cmd === 'sh' ? {code: 1, stderr: 'download failed'} : exec(cmd, args, opts);
+  globalThis.herdr.checking = true;
+  const tab = new UpdatePane({view: 'update'}, fakeCx());
+  globalThis.herdr.checking = false;
+  tab.tern = {version: '0.20.0', build: 'tern-kata v0.20.0'};
+  let task;
+  const cx = {notify() {}, spawn: fn => { task = fn(cx); }};
+  tab.install(cx);
+  await task;
+  assert.equal(tab.summary(), 'The installer failed: its output is below. tern-kata was updated; kata-herdr was not replaced unless it says so.');
+});
+
+test('a stop record left by a pane that went away mid-stop lapses, so a later check stops the serve', async () => {
+  const {STOPPED_KEY, stopStaleServe} = await import('../mods/kata-herdr/restart.js');
+  const calls = staleServeFixture();
+  const where = {machine: null, home: '/home/me'};
+  globalThis.herdr.shared[STOPPED_KEY] = {'': {id: 'T', at: Date.now()}}; // a reload ended the pane that wrote it
+  await stopStaleServe(where);
+  assert.equal(calls.filter(c => c[0] === 'hc').length, 0, 'a fresh record: another pane is stopping it');
+  globalThis.herdr.shared[STOPPED_KEY] = {'': {id: 'T', at: Date.now() - 61_000}};
+  await stopStaleServe(where);
+  assert.deepEqual(calls.filter(c => c[0] === 'hc'), [['hc', 'kill', 'tern-kata-serve']]);
+});
+
+test('the minute check runs once per app, and not for a pane whose serve is on another machine', async () => {
+  const {watchServe} = await import('../mods/kata-herdr/restart.js');
+  const calls = staleServeFixture();
+  const ticks = [];
+  const cx = {timer: {every: (_ms, fn) => { ticks.push(fn); return {cancel() {}}; }}};
+  watchServe(cx, () => false); // a pane on another machine
+  watchServe(cx, () => undefined);
+  watchServe(cx, () => undefined);
+  for (const tick of ticks) tick();
+  await until(() => calls.some(c => c[0] === 'hc'), 'the stop');
+  assert.equal(calls.filter(c => c[0] === 'tern-kata' && c[1] === '--version').length, 1);
+});
