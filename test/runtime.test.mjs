@@ -454,3 +454,32 @@ test('a stale serve that ends while hc reports its terminal gone counts as stopp
   staleServeFixture({kill: removed, killEnds: false});
   assert.match((await stopStaleServe({machine: null, home: '/home/me'})).error, /t2 was removed/);
 });
+
+test('Update runs tern-kata update before the kata-herdr installer, and installs nothing when it fails', async () => {
+  const {UpdatePane} = await import('../mods/kata-herdr/update.js');
+  for (const ternOk of [true, false]) {
+    const calls = staleServeFixture();
+    const exec = globalThis.herdr.exec;
+    globalThis.herdr.exec = async (cmd, args, opts) => cmd === 'tern-kata' && args[0] === 'update' && !ternOk
+      ? (calls.push([cmd, ...args]), {code: 1, stderr: 'no network'}) : cmd === 'sh' ? (calls.push([cmd]), {code: 0, stdout: 'installed'}) : exec(cmd, args, opts);
+    globalThis.herdr.checking = true;
+    const tab = new UpdatePane({view: 'update'}, fakeCx());
+    globalThis.herdr.checking = false;
+    tab.tern = {version: '0.20.0', build: 'tern-kata v0.20.0'};
+    let task;
+    const cx = {notify() {}, spawn: fn => { task = fn(cx); }};
+    tab.install(cx);
+    assert.equal(tab.summary(), 'Updating tern-kata…');
+    await task;
+    const order = calls.filter(c => (c[0] === 'tern-kata' && c[1] === 'update') || c[0] === 'sh').map(c => c[0]);
+    if (ternOk) {
+      assert.deepEqual(order, ['tern-kata', 'sh']);
+      assert.equal(tab.phase, 'done');
+      assert.deepEqual(calls.filter(c => c[0] === 'hc'), [['hc', 'kill', 'tern-kata-serve']], 'the old serve is stopped before the mod reloads');
+    } else {
+      assert.deepEqual(order, ['tern-kata']);
+      assert.equal(tab.summary(), '`tern-kata update` failed, so kata-herdr was not installed: its output is below.');
+      assert.equal(globalThis.herdr.shared['kata-herdr.release'].installing, null);
+    }
+  }
+});

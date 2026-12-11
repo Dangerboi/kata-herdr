@@ -73,6 +73,7 @@ export class UpdatePane {
     this.tern = undefined;
     this.restart = null; // this machine's serve, stopped for running another tern-kata: {from, to, error}
     this.task = 'mod'; // what running, done and failed are about: 'mod' (the installer) or 'tern' (tern-kata update)
+    this.withMod = false; // the running update installs kata-herdr after tern-kata
     this.phase = 'checking'; // checking, ready, running, done, failed
     this.output = '';
     this.note = null;
@@ -107,20 +108,33 @@ export class UpdatePane {
       return;
     }
     setShared(RELEASE_KEY, {...state, installing: Date.now()});
-    this.task = 'mod';
+    // tern-kata first: a kata-herdr release often needs the tern-kata released with it, and installing the mod reloads this
+    // tab, which ends whatever it runs. A development build, or none, is left alone.
+    const tern = !!this.tern?.version;
+    this.withMod = true;
+    this.task = tern ? 'tern' : 'mod';
     this.phase = 'running';
     this.output = '';
     this.note = null;
     cx.notify();
     const [program, args] = installer(platform(), appHome());
     cx.spawn(async cx => {
+      if (tern && !await this.runTern()) {
+        this.phase = 'failed';
+        setShared(RELEASE_KEY, {...(shared(RELEASE_KEY) ?? {}), installing: null});
+        cx.notify();
+        return;
+      }
+      this.task = 'mod';
+      cx.notify();
+      const before = this.output ? `${this.output}\n\n` : '';
       try {
         // When the installer swaps the mod's folder, Herdr reloads this mod: this copy ends and the new one reads the marker.
         const r = await exec(program, args, {timeout: INSTALL_TIMEOUT_MS});
-        this.output = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();
+        this.output = `${before}${r.stdout ?? ''}${r.stderr ?? ''}`.trim();
         this.phase = r.code === 0 ? 'done' : 'failed';
       } catch (e) {
-        this.output = String(e?.message ?? e);
+        this.output = `${before}${e?.message ?? e}`;
         this.phase = 'failed';
       }
       setShared(RELEASE_KEY, {...(shared(RELEASE_KEY) ?? {}), installing: null});
@@ -128,24 +142,30 @@ export class UpdatePane {
       cx.notify();
     });
   }
-  /** Runs `tern-kata update`, then stops the serve it left behind so the panes start the new one. */
+  /** Runs `tern-kata update` into this.output, then stops the serve it left behind so the panes start the new one. */
+  async runTern() {
+    let ok = false;
+    try {
+      const r = await exec('tern-kata', ['update'], {timeout: INSTALL_TIMEOUT_MS});
+      this.output = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();
+      ok = r.code === 0;
+    } catch (e) {
+      this.output = String(e?.message ?? e);
+    }
+    [this.tern, this.restart] = await Promise.all([ternKata(), stopStaleServe({machine: null, home: home()})]);
+    return ok;
+  }
+  /** Update tern-kata: tern-kata alone. */
   updateTern(cx) {
     if (this.phase === 'running') return;
+    this.withMod = false;
     this.task = 'tern';
     this.phase = 'running';
     this.output = '';
     this.note = null;
     cx.notify();
     cx.spawn(async cx => {
-      try {
-        const r = await exec('tern-kata', ['update'], {timeout: INSTALL_TIMEOUT_MS});
-        this.output = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();
-        this.phase = r.code === 0 ? 'ready' : 'failed';
-      } catch (e) {
-        this.output = String(e?.message ?? e);
-        this.phase = 'failed';
-      }
-      [this.tern, this.restart] = await Promise.all([ternKata(), stopStaleServe({machine: null, home: home()})]);
+      this.phase = await this.runTern() ? 'ready' : 'failed';
       cx.notify();
     });
   }
@@ -159,7 +179,8 @@ export class UpdatePane {
     if (this.phase === 'checking') return 'Looking for the latest release…';
     if (this.phase === 'running') return this.task === 'tern' ? 'Updating tern-kata…' : `Installing kata-herdr${typeof latest === 'string' ? ` v${latest}` : ''}…`;
     if (this.phase === 'done') return mine ? `kata-herdr v${mine.version} is installed.` : 'The installer finished.';
-    if (this.phase === 'failed') return this.task === 'tern' ? '`tern-kata update` failed: its output is below.' : 'The installer failed: its output is below. Nothing was replaced unless it says so.';
+    if (this.phase === 'failed' && this.task === 'tern') return `\`tern-kata update\` failed${this.withMod ? ', so kata-herdr was not installed' : ''}: its output is below.`;
+    if (this.phase === 'failed') return 'The installer failed: its output is below. Nothing was replaced unless it says so.';
     if (typeof latest !== 'string') return `Couldn't read the latest release: ${latest?.error ?? 'no answer'}.`;
     if (!mine) return `kata-herdr v${latest} is the latest release. This copy wasn't put here by the install script (it was copied by hand, from Herdr's gallery or from a clone), so it isn't checked for updates; Install replaces it with v${latest}.`;
     if (newer(latest, mine.version)) return `kata-herdr v${latest} is out; this app runs v${mine.version}.`;
@@ -169,9 +190,9 @@ export class UpdatePane {
     const t = this.tern;
     if (!t) return null;
     if (t.error) return {warn: true, text: `tern-kata doesn't run on this computer (${t.error}). kata-herdr needs tern-kata v${TERN_KATA_MIN} or newer on the PATH: see github.com/Dangerboi/tern-kata.`};
-    if (!t.version) return {warn: false, text: `${t.build} on this computer: a development build, taken as new enough.`};
-    if (newer(TERN_KATA_MIN, t.version)) return {warn: true, text: `tern-kata v${t.version} is older than v${TERN_KATA_MIN}, which kata-herdr needs: Update tern-kata brings it up to date.`};
-    return {warn: false, text: `tern-kata v${t.version} on this computer. Update tern-kata brings it to the latest release; machines with remote spaces need \`tern-kata update\` run there too.`};
+    if (!t.version) return {warn: false, text: `${t.build} on this computer: a development build, taken as new enough and left alone by Update.`};
+    if (newer(TERN_KATA_MIN, t.version)) return {warn: true, text: `tern-kata v${t.version} is older than v${TERN_KATA_MIN}, which kata-herdr needs: Update or Update tern-kata brings it up to date.`};
+    return {warn: false, text: `tern-kata v${t.version} on this computer. Update, Install and Reinstall bring it to its latest release before kata-herdr, and Update tern-kata updates it alone; machines with remote spaces need \`tern-kata update\` run there.`};
   }
   serveLine() {
     const r = this.restart;

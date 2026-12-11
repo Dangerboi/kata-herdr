@@ -8,7 +8,8 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 #### Update
 
-- **Update tern-kata** in the Update kata-herdr tab runs `tern-kata update` and shows what it printed.
+- **Update** in the Update kata-herdr tab (and Install, Reinstall) also updates tern-kata, first, with `tern-kata update`: a kata-herdr release often needs the tern-kata released with it. When that fails, kata-herdr isn't installed. A development build of tern-kata is left alone.
+- **Update tern-kata** in the same tab updates only tern-kata.
 
 ### Changed
 
