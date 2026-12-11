@@ -4,7 +4,17 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+
+#### Update
+
+- **Update tern-kata** in the Update kata-herdr tab runs `tern-kata update` and shows what it printed.
+
 ### Changed
+
+#### Panes
+
+- After a tern-kata update, Kata panes stop the `tern-kata serve` the old version left running and reconnect to a serve started from the new one, within a minute, or at once when a pane opens or the Update kata-herdr tab looks. Before, the old serve kept running until it was stopped by hand or the computer restarted. Development builds of tern-kata are left alone.
 
 #### Layout
 

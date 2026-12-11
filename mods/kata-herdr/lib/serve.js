@@ -1,5 +1,29 @@
 // What a Pane asks of tern-kata serve when it connects (cmd/tern-kata/serve.go clientPane): its folder, the Issue it opens
-// on and the Page it starts on. Kept apart from GPUI so node tests run it.
+// on and the Page it starts on; where serve says it listens, and whether it is one an update left behind. Kept apart from
+// GPUI so node tests run it.
+
+// The hc terminal name serve runs under; hc keeps it unique, so one serve runs per machine.
+export const SERVE_NAME = "tern-kata-serve";
+
+/** serve's default endpoint file (cmd/tern-kata/serve.go defaultEndpointFile), passed to serve explicitly as well. */
+export function endpointPath(home) {
+  return `${home}/.cache/tern-kata/serve.json`;
+}
+
+/** The release a `tern-kata --version` line names ("tern-kata v0.23.0"); null for a development build or anything else. */
+export function releaseVersion(text) {
+  const m = typeof text === "string" ? text.trim().match(/^(?:tern-kata\s+)?v?(\d+\.\d+\.\d+)$/) : null;
+  return m ? m[1] : null;
+}
+
+/**
+ * Whether a serve that reports serveVersion (its endpoint file's version) is one an update left behind: both are releases
+ * and they differ. A development build on either side is never taken as stale.
+ */
+export function staleServe(serveVersion, binaryVersion) {
+  const running = releaseVersion(serveVersion), now = releaseVersion(binaryVersion);
+  return !!running && !!now && running !== now;
+}
 
 /** The Issue in serve's form, <project>/<short_id>, from kata's <project>#<short_id>; '' for none. */
 export function serveIssue(ref) {

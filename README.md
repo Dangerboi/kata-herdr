@@ -74,7 +74,9 @@ To uninstall, delete `mods/kata-herdr` and `layouts/kata-herdr.json` and `.svg` 
 
 Run **Update kata-herdr** from the palette. It opens a tab that compares this app's kata-herdr with the latest release and says which tern-kata this computer runs. **Update** runs the install script for this OS; Herdr reloads the mod when the new files land, and the tab then says which version is installed. When the copy is current the button says **Reinstall**, and **Check again** looks once more. Running the install one-liner again does the same from a terminal.
 
-![The Update kata-herdr tab in the demo: "kata-herdr v0.3.0 is out; this app runs v0.2.0.", the tern-kata line, and the Update, Check again and Turn update checks off buttons](docs/images/update.png)
+**Update tern-kata** runs `tern-kata update` on this computer and shows what it printed. A tern-kata serve left running from the old version is stopped, and Kata panes reconnect to the new one; that also happens within a minute after `tern-kata update` from a terminal. Machines with remote spaces need `tern-kata update` run there.
+
+![The Update kata-herdr tab in the demo: "kata-herdr v0.3.0 is out; this app runs v0.2.0.", the tern-kata line, and the Update, Check again, Update tern-kata and Turn update checks off buttons](docs/images/update.png)
 
 Kata panes look for a new release once an hour, one look for the whole app, and post a notification once per new release; clicking it opens the Update kata-herdr tab. The look reads only the release's `version.txt` from GitHub; a failed one is retried an hour later. **Turn update checks off** in the tab stops the looks and the notifications, and **Turn update checks on** starts them again.
 

@@ -16,7 +16,9 @@ The first Kata pane starts `tern-kata serve` as an `hc` terminal named `tern-kat
 
 ## Versions
 
-The mod and serve check that they speak the same protocol. A serve from an older tern-kata is named, with the `hc kill` command that stops it: update tern-kata (`tern-kata update`) on that machine, then stop the old serve, and the next pane starts the new one. kata-herdr v0.1.0 and later need tern-kata v0.20.0 or newer.
+serve keeps running after tern-kata is updated under it, so kata-herdr compares the version serve writes to `serve.json` with `tern-kata --version` on the same machine. When both are releases and they differ, it stops serve with `hc kill tern-kata-serve`, and the panes reconnect to a serve started from the new tern-kata. A pane checks as it connects, each Kata pane checks this computer's serve once a minute, and the Update kata-herdr tab checks when it looks; one pane stops a given serve, and the others wait for the new one. A development build on either side is never stopped this way.
+
+The mod and serve also check that they speak the same protocol. A serve that speaks another one is named, with the `hc kill` command that stops it: update tern-kata (`tern-kata update`) on that machine, then stop the old serve, and the next pane starts the new one. kata-herdr v0.1.0 and later need tern-kata v0.20.0 or newer.
 
 ## Upgrading from kata-herdr's own view
 
