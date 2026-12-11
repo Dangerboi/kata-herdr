@@ -116,7 +116,7 @@ export default class KataHerdr extends View {
     });
     cx.spawn(async (cx) => this.run(cx));
     watchReleases(cx);
-    watchServe(cx, () => (this.location?.machine ? false : props.bin));
+    watchServe(cx, () => !props.bin && !this.location?.machine);
   }
 
   async close() {

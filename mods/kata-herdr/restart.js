@@ -11,9 +11,8 @@ import { aliveCommand, aliveFrom } from './lib/remote.js';
 // reload or a quit mid-stop, a kill that left it running), so a later check tries again.
 export const STOPPED_KEY = 'kata-herdr.serve-stopped';
 const STOP_HOLD_MS = 60 * 1000;
-// How often this computer's serve is compared with its tern-kata, for an update run from a terminal: one look per tern-kata
-// a pane would start (the PATH's, or a bin prop's build) for the whole app, whichever pane's timer fires first (shared key
-// WATCH_KEY holds {[bin or '']: the last look's time}).
+// How often this computer's serve is compared with the PATH's tern-kata, for an update run from a terminal: one look for the
+// whole app, whichever pane's timer fires first (shared key WATCH_KEY holds the last look's time).
 const WATCH_MS = 60 * 1000;
 export const WATCH_KEY = 'kata-herdr.serve-watch';
 
@@ -95,21 +94,19 @@ export async function stopStaleServe(where, bin, ep) {
 }
 
 /**
- * Runs in every Kata pane: stops this computer's serve once a minute when tern-kata was updated under it. The first look is a
- * minute in: a Pane that connects checks its serve as it does. binHere() names the tern-kata the pane would start on this
- * computer (undefined: the PATH's), or false while the pane's serve is on another machine, where its bin prop names a path
- * on that machine.
+ * Runs in every Kata pane: stops this computer's serve once a minute when the PATH's tern-kata was updated under it. The first
+ * look is a minute in: a Pane that connects checks its serve as it does. watching() says whether this pane takes part: one
+ * whose serve is on another machine doesn't, nor one with a bin prop, whose build checks only as it connects (a newer build
+ * looking every minute would stop the PATH's serve each time a PATH pane started it again).
  */
-export function watchServe(cx, binHere) {
+export function watchServe(cx, watching) {
   if (checking()) return;
   cx.timer.every(WATCH_MS, () => {
-    const bin = binHere();
-    if (bin === false) return;
-    const looks = shared(WATCH_KEY);
-    const last = looks?.[bin ?? ''];
+    if (!watching()) return;
+    const last = shared(WATCH_KEY);
     // A little early counts: every pane's timer runs on its own clock.
     if (typeof last === 'number' && Date.now() - last < WATCH_MS - 5000 && Date.now() >= last) return;
-    setShared(WATCH_KEY, {...(looks && typeof looks === 'object' ? looks : {}), [bin ?? '']: Date.now()});
-    void stopStaleServe({machine: null, home: home()}, bin);
+    setShared(WATCH_KEY, Date.now());
+    void stopStaleServe({machine: null, home: home()});
   });
 }

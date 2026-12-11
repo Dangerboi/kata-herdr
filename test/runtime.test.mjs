@@ -392,7 +392,6 @@ function staleServeFixture({alive = true, kill = {code: 0, stdout: ''}, killEnds
     exec: async (cmd, args) => {
       calls.push([cmd, ...args]);
       if (cmd === 'tern-kata' && args[0] === '--version') return {code: 0, stdout: 'tern-kata v0.23.0\n'};
-      if (cmd === '/dev/tern-kata') return {code: 0, stdout: 'tern-kata v0.23.0-4-gabc-dev\n'};
       if (cmd === 'tern-kata' && args[0] === 'update') return {code: 0, stdout: 'tern-kata v0.23.0 installed\n'};
       if (cmd === 'kill') return {code: alive ? 0 : 1, stdout: ''};
       if (cmd === 'hc' && args[0] === 'run') {
@@ -561,19 +560,17 @@ test('a stop record left by a pane that went away mid-stop lapses, so a later ch
   assert.deepEqual(calls.filter(c => c[0] === 'hc'), [['hc', 'kill', 'tern-kata-serve']]);
 });
 
-test('the minute check runs once per app, and not for a pane whose serve is on another machine', async () => {
+test('the minute check runs once per app, with the PATH\'s tern-kata, and not for remote or bin panes', async () => {
   const {watchServe} = await import('../mods/kata-herdr/restart.js');
   const calls = staleServeFixture();
   const ticks = [];
   const cx = {timer: {every: (_ms, fn) => { ticks.push(fn); return {cancel() {}}; }}};
-  watchServe(cx, () => false); // a pane on another machine
-  watchServe(cx, () => '/dev/tern-kata'); // a development build, whose look must not stand in for the PATH's
-  watchServe(cx, () => undefined);
-  watchServe(cx, () => undefined);
+  watchServe(cx, () => false); // a pane on another machine, or with a bin prop: its tick must not take the minute's look
+  watchServe(cx, () => true);
+  watchServe(cx, () => true);
   for (const tick of ticks) tick();
   await until(() => calls.some(c => c[0] === 'hc'), 'the stop');
   assert.equal(calls.filter(c => c[0] === 'tern-kata' && c[1] === '--version').length, 1);
-  assert.equal(calls.filter(c => c[0] === '/dev/tern-kata').length, 1);
 });
 
 test('a pane whose stop outlived its record does not clear the record a later pane took', async () => {
