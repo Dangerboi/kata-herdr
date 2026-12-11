@@ -392,6 +392,7 @@ function staleServeFixture({alive = true, kill = {code: 0, stdout: ''}, killEnds
     exec: async (cmd, args) => {
       calls.push([cmd, ...args]);
       if (cmd === 'tern-kata' && args[0] === '--version') return {code: 0, stdout: 'tern-kata v0.23.0\n'};
+      if (cmd === '/dev/tern-kata') return {code: 0, stdout: 'tern-kata v0.23.0-4-gabc-dev\n'};
       if (cmd === 'tern-kata' && args[0] === 'update') return {code: 0, stdout: 'tern-kata v0.23.0 installed\n'};
       if (cmd === 'kill') return {code: alive ? 0 : 1, stdout: ''};
       if (cmd === 'hc' && args[0] === 'run') {
@@ -566,9 +567,25 @@ test('the minute check runs once per app, and not for a pane whose serve is on a
   const ticks = [];
   const cx = {timer: {every: (_ms, fn) => { ticks.push(fn); return {cancel() {}}; }}};
   watchServe(cx, () => false); // a pane on another machine
+  watchServe(cx, () => '/dev/tern-kata'); // a development build, whose look must not stand in for the PATH's
   watchServe(cx, () => undefined);
   watchServe(cx, () => undefined);
   for (const tick of ticks) tick();
   await until(() => calls.some(c => c[0] === 'hc'), 'the stop');
   assert.equal(calls.filter(c => c[0] === 'tern-kata' && c[1] === '--version').length, 1);
+  assert.equal(calls.filter(c => c[0] === '/dev/tern-kata').length, 1);
+});
+
+test('a pane whose stop outlived its record does not clear the record a later pane took', async () => {
+  const {STOPPED_KEY, stopStaleServe, stopping} = await import('../mods/kata-herdr/restart.js');
+  staleServeFixture({kill: {code: 1, stderr: 'slow'}, killEnds: false});
+  const where = {machine: null, home: '/home/me'};
+  const hc = globalThis.herdr.hc;
+  globalThis.herdr.hc = async args => { // the kill outlives the hold; meanwhile another pane takes the record again
+    const mine = globalThis.herdr.shared[STOPPED_KEY][''];
+    globalThis.herdr.shared[STOPPED_KEY] = {'': {id: 'T', at: mine.at - 1}};
+    return hc(args);
+  };
+  await stopStaleServe(where);
+  assert.ok(stopping(where, {token: 'T'}), 'the later pane still holds its record');
 });

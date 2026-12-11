@@ -11,8 +11,9 @@ import { aliveCommand, aliveFrom } from './lib/remote.js';
 // reload or a quit mid-stop, a kill that left it running), so a later check tries again.
 export const STOPPED_KEY = 'kata-herdr.serve-stopped';
 const STOP_HOLD_MS = 60 * 1000;
-// How often this computer's serve is compared with its tern-kata, for an update run from a terminal: one look for the whole
-// app, whichever pane's timer fires first (shared key WATCH_KEY holds the last look's time).
+// How often this computer's serve is compared with its tern-kata, for an update run from a terminal: one look per tern-kata
+// a pane would start (the PATH's, or a bin prop's build) for the whole app, whichever pane's timer fires first (shared key
+// WATCH_KEY holds {[bin or '']: the last look's time}).
 const WATCH_MS = 60 * 1000;
 export const WATCH_KEY = 'kata-herdr.serve-watch';
 
@@ -56,9 +57,11 @@ export function stopping(where, ep) {
   return !!ep && record?.id === serveId(ep) && age >= 0 && age < STOP_HOLD_MS;
 }
 
-function forget(where, ep) {
+/** Drops the record taken at `at` for ep's serve; one a later pane took again after it lapsed is that pane's. */
+function forget(where, ep, at) {
   const stopped = shared(STOPPED_KEY) ?? {};
-  if (stopped[machineKey(where)]?.id === serveId(ep)) setShared(STOPPED_KEY, {...stopped, [machineKey(where)]: null});
+  const record = stopped[machineKey(where)];
+  if (record?.id === serveId(ep) && record.at === at) setShared(STOPPED_KEY, {...stopped, [machineKey(where)]: null});
 }
 
 /**
@@ -76,17 +79,18 @@ export async function stopStaleServe(where, bin, ep) {
   if (stopping(where, ep)) return restart;
   // Taken before the checks below are awaited, so a pane that reads the same endpoint meanwhile doesn't stop the serve
   // started after it.
-  setShared(STOPPED_KEY, {...(shared(STOPPED_KEY) ?? {}), [machineKey(where)]: {id: serveId(ep), at: Date.now()}});
+  const at = Date.now();
+  setShared(STOPPED_KEY, {...(shared(STOPPED_KEY) ?? {}), [machineKey(where)]: {id: serveId(ep), at}});
   // An endpoint file left by a serve that ended is nothing to stop.
   if (!await serveAlive(ep.pid, where, bin)) {
-    forget(where, ep);
+    forget(where, ep, at);
     return null;
   }
   const r = await hc(['kill', where.machine ? `${where.machine}/${SERVE_NAME}` : SERVE_NAME])
     .catch(e => ({code: -1, stderr: String(e?.message ?? e)}));
   // hc can answer not_found for a serve that ended on the hangup and whose terminal --rm removed: what counts is the process.
   if (r.code === 0 || !await serveAlive(ep.pid, where, bin)) return restart;
-  forget(where, ep);
+  forget(where, ep, at);
   return {...restart, error: String(r.stderr || r.stdout || `exit ${r.code}`).trim()};
 }
 
@@ -100,10 +104,12 @@ export function watchServe(cx, binHere) {
   if (checking()) return;
   cx.timer.every(WATCH_MS, () => {
     const bin = binHere();
-    const last = shared(WATCH_KEY);
+    if (bin === false) return;
+    const looks = shared(WATCH_KEY);
+    const last = looks?.[bin ?? ''];
     // A little early counts: every pane's timer runs on its own clock.
-    if (bin === false || (typeof last === 'number' && Date.now() - last < WATCH_MS - 5000 && Date.now() >= last)) return;
-    setShared(WATCH_KEY, Date.now());
+    if (typeof last === 'number' && Date.now() - last < WATCH_MS - 5000 && Date.now() >= last) return;
+    setShared(WATCH_KEY, {...(looks && typeof looks === 'object' ? looks : {}), [bin ?? '']: Date.now()});
     void stopStaleServe({machine: null, home: home()}, bin);
   });
 }
