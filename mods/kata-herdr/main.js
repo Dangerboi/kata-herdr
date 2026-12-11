@@ -16,7 +16,7 @@ import { localUrl, sshTarget, tunnelArgs, tunnelName, tunnelPort, tunnels, urlPo
 import { WorkerBlock } from "./view/worker-block.js";
 import { OpenIssueDialog } from "./open-issue.js";
 import { UpdatePane, watchReleases } from "./update.js";
-import { readEndpoint, serveAlive, stopStaleServe, watchServe } from "./restart.js";
+import { readEndpoint, serveAlive, stopStaleServe, stopping, watchServe } from "./restart.js";
 
 // PROTOCOL is the serve protocol this mod speaks: the endpoint file and the connection carry serve's, and a mismatch stops
 // here with a message instead of a Pane drawn wrong. Keep it equal to serveProtocol in cmd/tern-kata/serve.go.
@@ -277,19 +277,18 @@ export default class KataHerdr extends View {
     let nextStart = 0;
     let running = false; // the last pass found the machine's serve running: the tunnel, not serve, is what failed
     let versionChecked = false;
-    let stopped = null; // the pid of a serve stopped below for an older tern-kata
     for (const until = Date.now() + START_WAIT_MS; Date.now() < until; ) {
       if (this.location !== at) return null; // the Board moved on: run opens a Pane for the new location
       const found = await readEndpoint(where);
-      // The serve stopped below may still be closing its Panes: its endpoint is taken as gone, and the start below retries
-      // until hc frees the name.
-      const ep = found && found.pid !== stopped ? found : null;
+      // A serve stopped for an older tern-kata (here or by another pane) may still be closing its Panes: its endpoint is taken
+      // as gone, and the start below retries until hc frees the name.
+      const ep = stopping(where, found) ? null : found;
       running = false;
-      if (ep && ep.protocol === PROTOCOL && !versionChecked) {
+      // Before the protocol check: a serve from an older tern-kata that speaks another protocol is restarted too.
+      if (ep && !versionChecked) {
         versionChecked = true;
         const restart = await stopStaleServe(where, this.props.bin, ep);
         if (restart && !restart.error) {
-          stopped = restart.pid;
           this.status = `restarting tern-kata serve: v${restart.from} → v${restart.to}`;
           cx.notify();
           continue;

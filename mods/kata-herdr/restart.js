@@ -5,8 +5,9 @@ import { checking, exec, hc, home, readTextFile, setShared, shared, window as he
 import { SERVE_NAME, endpointPath, releaseVersion, staleServe } from './lib/serve.js';
 import { aliveCommand, aliveFrom } from './lib/remote.js';
 
-// Shared state: {[machine, '' for this one]: pid} of the stale serve a pane already stopped, so the other panes don't stop
-// the serve that replaces it.
+// Shared state: {[machine, '' for this one]: token} of the stale serve a pane is stopping or stopped, so the other panes
+// neither stop the serve that replaces it nor connect to the old one meanwhile. Cleared when the serve turns out to have
+// ended already or hc can't stop it, so the next pane tries again. A token names one serve's run; a pid can come back.
 export const STOPPED_KEY = 'kata-herdr.serve-stopped';
 // How often a Kata pane compares this machine's serve with its tern-kata, for an update run from a terminal.
 const WATCH_MS = 60 * 1000;
@@ -41,10 +42,24 @@ export async function readEndpoint(where) {
   }
 }
 
+const machineKey = where => where.machine ?? '';
+const serveId = ep => ep.token ?? ep.pid;
+
+/** Whether ep is a serve a pane is stopping or stopped for an older tern-kata: a pane takes its endpoint as gone. */
+export function stopping(where, ep) {
+  return !!ep && (shared(STOPPED_KEY) ?? {})[machineKey(where)] === serveId(ep);
+}
+
+function forget(where, ep) {
+  const stopped = shared(STOPPED_KEY) ?? {};
+  if (stopped[machineKey(where)] === serveId(ep)) setShared(STOPPED_KEY, {...stopped, [machineKey(where)]: null});
+}
+
 /**
- * Stops where's serve ({machine, home}; machine null for this one) when it runs another release than the tern-kata at bin.
+ * Stops where's serve ({machine, home}; machine null for this one) when it runs an older release than the tern-kata at bin.
  * ep is its endpoint, read when not given. Returns null for a current serve or none, else {pid, from, to} and, when hc
- * couldn't stop it, error. Each stale serve is stopped once, by the first pane that finds it.
+ * couldn't stop it, error. Each stale serve is stopped once, by the first pane that finds it; the others get the same
+ * answer while it stops.
  */
 export async function stopStaleServe(where, bin, ep) {
   ep ??= await readEndpoint(where);
@@ -52,23 +67,25 @@ export async function stopStaleServe(where, bin, ep) {
   const to = await binaryVersion(bin, where.machine);
   if (!staleServe(ep.version, to)) return null;
   const restart = {pid: ep.pid, from: releaseVersion(ep.version), to};
-  const key = where.machine ?? '';
-  const stopped = shared(STOPPED_KEY) ?? {};
-  if (stopped[key] === ep.pid) return restart;
+  if (stopping(where, ep)) return restart;
   // Taken before the checks below are awaited, so a pane that reads the same endpoint meanwhile doesn't stop the serve
   // started after it.
-  setShared(STOPPED_KEY, {...stopped, [key]: ep.pid});
+  setShared(STOPPED_KEY, {...(shared(STOPPED_KEY) ?? {}), [machineKey(where)]: serveId(ep)});
   // An endpoint file left by a serve that ended is nothing to stop.
-  if (!await serveAlive(ep.pid, where, bin)) return null;
+  if (!await serveAlive(ep.pid, where, bin)) {
+    forget(where, ep);
+    return null;
+  }
   const r = await hc(['kill', where.machine ? `${where.machine}/${SERVE_NAME}` : SERVE_NAME])
     .catch(e => ({code: -1, stderr: String(e?.message ?? e)}));
   // hc can answer not_found for a serve that ended on the hangup and whose terminal --rm removed: what counts is the process.
   if (r.code === 0 || !await serveAlive(ep.pid, where, bin)) return restart;
+  forget(where, ep);
   return {...restart, error: String(r.stderr || r.stdout || `exit ${r.code}`).trim()};
 }
 
 /**
- * Runs in every Kata pane: stops this machine's serve once a minute when tern-kata was updated under it. The first look is a
+ * Runs in every Kata pane: stops this computer's serve once a minute when tern-kata was updated under it. The first look is a
  * minute in: a Pane that connects checks its serve as it does.
  */
 export function watchServe(cx, bin) {

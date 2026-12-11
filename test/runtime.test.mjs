@@ -384,9 +384,9 @@ test('a remote Pane gives the reason of its last try, not a tunnel list that fai
 
 // This machine's serve as an update left it: v0.20.0 runs while the PATH's tern-kata is v0.23.0. Starting serve starts the
 // new one.
-function staleServeFixture({alive = true, kill = {code: 0, stdout: ''}, killEnds = true} = {}) {
+function staleServeFixture({alive = true, kill = {code: 0, stdout: ''}, killEnds = true, protocol = 3} = {}) {
   const calls = [];
-  let ep = {url: 'ws://127.0.0.1:41000/pane', token: 'T', pid: 42, protocol: 3, version: 'v0.20.0'};
+  let ep = {url: 'ws://127.0.0.1:41000/pane', token: 'T', pid: 42, protocol, version: 'v0.20.0'};
   globalThis.herdr = {
     shared: {}, focused: () => null, panes: () => [], spaces: () => [{id: 's', machine: null, folder: '/'}],
     exec: async (cmd, args) => {
@@ -395,7 +395,7 @@ function staleServeFixture({alive = true, kill = {code: 0, stdout: ''}, killEnds
       if (cmd === 'tern-kata' && args[0] === 'update') return {code: 0, stdout: 'tern-kata v0.23.0 installed\n'};
       if (cmd === 'kill') return {code: alive ? 0 : 1, stdout: ''};
       if (cmd === 'hc' && args[0] === 'run') {
-        ep = {...ep, url: 'ws://127.0.0.1:41001/pane', pid: 43, version: 'v0.23.0'};
+        ep = {...ep, url: 'ws://127.0.0.1:41001/pane', token: 'U', pid: 43, protocol: 3, version: 'v0.23.0'};
         return {code: 0, stdout: ''};
       }
       return {code: 1, stderr: 'unexpected'};
@@ -478,8 +478,56 @@ test('Update runs tern-kata update before the kata-herdr installer, and installs
       assert.deepEqual(calls.filter(c => c[0] === 'hc'), [['hc', 'kill', 'tern-kata-serve']], 'the old serve is stopped before the mod reloads');
     } else {
       assert.deepEqual(order, ['tern-kata']);
-      assert.equal(tab.summary(), '`tern-kata update` failed, so kata-herdr was not installed: its output is below.');
+      assert.match(tab.summary(), /^`tern-kata update` failed, so kata-herdr was not installed/);
       assert.equal(globalThis.herdr.shared['kata-herdr.release'].installing, null);
     }
   }
+});
+
+test('a stop hc refuses is tried again by the next pane, which connects to the old serve meanwhile', async () => {
+  const {stopStaleServe} = await import('../mods/kata-herdr/restart.js');
+  const calls = staleServeFixture({kill: {code: 1, stderr: 'not under hc'}, killEnds: false});
+  const where = {machine: null, home: '/home/me'};
+  assert.match((await stopStaleServe(where)).error, /not under hc/);
+  assert.match((await stopStaleServe(where)).error, /not under hc/);
+  assert.equal(calls.filter(c => c[0] === 'hc' && c[1] === 'kill').length, 2);
+  const pane = new KataHerdr();
+  pane.init({folder: '/repo'}, fakeCx());
+  await until(() => pane.sock, 'the Pane');
+  assert.match(pane.sock.url, /^ws:\/\/127\.0\.0\.1:41000\/pane\?/);
+  await pane.close();
+});
+
+test('a serve from an older tern-kata that speaks another protocol is restarted, not refused', async () => {
+  const calls = staleServeFixture({protocol: 2});
+  const pane = new KataHerdr();
+  pane.init({folder: '/repo'}, fakeCx());
+  await until(() => pane.sock, 'the Pane');
+  assert.deepEqual(calls.filter(c => c[0] === 'hc' && c[1] === 'kill'), [['hc', 'kill', 'tern-kata-serve']]);
+  assert.match(pane.sock.url, /^ws:\/\/127\.0\.0\.1:41001\/pane\?/);
+  await pane.close();
+});
+
+test('after a failed tern-kata update, Install kata-herdr only installs the mod; a development build is never updated', async () => {
+  const {UpdatePane} = await import('../mods/kata-herdr/update.js');
+  const calls = staleServeFixture();
+  const exec = globalThis.herdr.exec;
+  globalThis.herdr.exec = async (cmd, args, opts) => cmd === 'tern-kata' && args[0] === 'update'
+    ? (calls.push([cmd, ...args]), {code: 1, stderr: 'built with go install'}) : cmd === 'sh' ? (calls.push([cmd]), {code: 0, stdout: 'installed'}) : exec(cmd, args, opts);
+  globalThis.herdr.checking = true;
+  const tab = new UpdatePane({view: 'update'}, fakeCx());
+  globalThis.herdr.checking = false;
+  let task;
+  const cx = {notify() {}, spawn: fn => { task = fn(cx); }};
+  tab.tern = {version: '0.23.0', build: 'tern-kata v0.23.0'};
+  tab.install(cx);
+  await task;
+  assert.match(tab.summary(), /Install kata-herdr only/);
+  tab.install(cx, true);
+  await task;
+  assert.equal(tab.phase, 'done');
+  tab.tern = {version: null, build: 'tern-kata v0.23.0-4-gabc-dev'};
+  tab.install(cx);
+  await task;
+  assert.deepEqual(calls.filter(c => (c[0] === 'tern-kata' && c[1] === 'update') || c[0] === 'sh').map(c => c[0]), ['tern-kata', 'sh', 'sh']);
 });

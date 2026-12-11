@@ -77,9 +77,3 @@ export function installer(platform, appHome) {
 export function oneLiner(platform) {
   return platform === "windows" ? `irm ${RAW}/install.ps1 | iex` : `curl -fsSL ${RAW}/install.sh | sh`;
 }
-
-/** tern-kata's version from `tern-kata --version` output ("tern-kata v0.20.0"), or null. */
-export function ternKataVersion(text) {
-  const m = typeof text === "string" ? text.match(/v?(\d+\.\d+\.\d+)/) : null;
-  return m ? m[1] : null;
-}

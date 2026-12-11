@@ -22,7 +22,7 @@ herdr-app check "$HERDR_HOME/mods/kata-herdr"
 
 `--exclude .installed` keeps the install script's record of the release you had, so update checks go on; delete `.installed` to stop them while you work on the mod, since an update would replace your copy.
 
-To try a tern-kata build, give a pane the `bin` prop: `herdr-app do tab.new '{"mod":"kata-herdr","props":{"folder":"/path/to/repo","bin":"/path/to/tern-kata"}}'`. A serve already running keeps serving; stop it with `hc kill tern-kata-serve` first. Panes stop a serve whose release differs from the tern-kata they start (a pane with the `bin` prop compares with that build, the others with the PATH's), so a release build in `bin` and one on the PATH stop each other's serve; a development build is never stopped this way.
+To try a tern-kata build, give a pane the `bin` prop: `herdr-app do tab.new '{"mod":"kata-herdr","props":{"folder":"/path/to/repo","bin":"/path/to/tern-kata"}}'`. A serve from an older release than the build is stopped when the pane connects, and the pane starts the build's. A serve from a newer release, or from a development build, keeps serving: stop it with `hc kill tern-kata-serve` first. Panes without `bin` stop only a serve older than the PATH's tern-kata, so they leave a newer build's serve running.
 
 `herdr-app do kata-herdr.key-<name>` types a key into every shown Kata pane (`key-ctrl+d`), and `kata-herdr.click-<text>` clicks the button whose text starts with `<text>`, for driving a Pane without a keyboard. Herdr has no way to send a key to a mod's overlay from the command line, and no pointer input on Wayland, so the dialog's typing and real mouse clicks are checked by hand.
 

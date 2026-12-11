@@ -26,11 +26,11 @@ test('the query names folder, Issue and page, encoded, and leaves out what is no
   assert.equal(serveQuery({token: 'T', protocol: 3, folder: '/r'}), 'token=T&protocol=3&cwd=%2Fr');
 });
 
-test('a serve is stale only when it and the tern-kata on the PATH are both releases, and differ', () => {
+test('a serve is stale only when it and the tern-kata on the PATH are both releases, and the PATH\'s is newer', () => {
   assert.equal(releaseVersion('tern-kata v0.23.0\n'), '0.23.0');
   assert.equal(releaseVersion('tern-kata v0.23.0-4-gabc123'), null);
   assert.ok(staleServe('v0.20.0', 'tern-kata v0.23.0'));
-  assert.ok(staleServe('v0.24.0', 'tern-kata v0.23.0'), 'a newer serve than the PATH\'s also restarts');
+  assert.ok(!staleServe('v0.24.0', 'tern-kata v0.23.0'), 'a newer build a bin prop started keeps running');
   assert.ok(!staleServe('v0.23.0', 'tern-kata v0.23.0'));
   assert.ok(!staleServe('dev', 'tern-kata v0.23.0'));
   assert.ok(!staleServe('v0.20.0', 'tern-kata v0.23.0-4-gabc123'));
