@@ -14,7 +14,7 @@ const STOP_HOLD_MS = 60 * 1000;
 // How often this computer's serve is compared with the PATH's tern-kata, for an update run from a terminal: one look for the
 // whole app, whichever pane's timer fires first (shared key WATCH_KEY holds the last look's time).
 const WATCH_MS = 60 * 1000;
-export const WATCH_KEY = 'kata-herdr.serve-watch';
+const WATCH_KEY = 'kata-herdr.serve-watch';
 
 /** The release of the tern-kata at bin (the PATH's by default) on machine; null for a development build or none. */
 export async function binaryVersion(bin, machine) {

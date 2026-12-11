@@ -565,10 +565,14 @@ test('the minute check runs once per app, with the PATH\'s tern-kata, and not fo
   const calls = staleServeFixture();
   const ticks = [];
   const cx = {timer: {every: (_ms, fn) => { ticks.push(fn); return {cancel() {}}; }}};
-  watchServe(cx, () => false); // a pane on another machine, or with a bin prop: its tick must not take the minute's look
+  watchServe(cx, () => false); // a pane on another machine, or with a bin prop
+  ticks[0]();
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(calls.length, 0, 'it does not look');
+  assert.equal(globalThis.herdr.shared['kata-herdr.serve-watch'], undefined, 'nor take the minute from the others');
   watchServe(cx, () => true);
   watchServe(cx, () => true);
-  for (const tick of ticks) tick();
+  for (const tick of ticks.slice(1)) tick();
   await until(() => calls.some(c => c[0] === 'hc'), 'the stop');
   assert.equal(calls.filter(c => c[0] === 'tern-kata' && c[1] === '--version').length, 1);
 });
