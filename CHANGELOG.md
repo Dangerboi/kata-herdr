@@ -19,7 +19,7 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 #### Panes
 
-- A pane opened with **Open Kata** or **Open Kata Inbox** keeps its folder: after a Herdr restart, a mod reload or in another Herdr client, it opens on that folder again instead of on whatever has the focus then. Both palette entries now need a Kata pane on screen, such as the kata-herdr layout's Board, which opens the new pane; elsewhere they do nothing.
+- A pane opened with **Open Kata** or **Open Kata Inbox** keeps its folder after a Herdr restart, a mod reload or in another Herdr client, instead of taking whatever has the focus then. Both entries now need a Kata pane on screen, such as the kata-herdr layout's Board; elsewhere they do nothing.
 
 ### Documentation
 
