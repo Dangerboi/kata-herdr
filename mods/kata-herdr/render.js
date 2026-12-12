@@ -60,6 +60,10 @@ const PRIO_W = 8;
 const STATUS_W = 6;
 const KIDS_W = 8;
 const UPDATED_W = 8;
+// A row's title floor comes in buckets of this many cells (internal/view/rowlayout.go titleFloorStep).
+const TITLE_FLOOR_STEP = 4;
+// The label's title span: the id, Priority and Status cells come first, kept as spans even while their column is hidden.
+const TITLE_AT = 3;
 
 /** A prop as text: a string, a number, or the text of a span list. */
 export function str(v) {
@@ -133,14 +137,23 @@ export class Renderer {
     return color ? el.text_color(color) : el;
   }
 
-  /** One span. o.box is a minimum width in characters; o.wrap lets the text wrap; o.plain drops its colors (a selected row's). */
+  /**
+   * One span. o.box is a minimum width in characters; o.wrap lets the text wrap; o.plain drops its colors (a selected row's);
+   * o.fit lets an unwrapped span shrink ({shrink, min} in pixels, ellipsis to end it with …); o.fg draws a plain (em) span in
+   * the default text color inside a muted container.
+   */
   span(s, t, o = {}) {
     if (typeof s === "string") s = { t: s };
     const styles = (s.s ?? "").split(" ");
     let el = o.wrap ? div().flex_shrink_1().min_w(0).child(str(s.t)) : div().flex_none().whitespace_nowrap().child(str(s.t));
     if (o.box != null) el = el.min_w(o.box * CH);
+    if (o.fit && !o.wrap) {
+      el = el.flex_shrink(o.fit.shrink).min_w(o.fit.min ?? 0).overflow_hidden();
+      if (o.fit.ellipsis) el = el.text_ellipsis();
+    }
     for (const st of styles) {
       const c = tone(t, st);
+      if (o.fg && st === "em" && !o.plain) el = el.text_color(t.foreground);
       if (c && !o.plain) el = el.text_color(c);
       if (st === "strong" || st === "title" || st === "bold") el = el.font_semibold();
       if (st === "title") el = el.text_size(15);
@@ -152,11 +165,11 @@ export class Renderer {
     return el;
   }
 
-  /** Rich text: a string or a span list. o.boxes gives each span a minimum width in characters, by index; see span. */
+  /** Rich text: a string or a span list. o.boxes, o.fits and o.fgs give each span its box, fit and fg by index; see span. */
   spans(rich, t, o = {}) {
     if (rich == null || rich === "") return [];
     if (!Array.isArray(rich)) return [this.span({ t: str(rich) }, t, o)];
-    return rich.map((s, i) => this.span(s, t, { ...o, box: o.boxes?.[i] ?? null }));
+    return rich.map((s, i) => this.span(s, t, { ...o, box: o.boxes?.[i] ?? null, fit: o.fits?.[i] ?? null, fg: !!o.fgs?.[i] }));
   }
 
   children(n, t, skip = null) {
@@ -465,7 +478,13 @@ export class Renderer {
     return el.children(shown.map((c) => (c.k === "item" ? this.item(c, t, c.id === p.selected, n) : this.node(c, t))));
   }
 
-  /** The minimum widths of an Issue list row's cells, from its role (tern-kata.row, id<N>, ow<N>, dt<N>, no*). */
+  /**
+   * How an Issue list row's cells are drawn, from its role (tern-kata.row, id<N>, ow<N>, dt<N>, no*, agt<N>, tf<N>), as Tern's
+   * style sheet draws them (internal/view/stripes.go cellBoxCSS and PlainCellCSS): label and value are the cells' minimum
+   * widths; fits lets the title shrink to its floor (tf<N>, N buckets) with an ellipsis, then the Agent badge spans (agt<N>,
+   * 1-based) give way, while the other flags keep their width; fgs are the value cells (Date, owner) a plain style draws in
+   * the default text color.
+   */
   rowBoxes(p) {
     const r = roles(p);
     if (!r.includes("tern-kata.row")) return null;
@@ -478,7 +497,14 @@ export class Renderer {
     const dt = num("tern-kata.dt");
     const label = [id, r.includes("tern-kata.nopr") ? 0 : CELL_GAP + PRIO_W, r.includes("tern-kata.nost") ? 0 : CELL_GAP + STATUS_W];
     const value = [dt != null ? CELL_GAP + dt : 0, r.includes("tern-kata.nokd") ? 0 : KIDS_W, ow != null ? CELL_GAP + ow : 0, CELL_GAP + UPDATED_W];
-    return { label, value };
+    const fits = [];
+    fits[TITLE_AT] = { shrink: 1, min: (num("tern-kata.tf") ?? 0) * TITLE_FLOOR_STEP * CH, ellipsis: true };
+    for (const tok of r) {
+      // Flex shrink scales by width, so next to nothing keeps the badge whole until the title is down to its floor.
+      if (/^tern-kata\.agt\d+$/.test(tok)) fits[Number(tok.slice("tern-kata.agt".length)) - 1] = { shrink: 0.001 };
+    }
+    const fgs = [true, false, ow != null];
+    return { label, value, fits, fgs };
   }
 
   item(n, t, selected, list) {
@@ -495,9 +521,9 @@ export class Renderer {
     const plain = selected && rowStyle;
     const muted = plain ? t.accent_foreground : t.muted;
     el = el.when(!!p.icon, (e) => e.child(this.icon(p.icon, t, 14)))
-      .child(h_flex().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().children(this.spans(p.label, t, { boxes: boxes?.label, plain }))
+      .child(h_flex().flex_1().min_w(0).overflow_hidden().whitespace_nowrap().children(this.spans(p.label, t, { boxes: boxes?.label, fits: boxes?.fits, plain }))
         .when(!!p.detail && str(p.detail).trim() !== "", (e) => e.child(h_flex().pl(8).text_color(muted).children(this.spans(p.detail, t, { plain })))));
-    if (p.value) el = el.child(h_flex().flex_none().whitespace_nowrap().text_color(muted).children(this.spans(p.value, t, { boxes: boxes?.value, plain })));
+    if (p.value) el = el.child(h_flex().flex_none().whitespace_nowrap().text_color(muted).children(this.spans(p.value, t, { boxes: boxes?.value, fgs: boxes?.fgs, plain })));
     if (Array.isArray(p.hint)) el = el.children(p.hint.map((k) => div().px(4).rounded(4).text_size(10.5).bg(t.raised).child(k)));
     if (selected && rowStyle) el = el.text_color(t.accent_foreground);
     if (list && !p.disabled && !this.inert) {
