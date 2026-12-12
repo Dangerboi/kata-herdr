@@ -554,7 +554,6 @@ test('an Issue row shrinks its title to the floor its role names, then its Agent
 test('an Issue row draws its title, Agent badge and plain value cells with those fits and colors', async () => {
   const {Renderer} = await import('../mods/kata-herdr/render.js');
   const r = new Renderer({shade: () => '#111111'});
-  r.inert = true; // no pointer handlers to wire
   const t = {foreground: 'FG', muted: 'MUTED', accent: 'ACCENT', accent_foreground: 'ON-ACCENT', ansi1: 'RED'};
   const row = {id: 'kf29', k: 'item', c: [], p: {role: 'tern-kata.row tern-kata.id4 tern-kata.ow5 tern-kata.agt5 tern-kata.tf2',
     label: [{t: 'kf29'}, {t: '  P2'}, {t: '  open', s: 'em'}, {t: '  A long title', s: 'em'}, {t: '  agent', s: 'accent'}, {t: '  stuck', s: 'error'}],
@@ -582,6 +581,10 @@ test('an Issue row draws its title, Agent badge and plain value cells with those
   assert.ok(has(span('  bob'), 'text_color', 'FG') && has(span('  2026-12-01'), 'text_color', 'FG'), 'plain owner and Date in the text color');
   assert.ok(!span('  12s ago').some(([k, a]) => k === 'text_color' && a === 'FG'));
   assert.ok(!drawn(true)('  bob').some(([k]) => k === 'text_color'), 'the selected row keeps its on-accent text');
+  row.p.value = [{t: '  overdue', s: 'error'}, {t: '\u200b'}, {t: '  —', s: 'muted'}, {t: '  12s ago', s: 'muted mono'}];
+  const toned = drawn(false);
+  assert.ok(!has(toned('  overdue'), 'text_color', 'FG') && has(toned('  overdue'), 'text_color', 'RED'), 'a toned Date keeps its tone');
+  assert.ok(!has(toned('  —'), 'text_color', 'FG'), 'no owner stays muted');
 });
 
 // The ids of the elements a render draws; `when` runs its builder only when its condition holds, as GPUI's does.
