@@ -8,8 +8,8 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 #### Panes
 
-- On a narrow pane, a flagged row on the Issues list shortens its title with `…` so its Date badge, Agent badge and attention word stay in view. When even the title's minimum width leaves no room, the Agent badge gives way first. Needs tern-kata 0.24 or newer, which stopped shortening the title itself.
-- The Issues list draws the Owner cell and a Date without a badge in the normal text colour, as Tern does.
+- On a narrow pane, a flagged row on the Issues list shortens its title with `…` so its Date badge, Agent badge and attention word stay in view. When even the title's minimum width leaves no room, the Agent badge gives way; the attention word always stays. Needs tern-kata 0.24 or newer, which stopped shortening the title itself.
+- The Issues list draws the Owner cell and a Date badge without a colour of its own in the normal text colour, as Tern does.
 
 #### Update
 
