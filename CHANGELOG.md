@@ -4,6 +4,21 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Changed
+
+#### Panes
+
+- On a narrow pane, a flagged row on the Issues list shortens its title with `…` so its Date badge, Agent badge and attention word stay in view. When even the title's minimum width leaves no room, the Agent badge gives way; the attention word never shrinks. Needs tern-kata 0.24 or newer, which stopped shortening the title itself.
+- The Issues list draws the Owner cell and a Date badge without a colour of its own in the normal text colour, as Tern does.
+
+#### Update
+
+- The Update kata-herdr tab leaves a tern-kata built with `go install` alone: Update installs only kata-herdr, there is no **Update tern-kata** button, and the tab names the `go install` command to run. Before, Update failed on `tern-kata update` first. Needs tern-kata 0.24 or newer to tell such a build apart.
+
+### Documentation
+
+- How it runs, Development and the README say that a serve from tern-kata 0.24 or later stops by itself once its binary is replaced.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added

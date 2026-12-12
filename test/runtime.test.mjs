@@ -465,7 +465,7 @@ test('Update runs tern-kata update before the kata-herdr installer, and installs
     globalThis.herdr.checking = true;
     const tab = new UpdatePane({view: 'update'}, fakeCx());
     globalThis.herdr.checking = false;
-    tab.tern = {version: '0.20.0', build: 'tern-kata v0.20.0'};
+    tab.tern = {version: '0.20.0', line: 'tern-kata v0.20.0'};
     let task;
     const cx = {notify() {}, spawn: fn => { task = fn(cx); }};
     tab.install(cx);
@@ -508,7 +508,7 @@ test('a serve from an older tern-kata that speaks another protocol is restarted,
   await pane.close();
 });
 
-test('after a failed tern-kata update, Install kata-herdr only installs the mod; a development build is never updated', async () => {
+test('after a failed tern-kata update, Install kata-herdr only installs the mod; a development or go install build is never updated', async () => {
   const {UpdatePane} = await import('../mods/kata-herdr/update.js');
   const calls = staleServeFixture();
   const exec = globalThis.herdr.exec;
@@ -519,17 +519,107 @@ test('after a failed tern-kata update, Install kata-herdr only installs the mod;
   globalThis.herdr.checking = false;
   let task;
   const cx = {notify() {}, spawn: fn => { task = fn(cx); }};
-  tab.tern = {version: '0.23.0', build: 'tern-kata v0.23.0'};
+  tab.tern = {version: '0.23.0', line: 'tern-kata v0.23.0'};
   tab.install(cx);
   await task;
   assert.match(tab.summary(), /Install kata-herdr only/);
   tab.install(cx, true);
   await task;
   assert.equal(tab.phase, 'done');
-  tab.tern = {version: null, build: 'tern-kata v0.23.0-4-gabc-dev'};
+  tab.tern = {version: null, line: 'tern-kata v0.23.0-4-gabc-dev'};
   tab.install(cx);
   await task;
-  assert.deepEqual(calls.filter(c => (c[0] === 'tern-kata' && c[1] === 'update') || c[0] === 'sh').map(c => c[0]), ['tern-kata', 'sh', 'sh']);
+  tab.tern = {version: '0.24.0', line: 'tern-kata v0.24.0', build: 'go-install', selfUpdate: false};
+  tab.install(cx);
+  await task;
+  assert.deepEqual(calls.filter(c => (c[0] === 'tern-kata' && c[1] === 'update') || c[0] === 'sh').map(c => c[0]), ['tern-kata', 'sh', 'sh', 'sh']);
+});
+
+test('an Issue row shrinks its title to the floor its role names, then its Agent badge spans; other flags keep their width', async () => {
+  const {Renderer} = await import('../mods/kata-herdr/render.js');
+  const r = new Renderer({});
+  // tern-kata 0.24: a Date badge (label child 5), a two-span Agent badge (6, 7, 1-based) and an attention word after them (8).
+  const flagged = r.rowBoxes({role: 'tern-kata.row tern-kata.stripe tern-kata.id4 tern-kata.dt10 tern-kata.ow5 tern-kata.agt6 tern-kata.agt7 tern-kata.tf2'});
+  assert.deepEqual(flagged.fits[3], {shrink: 1, min: 2 * 4 * 7.8, ellipsis: true}, 'the title, the label\'s fourth span');
+  assert.equal(flagged.fits[4], undefined, 'the Date badge keeps its width');
+  assert.deepEqual([flagged.fits[5], flagged.fits[6]], [{shrink: 0.001}, {shrink: 0.001}]);
+  assert.equal(flagged.fits[7], undefined, 'the attention word never shrinks');
+  assert.deepEqual(flagged.fgs, [true, false, true], 'the Date and owner cells, not Children');
+  const plain = r.rowBoxes({role: 'tern-kata.row tern-kata.id4 tern-kata.nokd'});
+  assert.equal(plain.fits[3].min, 0, 'no floor without an Agent badge');
+  assert.deepEqual(plain.fgs, [true, false, false], 'the third value span is Updated while Owner is hidden');
+  assert.equal(r.rowBoxes({role: 'tern-kata.lane'}), null);
+});
+
+test('an Issue row draws its title, Agent badge and plain value cells with those fits and colors', async () => {
+  const {Renderer} = await import('../mods/kata-herdr/render.js');
+  const r = new Renderer({shade: () => '#111111'});
+  const t = {foreground: 'FG', muted: 'MUTED', accent: 'ACCENT', accent_foreground: 'ON-ACCENT', ansi1: 'RED'};
+  const row = {id: 'kf29', k: 'item', c: [], p: {role: 'tern-kata.row tern-kata.id4 tern-kata.ow5 tern-kata.agt5 tern-kata.tf2',
+    label: [{t: 'kf29'}, {t: '  P2'}, {t: '  open', s: 'em'}, {t: '  A long title', s: 'em'}, {t: '  agent', s: 'accent'}, {t: '  stuck', s: 'error'}],
+    value: [{t: '  2026-12-01', s: 'em'}, {t: '\u200b'}, {t: '  bob', s: 'em'}, {t: '  12s ago', s: 'muted mono'}]}};
+  // Each element records its calls; methods return the element itself, and `when` runs its builder when its condition holds.
+  const drawn = (selected) => {
+    const els = [];
+    const el = () => {
+      const calls = [];
+      els.push(calls);
+      const self = new Proxy(function () {}, {get: (_t, k) => k === 'then' ? undefined
+        : k === 'when' ? (cond, fn) => cond ? fn(self) : self
+        : (...args) => { calls.push([k, ...args]); return self; }, apply: () => self});
+      return self;
+    };
+    globalThis.__element = el;
+    try { r.item(row, t, selected, null); } finally { delete globalThis.__element; }
+    return text => els.find(calls => calls.some(([k, a]) => k === 'child' && a === text));
+  };
+  const has = (calls, ...want) => calls.some(c => JSON.stringify(c) === JSON.stringify(want));
+  const span = drawn(false);
+  assert.ok(has(span('  A long title'), 'flex_shrink', 1) && has(span('  A long title'), 'min_w', 2 * 4 * 7.8) && has(span('  A long title'), 'text_ellipsis'));
+  assert.ok(has(span('  agent'), 'flex_shrink', 0.001), 'the Agent badge gives way');
+  assert.ok(!span('  stuck').some(([k]) => k === 'flex_shrink'), 'the attention word keeps its width');
+  assert.ok(has(span('  bob'), 'text_color', 'FG') && has(span('  2026-12-01'), 'text_color', 'FG'), 'plain owner and Date in the text color');
+  assert.ok(!span('  12s ago').some(([k, a]) => k === 'text_color' && a === 'FG'));
+  assert.ok(!drawn(true)('  bob').some(([k]) => k === 'text_color'), 'the selected row keeps its on-accent text');
+  row.p.value = [{t: '  overdue', s: 'error'}, {t: '\u200b'}, {t: '  —', s: 'muted'}, {t: '  12s ago', s: 'muted mono'}];
+  const toned = drawn(false);
+  assert.ok(!has(toned('  overdue'), 'text_color', 'FG') && has(toned('  overdue'), 'text_color', 'RED'), 'a toned Date keeps its tone');
+  assert.ok(!has(toned('  —'), 'text_color', 'FG'), 'no owner stays muted');
+});
+
+// The ids of the elements a render draws; `when` runs its builder only when its condition holds, as GPUI's does.
+function drawnIds(draw) {
+  const ids = [];
+  const el = () => new Proxy(function () {}, {get: (_t, k) => k === 'then' ? undefined
+    : k === 'when' ? (cond, fn) => cond ? fn(el()) : el()
+    : k === 'id' ? id => { ids.push(id); return el(); }
+    : () => el(), apply: () => el()});
+  globalThis.__element = el;
+  try { draw(); } finally { delete globalThis.__element; }
+  return ids;
+}
+
+test('a go install tern-kata, read from --version --json, gets the go install line and no Update tern-kata button', async () => {
+  const {UpdatePane} = await import('../mods/kata-herdr/update.js');
+  for (const [stdout, button, line, stopsFor] of [
+    ['{"name":"tern-kata","version":"v0.24.0","build":"go-install","self_update":false}\n', false, /^tern-kata v0\.24\.0 on this computer, built with go install/, '0.24.0'],
+    ['{"name":"tern-kata","version":"v0.24.0+dirty","build":"go-install","self_update":false}\n', false, /^tern-kata v0\.24\.0\+dirty on this computer, built with go install/, null],
+    ['{"name":"tern-kata","version":"dev","build":"development","self_update":false}\n', false, /^tern-kata dev on this computer: a development build/, null],
+    ['{"name":"tern-kata","version":"v0.24.0","build":"release","self_update":true}\n', true, /^tern-kata v0\.24\.0 on this computer\. Update/, '0.24.0'],
+    ['tern-kata v0.23.0\n', true, /^tern-kata v0\.23\.0 on this computer\. Update/, '0.23.0'],
+  ]) {
+    staleServeFixture();
+    const exec = globalThis.herdr.exec;
+    // Only the --json form answers with JSON, as tern-kata 0.24 does.
+    globalThis.herdr.exec = async (cmd, args, opts) => cmd === 'tern-kata' && args.join(' ') === '--version --json' ? {code: 0, stdout}
+      : cmd === 'curl' ? {code: 0, stdout: '0.4.0\n'} : exec(cmd, args, opts);
+    const tab = new UpdatePane({view: 'update'}, {notify() {}, spawn: fn => fn({notify() {}})});
+    await until(() => tab.phase === 'ready', 'the look');
+    assert.match(tab.ternLine().text, line, stdout);
+    // The fixture's serve is v0.20.0, which does not stop by itself: a binary that names a release stops it.
+    assert.deepEqual(tab.restart && {from: tab.restart.from, to: tab.restart.to}, stopsFor ? {from: '0.20.0', to: stopsFor} : null, stdout);
+    assert.equal(drawnIds(() => tab.render(fakeCx())).includes('kata-herdr-update-tern'), button, stdout);
+  }
 });
 
 test('a failed installer after tern-kata updated says kata-herdr was not replaced', async () => {
@@ -540,7 +630,7 @@ test('a failed installer after tern-kata updated says kata-herdr was not replace
   globalThis.herdr.checking = true;
   const tab = new UpdatePane({view: 'update'}, fakeCx());
   globalThis.herdr.checking = false;
-  tab.tern = {version: '0.20.0', build: 'tern-kata v0.20.0'};
+  tab.tern = {version: '0.20.0', line: 'tern-kata v0.20.0'};
   let task;
   const cx = {notify() {}, spawn: fn => { task = fn(cx); }};
   tab.install(cx);

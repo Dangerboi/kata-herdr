@@ -1,8 +1,9 @@
-// Restarting a tern-kata serve that an update left behind. serve runs until it is stopped, so after `tern-kata update` the
-// panes keep talking to the old binary. Its endpoint file names its version: a serve whose release is older than the
-// tern-kata a pane would start now is stopped, and the panes start the new one as they reconnect.
+// Restarting a tern-kata serve that an update left behind. A serve from tern-kata 0.24 or later stops by itself once its
+// binary is replaced; an older one runs until it is stopped, so after `tern-kata update` the panes keep talking to the old
+// binary. Its endpoint file names its version: a serve whose release is older than the tern-kata a pane would start now is
+// stopped, and the panes start the new one as they reconnect.
 import { checking, exec, hc, home, readTextFile, setShared, shared, window as herdrWindow } from 'herdr';
-import { SERVE_NAME, endpointPath, releaseVersion, staleServe } from './lib/serve.js';
+import { SERVE_NAME, VERSION_ARGS, endpointPath, parseVersion, releaseVersion, staleServe } from './lib/serve.js';
 import { aliveCommand, aliveFrom } from './lib/remote.js';
 
 // Shared state: {[machine, '' for this one]: {id, at}} of the stale serve a pane is stopping or stopped (id: its token; a
@@ -16,11 +17,14 @@ const STOP_HOLD_MS = 60 * 1000;
 const WATCH_MS = 60 * 1000;
 const WATCH_KEY = 'kata-herdr.serve-watch';
 
-/** The release of the tern-kata at bin (the PATH's by default) on machine; null for a development build or none. */
+/**
+ * The release of the tern-kata at bin (the PATH's by default) on machine, a go install build's too; null for a development
+ * build or none.
+ */
 export async function binaryVersion(bin, machine) {
   try {
-    const r = await exec(bin ?? 'tern-kata', ['--version'], {timeout: 15000, on: machine});
-    return r.code === 0 ? releaseVersion(r.stdout) : null;
+    const r = await exec(bin ?? 'tern-kata', VERSION_ARGS, {timeout: 15000, on: machine});
+    return r.code === 0 ? parseVersion(r.stdout).version : null;
   } catch {
     return null;
   }
