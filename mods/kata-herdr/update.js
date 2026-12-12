@@ -41,7 +41,12 @@ async function ternKata() {
   }
 }
 
-/** Whether `tern-kata update` would update t: a release build, or an older tern-kata that doesn't say and prints a release. */
+const GO_INSTALL = 'go install github.com/Dangerboi/tern-kata/cmd/tern-kata@latest';
+
+/**
+ * Whether Update runs `tern-kata update` for t: a release build, or an older tern-kata that doesn't say and prints a release.
+ * A development build is left alone even when `tern-kata update` would replace it (a dev-install build).
+ */
 function ternUpdates(t) {
   return !!t?.version && t.selfUpdate !== false;
 }
@@ -211,10 +216,10 @@ export class UpdatePane {
     const t = this.tern;
     if (!t) return null;
     if (t.error) return {warn: true, text: `tern-kata doesn't run on this computer (${t.error}). kata-herdr needs tern-kata v${TERN_KATA_MIN} or newer on the PATH: see github.com/Dangerboi/tern-kata.`};
+    if (t.build === 'go-install') return t.version && newer(TERN_KATA_MIN, t.version)
+      ? {warn: true, text: `tern-kata v${t.version} is older than v${TERN_KATA_MIN}, which kata-herdr needs. It was built with go install, so Update leaves it alone: run \`${GO_INSTALL}\`.`}
+      : {warn: false, text: `${t.line} on this computer, built with go install: Update leaves it alone, and \`${GO_INSTALL}\` updates it.`};
     if (!t.version) return {warn: false, text: `${t.line} on this computer: a development build, taken as new enough and left alone by Update.`};
-    if (!ternUpdates(t)) return newer(TERN_KATA_MIN, t.version)
-      ? {warn: true, text: `tern-kata v${t.version} is older than v${TERN_KATA_MIN}, which kata-herdr needs. It was built with go install, so Update leaves it alone: run \`go install github.com/Dangerboi/tern-kata/cmd/tern-kata@latest\`.`}
-      : {warn: false, text: `tern-kata v${t.version} on this computer, built with go install: Update leaves it alone, and \`go install github.com/Dangerboi/tern-kata/cmd/tern-kata@latest\` updates it.`};
     if (newer(TERN_KATA_MIN, t.version)) return {warn: true, text: `tern-kata v${t.version} is older than v${TERN_KATA_MIN}, which kata-herdr needs: Update or Update tern-kata brings it up to date.`};
     return {warn: false, text: `tern-kata v${t.version} on this computer. Update, Install and Reinstall bring it to its latest release before kata-herdr, and Update tern-kata updates it alone; machines with remote spaces need \`tern-kata update\` run there.`};
   }

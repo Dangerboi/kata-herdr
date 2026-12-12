@@ -28,11 +28,11 @@ test('the query names folder, Issue and page, encoded, and leaves out what is no
 
 test('--version --json names the build and whether tern-kata update replaces it; an older tern-kata\'s plain line still reads', () => {
   assert.deepEqual(parseVersion('{"name":"tern-kata","version":"v0.24.0","build":"release","self_update":true}\n'),
-    {version: '0.24.0', line: 'tern-kata v0.24.0', selfUpdate: true});
+    {version: '0.24.0', line: 'tern-kata v0.24.0', build: 'release', selfUpdate: true});
   assert.deepEqual(parseVersion('{"name":"tern-kata","version":"v0.24.0","build":"go-install","self_update":false}'),
-    {version: '0.24.0', line: 'tern-kata v0.24.0', selfUpdate: false}, 'a go install build is still a release for a stale serve');
+    {version: '0.24.0', line: 'tern-kata v0.24.0', build: 'go-install', selfUpdate: false}, 'a go install build is still a release for a stale serve');
   assert.equal(parseVersion('{"name":"tern-kata","version":"v0.24.0-dev","build":"development","self_update":true}').version, null);
-  assert.deepEqual(parseVersion('tern-kata v0.23.0\n'), {version: '0.23.0', line: 'tern-kata v0.23.0', selfUpdate: null});
+  assert.deepEqual(parseVersion('tern-kata v0.23.0\n'), {version: '0.23.0', line: 'tern-kata v0.23.0', build: null, selfUpdate: null});
   assert.equal(parseVersion('tern-kata dev').version, null);
 });
 

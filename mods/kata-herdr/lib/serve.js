@@ -21,9 +21,10 @@ export function releaseVersion(text) {
 export const VERSION_ARGS = ["--version", "--json"];
 
 /**
- * What `tern-kata --version --json` printed: {version, line, selfUpdate}. version is the release number (null for a
- * development build), line what to call the build, and selfUpdate whether `tern-kata update` replaces it (false for a go
- * install build). An older tern-kata prints the plain line instead, which leaves selfUpdate null.
+ * What `tern-kata --version --json` printed: {version, line, build, selfUpdate}. version is the release number (null for a
+ * development build or a go install of a commit), line what to call the build, build release, go-install or development, and
+ * selfUpdate whether `tern-kata update` replaces it. An older tern-kata prints the plain line instead, which leaves build and
+ * selfUpdate null.
  */
 export function parseVersion(stdout) {
   const text = typeof stdout === "string" ? stdout.trim() : "";
@@ -33,10 +34,11 @@ export function parseVersion(stdout) {
     return {
       version: releaseVersion(json.version),
       line: `tern-kata ${json.version}`,
+      build: typeof json.build === "string" ? json.build : null,
       selfUpdate: typeof json.self_update === "boolean" ? json.self_update : null,
     };
   }
-  return {version: releaseVersion(text), line: text, selfUpdate: null};
+  return {version: releaseVersion(text), line: text, build: null, selfUpdate: null};
 }
 
 /**

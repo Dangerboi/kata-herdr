@@ -529,12 +529,58 @@ test('after a failed tern-kata update, Install kata-herdr only installs the mod;
   tab.tern = {version: null, line: 'tern-kata v0.23.0-4-gabc-dev'};
   tab.install(cx);
   await task;
-  const {parseVersion} = await import('../mods/kata-herdr/lib/serve.js');
-  tab.tern = parseVersion('{"name":"tern-kata","version":"v0.24.0","build":"go-install","self_update":false}\n');
-  assert.match(tab.ternLine().text, /built with go install: Update leaves it alone/);
+  tab.tern = {version: '0.24.0', line: 'tern-kata v0.24.0', build: 'go-install', selfUpdate: false};
   tab.install(cx);
   await task;
   assert.deepEqual(calls.filter(c => (c[0] === 'tern-kata' && c[1] === 'update') || c[0] === 'sh').map(c => c[0]), ['tern-kata', 'sh', 'sh', 'sh']);
+});
+
+test('an Issue row shrinks its title to the floor its role names, then its Agent badge spans; other flags keep their width', async () => {
+  const {Renderer} = await import('../mods/kata-herdr/render.js');
+  const r = new Renderer({});
+  // tern-kata 0.24: a Date badge (label child 5), a two-span Agent badge (6, 7, 1-based) and an attention word after them (8).
+  const flagged = r.rowBoxes({role: 'tern-kata.row tern-kata.stripe tern-kata.id4 tern-kata.dt10 tern-kata.ow5 tern-kata.agt6 tern-kata.agt7 tern-kata.tf2'});
+  assert.deepEqual(flagged.fits[3], {shrink: 1, min: 2 * 4 * 7.8, ellipsis: true}, 'the title, the label\'s fourth span');
+  assert.equal(flagged.fits[4], undefined, 'the Date badge keeps its width');
+  assert.deepEqual([flagged.fits[5], flagged.fits[6]], [{shrink: 0.001}, {shrink: 0.001}]);
+  assert.equal(flagged.fits[7], undefined, 'the attention word never shrinks');
+  assert.deepEqual(flagged.fgs, [true, false, true], 'the Date and owner cells, not Children');
+  const plain = r.rowBoxes({role: 'tern-kata.row tern-kata.id4 tern-kata.nokd'});
+  assert.equal(plain.fits[3].min, 0, 'no floor without an Agent badge');
+  assert.deepEqual(plain.fgs, [true, false, false], 'the third value span is Updated while Owner is hidden');
+  assert.equal(r.rowBoxes({role: 'tern-kata.lane'}), null);
+});
+
+// The ids of the elements a render draws; `when` runs its builder only when its condition holds, as GPUI's does.
+function drawnIds(draw) {
+  const ids = [];
+  const el = () => new Proxy(function () {}, {get: (_t, k) => k === 'then' ? undefined
+    : k === 'when' ? (cond, fn) => cond ? fn(el()) : el()
+    : k === 'id' ? id => { ids.push(id); return el(); }
+    : () => el(), apply: () => el()});
+  globalThis.__element = el;
+  try { draw(); } finally { delete globalThis.__element; }
+  return ids;
+}
+
+test('a go install tern-kata, read from --version --json, gets the go install line and no Update tern-kata button', async () => {
+  const {UpdatePane} = await import('../mods/kata-herdr/update.js');
+  for (const [stdout, button, line] of [
+    ['{"name":"tern-kata","version":"v0.24.0","build":"go-install","self_update":false}\n', false, /^tern-kata v0\.24\.0 on this computer, built with go install/],
+    ['{"name":"tern-kata","version":"v0.24.1-0.20261212-abcdef","build":"go-install","self_update":false}\n', false, /built with go install/],
+    ['{"name":"tern-kata","version":"v0.24.0","build":"release","self_update":true}\n', true, /^tern-kata v0\.24\.0 on this computer\. Update/],
+    ['tern-kata v0.23.0\n', true, /^tern-kata v0\.23\.0 on this computer\. Update/],
+  ]) {
+    staleServeFixture();
+    const exec = globalThis.herdr.exec;
+    // Only the --json form answers with JSON, as tern-kata 0.24 does.
+    globalThis.herdr.exec = async (cmd, args, opts) => cmd === 'tern-kata' && args.join(' ') === '--version --json' ? {code: 0, stdout}
+      : cmd === 'curl' ? {code: 0, stdout: '0.4.0\n'} : exec(cmd, args, opts);
+    const tab = new UpdatePane({view: 'update'}, {notify() {}, spawn: fn => fn({notify() {}})});
+    await until(() => tab.phase === 'ready', 'the look');
+    assert.match(tab.ternLine().text, line, stdout);
+    assert.equal(drawnIds(() => tab.render(fakeCx())).includes('kata-herdr-update-tern'), button, stdout);
+  }
 });
 
 test('a failed installer after tern-kata updated says kata-herdr was not replaced', async () => {
