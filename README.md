@@ -82,7 +82,7 @@ Kata panes look for a new release once an hour, one look for the whole app, and 
 
 Only a kata-herdr the install script put in place is checked, since the script records which release it installed in `mods/kata-herdr/.installed`. A copy made by hand, from Herdr's gallery or from a clone has no such record, unless it kept an earlier install's: the tab calls its button **Install**, and that install, or the one-liner, makes it a checked copy.
 
-tern-kata updates on its own, with `tern-kata update` on each machine that runs it. When a kata-herdr release needs a newer tern-kata, its changelog says so, and the install script and the Update tab warn; Kata panes restart a serve from an older tern-kata release by themselves.
+tern-kata updates on its own, with `tern-kata update` on each machine that runs it. When a kata-herdr release needs a newer tern-kata, its changelog says so, and the install script and the Update tab warn; Kata panes restart a serve from an older tern-kata release by themselves, and from tern-kata 0.24 serve stops by itself once its binary is replaced. A tern-kata built with `go install` is updated with `go install`, and the Update tab leaves it alone.
 
 ## Guides
 
