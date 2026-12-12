@@ -4,8 +4,8 @@
   "overlay": {"width": 460, "height": 170},
   "link_handlers": [{"kind":"url", "pattern":"^(kata://|https://kata\\.invalid/)"}],
   "palette": [
-    {"title":"Open Kata", "command":"pane.split", "args":{"direction":"right", "mod":"kata-herdr"}, "words":"kata issues"},
-    {"title":"Open Kata Inbox", "command":"pane.split", "args":{"direction":"right", "mod":"kata-herdr", "props":{"view":"inbox"}}},
+    {"title":"Open Kata", "command":"kata-herdr.open", "words":"kata issues"},
+    {"title":"Open Kata Inbox", "command":"kata-herdr.open-inbox"},
     {"title":"Open Kata issue…", "command":"mod.open", "args":{"name":"kata-herdr"}, "words":"kata issue link"},
     {"title":"Update kata-herdr", "command":"tab.new", "args":{"name":"Update kata-herdr", "mod":"kata-herdr", "props":{"view":"update"}}, "words":"kata herdr upgrade release install"}
   ]

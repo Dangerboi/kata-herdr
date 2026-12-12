@@ -8,7 +8,7 @@ kata ([source](https://github.com/kenn-io/kata)) is an issue tracker built for c
 
 ## Features
 
-**Kata panes.** **Open Kata** in the command palette opens a Pane beside the focused terminal, on that terminal's folder and its kata Project; **Open Kata Inbox** opens one on the Inbox. The Pane is tern-kata's: `?` shows its keys, and [tern-kata's guides](https://github.com/Dangerboi/tern-kata/blob/main/docs/guide/README.md) cover its Pages.
+**Kata panes.** **Open Kata** in the command palette opens a Pane beside the focused pane, on the focused terminal's folder (with a Kata pane focused, a terminal's in its tab, else the space's) and its kata Project; **Open Kata Inbox** opens one on the Inbox. The Pane keeps that folder when Herdr restores it. Both entries need a Kata pane on screen, such as the kata-herdr layout's Board: a Kata pane opens the new one, since Herdr gives a palette entry no way to pass the focused folder. The Pane is tern-kata's: `?` shows its keys, and [tern-kata's guides](https://github.com/Dangerboi/tern-kata/blob/main/docs/guide/README.md) cover its Pages.
 
 **The kata-herdr layout.** Herdr's main layout with a column on the right: the Board for the focused terminal's Project, over a one-line Worker block. Focus a terminal in another repo and the Board shows that repo's Project. See [The layout](docs/guide/layout.md).
 
@@ -62,7 +62,7 @@ irm https://raw.githubusercontent.com/Dangerboi/kata-herdr/main/install.ps1 | ie
 
 The script downloads the latest release, checks its SHA-256 against the release's `checksums.txt`, and puts the mod in `mods/kata-herdr` and the kata-herdr layout in `layouts/` of your Herdr home (`~/.config/herdr-app`, `%USERPROFILE%\.config\herdr-app` on Windows, or `HERDR_APP_HOME` when set). It replaces an earlier kata-herdr whole, then loads the mod once with `herdr-app check`, and says when tern-kata is missing or older than kata-herdr needs. Herdr picks the mod up as it runs; nothing restarts. Each Herdr app has its own Herdr home, so a Windows app and a Linux app showing the same spaces each get their own install.
 
-Then, in a terminal inside a repo, run **Open Kata** from the palette (Ctrl+Shift+P). To show the layout, run `herdr-app do layout.switch '{"name":"kata-herdr"}'` or press Ctrl+Shift+L until it comes up.
+Then show the layout: run `herdr-app do layout.switch '{"name":"kata-herdr"}'` or press Ctrl+Shift+L until it comes up. With a terminal inside a repo focused, run **Open Kata** from the palette (Ctrl+Shift+P) for a Pane beside it.
 
 Kata links reach kata-herdr only in a layout that names it as a link handler. The kata-herdr layout does; Herdr's own layouts, `main` among them, don't, so a Ctrl-click there opens the browser. [The layout](docs/guide/layout.md#kata-links-in-your-own-layout) shows how to add it to a copy of `main`.
 
