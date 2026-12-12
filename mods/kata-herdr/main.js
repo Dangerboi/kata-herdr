@@ -5,7 +5,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { exec, focused, hc, home, machines, nextCommand, panes, props as herdrProps, run as runCommand, setShared, settings, shared, spaces, theme, checking } from "herdr";
+import { exec, focused, hc, home, machines, nextCommand, notify, panes, props as herdrProps, run as runCommand, setShared, settings, shared, spaces, theme, checking } from "herdr";
 import { WebSocket } from "websocket";
 import { TspHost, encodeKey } from "./tsp.js";
 import { Renderer, str, tone, pressSpot, CONTEXT_MENU_WIDTH } from "./render.js";
@@ -66,9 +66,15 @@ async function hcJson(args) {
 }
 
 // Every Kata pane on screen gets the palette's Open Kata command; the first to take it opens the pane, and the others see its
-// claim. Herdr gives a command no id, so a second Open Kata within OPEN_CLAIM_MS of the first is taken as the same one.
+// claim. Herdr gives a command no id, so the same command again within OPEN_CLAIM_MS of the first is taken as the same one.
 const OPEN_KEY = "kata-herdr.open";
 const OPEN_CLAIM_MS = 1000;
+
+/** The view a mod command opens a Kata pane on: "" for Open Kata, "inbox" for Open Kata Inbox; null for another command. */
+export function openCommand(command) {
+  const open = String(command).match(/(?:^|\.)(open|open-inbox)$/)?.[1];
+  return open === "open-inbox" ? "inbox" : open ? "" : null;
+}
 
 /**
  * Open Kata and Open Kata Inbox (palette): a Kata pane beside the focused pane, on its folder. The folder goes into the new
@@ -77,11 +83,16 @@ const OPEN_CLAIM_MS = 1000;
 export function openKata(view) {
   const now = Date.now();
   const last = shared(OPEN_KEY);
-  if (typeof last === "number" && now - last >= 0 && now - last < OPEN_CLAIM_MS) return;
-  setShared(OPEN_KEY, now);
+  if (last?.view === view && typeof last.at === "number" && now - last.at >= 0 && now - last.at < OPEN_CLAIM_MS) return;
+  setShared(OPEN_KEY, { view, at: now });
   const focus = focused();
+  const anchor = anchorPane(focus, panes());
+  if (!anchor) {
+    notify({ title: "Focus a terminal, then run Open Kata again.", level: "error" });
+    return;
+  }
   const location = { ...resolveFolder({}, focus, panes(), spaces(), machines()), space: focus?.space ?? null };
-  runCommand("pane.split", kataSplit(anchorPane(focus, panes()), location, view ? { view } : {}));
+  runCommand("pane.split", kataSplit(anchor, location, view ? { view } : {}));
 }
 
 export default class KataHerdr extends View {
@@ -116,8 +127,8 @@ export default class KataHerdr extends View {
       for (;;) {
         const c = String(await nextCommand());
         if (c === "focus") this.handle.focus();
-        const open = c.match(/(?:^|\.)(open|open-inbox)$/)?.[1];
-        if (open) openKata(open === "open-inbox" ? "inbox" : null);
+        const view = openCommand(c);
+        if (view !== null) openKata(view);
         // `herdr-app do kata-herdr.key-<name>` types a key and `kata-herdr.click-<text>` clicks the button whose text starts
         // with <text>, so the Pane can be driven without a person at the keyboard.
         const key = c.match(/(?:^|\.)key-(.+)$/)?.[1];
