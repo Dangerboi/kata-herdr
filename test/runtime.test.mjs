@@ -465,7 +465,7 @@ test('Update runs tern-kata update before the kata-herdr installer, and installs
     globalThis.herdr.checking = true;
     const tab = new UpdatePane({view: 'update'}, fakeCx());
     globalThis.herdr.checking = false;
-    tab.tern = {version: '0.20.0', build: 'tern-kata v0.20.0'};
+    tab.tern = {version: '0.20.0', line: 'tern-kata v0.20.0'};
     let task;
     const cx = {notify() {}, spawn: fn => { task = fn(cx); }};
     tab.install(cx);
@@ -508,7 +508,7 @@ test('a serve from an older tern-kata that speaks another protocol is restarted,
   await pane.close();
 });
 
-test('after a failed tern-kata update, Install kata-herdr only installs the mod; a development build is never updated', async () => {
+test('after a failed tern-kata update, Install kata-herdr only installs the mod; a development or go install build is never updated', async () => {
   const {UpdatePane} = await import('../mods/kata-herdr/update.js');
   const calls = staleServeFixture();
   const exec = globalThis.herdr.exec;
@@ -519,17 +519,22 @@ test('after a failed tern-kata update, Install kata-herdr only installs the mod;
   globalThis.herdr.checking = false;
   let task;
   const cx = {notify() {}, spawn: fn => { task = fn(cx); }};
-  tab.tern = {version: '0.23.0', build: 'tern-kata v0.23.0'};
+  tab.tern = {version: '0.23.0', line: 'tern-kata v0.23.0'};
   tab.install(cx);
   await task;
   assert.match(tab.summary(), /Install kata-herdr only/);
   tab.install(cx, true);
   await task;
   assert.equal(tab.phase, 'done');
-  tab.tern = {version: null, build: 'tern-kata v0.23.0-4-gabc-dev'};
+  tab.tern = {version: null, line: 'tern-kata v0.23.0-4-gabc-dev'};
   tab.install(cx);
   await task;
-  assert.deepEqual(calls.filter(c => (c[0] === 'tern-kata' && c[1] === 'update') || c[0] === 'sh').map(c => c[0]), ['tern-kata', 'sh', 'sh']);
+  const {parseVersion} = await import('../mods/kata-herdr/lib/serve.js');
+  tab.tern = parseVersion('{"name":"tern-kata","version":"v0.24.0","build":"go-install","self_update":false}\n');
+  assert.match(tab.ternLine().text, /built with go install: Update leaves it alone/);
+  tab.install(cx);
+  await task;
+  assert.deepEqual(calls.filter(c => (c[0] === 'tern-kata' && c[1] === 'update') || c[0] === 'sh').map(c => c[0]), ['tern-kata', 'sh', 'sh', 'sh']);
 });
 
 test('a failed installer after tern-kata updated says kata-herdr was not replaced', async () => {
@@ -540,7 +545,7 @@ test('a failed installer after tern-kata updated says kata-herdr was not replace
   globalThis.herdr.checking = true;
   const tab = new UpdatePane({view: 'update'}, fakeCx());
   globalThis.herdr.checking = false;
-  tab.tern = {version: '0.20.0', build: 'tern-kata v0.20.0'};
+  tab.tern = {version: '0.20.0', line: 'tern-kata v0.20.0'};
   let task;
   const cx = {notify() {}, spawn: fn => { task = fn(cx); }};
   tab.install(cx);

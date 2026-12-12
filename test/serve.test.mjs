@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {releaseVersion, serveQuery, serveIssue, servePage, staleServe, unservable} from '../mods/kata-herdr/lib/serve.js';
+import {parseVersion, releaseVersion, serveQuery, serveIssue, servePage, staleServe, unservable} from '../mods/kata-herdr/lib/serve.js';
 
 test('a link-opened Pane asks serve for its Issue in serve form, the Project name with its spaces kept', () => {
   assert.equal(serveIssue('tern-kata#ab12'), 'tern-kata/ab12');
@@ -24,6 +24,16 @@ test('the query names folder, Issue and page, encoded, and leaves out what is no
   assert.equal(serveQuery({token: 'T', protocol: 3, folder: '/home/me/my repo', props: {issue: 'Café#ab12', view: 'board'}}),
     'token=T&protocol=3&cwd=%2Fhome%2Fme%2Fmy%20repo&issue=Caf%C3%A9%2Fab12&page=board');
   assert.equal(serveQuery({token: 'T', protocol: 3, folder: '/r'}), 'token=T&protocol=3&cwd=%2Fr');
+});
+
+test('--version --json names the build and whether tern-kata update replaces it; an older tern-kata\'s plain line still reads', () => {
+  assert.deepEqual(parseVersion('{"name":"tern-kata","version":"v0.24.0","build":"release","self_update":true}\n'),
+    {version: '0.24.0', line: 'tern-kata v0.24.0', selfUpdate: true});
+  assert.deepEqual(parseVersion('{"name":"tern-kata","version":"v0.24.0","build":"go-install","self_update":false}'),
+    {version: '0.24.0', line: 'tern-kata v0.24.0', selfUpdate: false}, 'a go install build is still a release for a stale serve');
+  assert.equal(parseVersion('{"name":"tern-kata","version":"v0.24.0-dev","build":"development","self_update":true}').version, null);
+  assert.deepEqual(parseVersion('tern-kata v0.23.0\n'), {version: '0.23.0', line: 'tern-kata v0.23.0', selfUpdate: null});
+  assert.equal(parseVersion('tern-kata dev').version, null);
 });
 
 test('a serve is stale only when it and the tern-kata on the PATH are both releases, and the PATH\'s is newer', () => {

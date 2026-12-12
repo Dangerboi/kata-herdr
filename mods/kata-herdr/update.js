@@ -5,7 +5,7 @@ import { div } from 'gpui-kit';
 import { h_flex, v_flex } from 'gpui-base';
 import { appHome, checking, exec, home, notify, readTextFile, setShared, settings, shared, theme, window as herdrWindow } from 'herdr';
 import { LATEST_VERSION_URL, MARKER, RELEASE_KEY, TERN_KATA_MIN, checkDue, installer, newer, notice, oneLiner, parseMarker, version } from './lib/release.js';
-import { releaseVersion } from './lib/serve.js';
+import { VERSION_ARGS, parseVersion } from './lib/serve.js';
 import { stopStaleServe } from './restart.js';
 
 // How often a Kata pane asks whether a check is due; the check itself runs at most hourly (CHECK_EVERY_MS).
@@ -30,15 +30,20 @@ async function latestRelease() {
   }
 }
 
-/** tern-kata on this computer: {version}, {version: null, build} for a development build, or {error} when it doesn't run. */
+/** tern-kata on this computer: parseVersion's answer ({version: null} for a development build), or {error} when it doesn't run. */
 async function ternKata() {
   try {
-    const r = await exec('tern-kata', ['--version'], {timeout: 15000});
+    const r = await exec('tern-kata', VERSION_ARGS, {timeout: 15000});
     if (r.code !== 0) return {error: (r.stderr || r.stdout || `exit ${r.code}`).trim()};
-    return {version: releaseVersion(r.stdout), build: r.stdout.trim()};
+    return parseVersion(r.stdout);
   } catch (e) {
     return {error: String(e?.message ?? e)};
   }
+}
+
+/** Whether `tern-kata update` would update t: a release build, or an older tern-kata that doesn't say and prints a release. */
+function ternUpdates(t) {
+  return !!t?.version && t.selfUpdate !== false;
 }
 
 function postNotice(state, mine) {
@@ -119,8 +124,8 @@ export class UpdatePane {
   install(cx, modOnly = false) {
     if (this.phase === 'running' || !this.claim(cx)) return;
     // tern-kata first: a kata-herdr release often needs the tern-kata released with it, and installing the mod reloads this
-    // tab, which ends whatever it runs. A development build, or none, is left alone.
-    const tern = !modOnly && !!this.tern?.version;
+    // tab, which ends whatever it runs. A development build, a go install build, or none, is left alone.
+    const tern = !modOnly && ternUpdates(this.tern);
     this.withMod = true;
     this.ternUpdated = false;
     this.task = tern ? 'tern' : 'mod';
@@ -206,7 +211,10 @@ export class UpdatePane {
     const t = this.tern;
     if (!t) return null;
     if (t.error) return {warn: true, text: `tern-kata doesn't run on this computer (${t.error}). kata-herdr needs tern-kata v${TERN_KATA_MIN} or newer on the PATH: see github.com/Dangerboi/tern-kata.`};
-    if (!t.version) return {warn: false, text: `${t.build} on this computer: a development build, taken as new enough and left alone by Update.`};
+    if (!t.version) return {warn: false, text: `${t.line} on this computer: a development build, taken as new enough and left alone by Update.`};
+    if (!ternUpdates(t)) return newer(TERN_KATA_MIN, t.version)
+      ? {warn: true, text: `tern-kata v${t.version} is older than v${TERN_KATA_MIN}, which kata-herdr needs. It was built with go install, so Update leaves it alone: run \`go install github.com/Dangerboi/tern-kata/cmd/tern-kata@latest\`.`}
+      : {warn: false, text: `tern-kata v${t.version} on this computer, built with go install: Update leaves it alone, and \`go install github.com/Dangerboi/tern-kata/cmd/tern-kata@latest\` updates it.`};
     if (newer(TERN_KATA_MIN, t.version)) return {warn: true, text: `tern-kata v${t.version} is older than v${TERN_KATA_MIN}, which kata-herdr needs: Update or Update tern-kata brings it up to date.`};
     return {warn: false, text: `tern-kata v${t.version} on this computer. Update, Install and Reinstall bring it to its latest release before kata-herdr, and Update tern-kata updates it alone; machines with remote spaces need \`tern-kata update\` run there.`};
   }
@@ -236,7 +244,7 @@ export class UpdatePane {
         .child(button('kata-herdr-update-install', offer ? (mine ? 'Update' : 'Install') : 'Reinstall', offer, cx => this.install(cx)))
         .when(this.phase === 'failed' && this.task === 'tern' && this.withMod, e => e.child(button('kata-herdr-update-mod-only', 'Install kata-herdr only', false, cx => this.install(cx, true))))
         .child(button('kata-herdr-update-check', 'Check again', false, cx => this.check(cx)))
-        .when(!!this.tern?.version, e => e.child(button('kata-herdr-update-tern', 'Update tern-kata', false, cx => this.updateTern(cx))))
+        .when(ternUpdates(this.tern), e => e.child(button('kata-herdr-update-tern', 'Update tern-kata', false, cx => this.updateTern(cx))))
         .when(!!mine, e => e.child(button('kata-herdr-update-toggle', off ? 'Turn update checks on' : 'Turn update checks off', false, cx => this.toggleChecks(cx)))))
       .child(div().text_size(12).text_color(t.muted).child(mine
         ? (off ? 'Update checks are off: no notification says when a release is out.' : 'Kata panes look for a new release once an hour and say when one is out.')

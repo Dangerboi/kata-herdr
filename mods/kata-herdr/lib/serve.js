@@ -17,6 +17,28 @@ export function releaseVersion(text) {
   return m ? m[1] : null;
 }
 
+// Asks tern-kata what it is: tern-kata 0.24 and later answer with one line of JSON, and an older one ignores --json.
+export const VERSION_ARGS = ["--version", "--json"];
+
+/**
+ * What `tern-kata --version --json` printed: {version, line, selfUpdate}. version is the release number (null for a
+ * development build), line what to call the build, and selfUpdate whether `tern-kata update` replaces it (false for a go
+ * install build). An older tern-kata prints the plain line instead, which leaves selfUpdate null.
+ */
+export function parseVersion(stdout) {
+  const text = typeof stdout === "string" ? stdout.trim() : "";
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* the plain line */ }
+  if (json && typeof json === "object" && typeof json.version === "string") {
+    return {
+      version: releaseVersion(json.version),
+      line: `tern-kata ${json.version}`,
+      selfUpdate: typeof json.self_update === "boolean" ? json.self_update : null,
+    };
+  }
+  return {version: releaseVersion(text), line: text, selfUpdate: null};
+}
+
 /**
  * Whether a serve that reports serveVersion (its endpoint file's version) is one an update left behind: both are releases
  * and the tern-kata a pane would start now is newer. A development build on either side is never taken as stale, nor a
