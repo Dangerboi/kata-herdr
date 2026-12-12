@@ -589,8 +589,11 @@ test('an Issue row draws its title, Agent badge and plain value cells with those
 
 test('Open Kata from the palette splits one pane beside the focus, with the focused folder in its props', async () => {
   const {openCommand, openKata} = await import('../mods/kata-herdr/main.js');
-  assert.deepEqual(['kata-herdr.open', 'open', 'kata-herdr.open-inbox', 'kata-herdr.key-open', 'kata-herdr.click-open', 'focus'].map(openCommand),
-    ['', '', 'inbox', null, null, null], 'the palette entries in mod.json, and no other command');
+  const {readFileSync} = await import('node:fs');
+  const palette = JSON.parse(readFileSync(new URL('../mods/kata-herdr/mod.json', import.meta.url), 'utf8')).palette;
+  const opens = Object.fromEntries(palette.filter(e => e.command.startsWith('kata-herdr.')).map(e => [e.title, openCommand(e.command)]));
+  assert.deepEqual(opens, {'Open Kata': '', 'Open Kata Inbox': 'inbox'}, 'the palette entries in mod.json reach openKata');
+  assert.deepEqual(['open', 'mod.open', 'kata-herdr.key-open', 'kata-herdr.click-open', 'focus'].map(openCommand), ['', null, null, null, null]);
   const runs = [], notices = [];
   let focus = {space: 's', tab: 't', pane: 'p1', terminal: 't1', cwd: '/repo/a'};
   globalThis.herdr = {shared: {}, focused: () => focus, spaces: () => [{id: 's', machine: null, folder: '/'}, {id: 'vps/s2', machine: 'vps', folder: '/srv'}],
@@ -599,27 +602,28 @@ test('Open Kata from the palette splits one pane beside the focus, with the focu
     machines: () => [{name: null}, {name: 'vps'}],
     run: (cmd, args) => runs.push([cmd, args]), notify: n => notices.push(n.title)};
   openKata('');
-  openKata(''); // a second Kata pane on screen gets the same command
   openKata('inbox'); // another entry right after is its own request
+  openKata(''); // a Kata pane that gets Open Kata late, after the Inbox claim
+  openKata('inbox'); // a second Kata pane on screen gets the same command
   assert.deepEqual(runs, [
     ['pane.split', {pane: 'p1', direction: 'right', mod: 'kata-herdr', props: {folder: '/repo/a', machine: null, space: 's'}}],
     ['pane.split', {pane: 'p1', direction: 'right', mod: 'kata-herdr', props: {folder: '/repo/a', machine: null, space: 's', view: 'inbox'}}]]);
   // Later, from a focused Kata pane: the folder of a terminal in its tab.
-  globalThis.herdr.shared['kata-herdr.open'].at -= 5000;
+  globalThis.herdr.shared['kata-herdr.open'].inbox -= 5000;
   focus = {space: 's', tab: 't', pane: 'k1', terminal: null, cwd: null};
   openKata('inbox');
   assert.deepEqual(runs[2][1].props, {folder: '/repo/a', machine: null, space: 's', view: 'inbox'});
   // A terminal on another machine: its machine and space go into the props.
-  globalThis.herdr.shared['kata-herdr.open'].at -= 5000;
+  globalThis.herdr.shared['kata-herdr.open'][''] -= 5000;
   focus = {space: 'vps/s2', tab: 'vps/t9', pane: 'vps/p9', terminal: 'vps/t9', cwd: '/srv/app'};
   openKata('');
   assert.deepEqual(runs[3][1], {pane: 'vps/p9', direction: 'right', mod: 'kata-herdr', props: {folder: '/srv/app', machine: 'vps', space: 'vps/s2'}});
   // Nothing to split beside: say so rather than fail without a word.
-  globalThis.herdr.shared['kata-herdr.open'].at -= 5000;
+  globalThis.herdr.shared['kata-herdr.open'][''] -= 5000;
   focus = null;
   openKata('');
   assert.equal(runs.length, 4);
-  assert.deepEqual(notices, ['Focus a terminal, then run Open Kata again.']);
+  assert.deepEqual(notices, ['Focus a terminal, then try again.']);
 });
 
 // The ids of the elements a render draws; `when` runs its builder only when its condition holds, as GPUI's does.

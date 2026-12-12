@@ -72,7 +72,7 @@ const OPEN_CLAIM_MS = 1000;
 
 /** The view a mod command opens a Kata pane on: "" for Open Kata, "inbox" for Open Kata Inbox; null for another command. */
 export function openCommand(command) {
-  const open = String(command).match(/(?:^|\.)(open|open-inbox)$/)?.[1];
+  const open = String(command).match(/^(?:kata-herdr\.)?(open|open-inbox)$/)?.[1];
   return open === "open-inbox" ? "inbox" : open ? "" : null;
 }
 
@@ -82,13 +82,14 @@ export function openCommand(command) {
  */
 export function openKata(view) {
   const now = Date.now();
-  const last = shared(OPEN_KEY);
-  if (last?.view === view && typeof last.at === "number" && now - last.at >= 0 && now - last.at < OPEN_CLAIM_MS) return;
-  setShared(OPEN_KEY, { view, at: now });
+  const claims = shared(OPEN_KEY);
+  const last = claims && typeof claims === "object" ? claims[view] : null;
+  if (typeof last === "number" && now - last >= 0 && now - last < OPEN_CLAIM_MS) return;
+  setShared(OPEN_KEY, { ...(claims && typeof claims === "object" ? claims : {}), [view]: now });
   const focus = focused();
   const anchor = anchorPane(focus, panes());
   if (!anchor) {
-    notify({ title: "Focus a terminal, then run Open Kata again.", level: "error" });
+    notify({ title: "Focus a terminal, then try again.", level: "error" });
     return;
   }
   const location = { ...resolveFolder({}, focus, panes(), spaces(), machines()), space: focus?.space ?? null };

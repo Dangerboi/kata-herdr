@@ -8,7 +8,7 @@ kata ([source](https://github.com/kenn-io/kata)) is an issue tracker built for c
 
 ## Features
 
-**Kata panes.** **Open Kata** in the command palette opens a Pane beside the focused pane, on the focused terminal's folder (with a Kata pane focused, a terminal's in its tab) and its kata Project; **Open Kata Inbox** opens one on the Inbox. The Pane keeps that folder when Herdr restores it. Both entries need a Kata pane or the kata-herdr layout on screen: a Kata pane opens the new one, since Herdr gives a palette entry no way to pass the focused folder. The Pane is tern-kata's: `?` shows its keys, and [tern-kata's guides](https://github.com/Dangerboi/tern-kata/blob/main/docs/guide/README.md) cover its Pages.
+**Kata panes.** **Open Kata** in the command palette opens a Pane beside the focused pane, on the focused terminal's folder (with a Kata pane focused, a terminal's in its tab, else the space's) and its kata Project; **Open Kata Inbox** opens one on the Inbox. The Pane keeps that folder when Herdr restores it. Both entries need a Kata pane or the kata-herdr layout on screen: a Kata pane opens the new one, since Herdr gives a palette entry no way to pass the focused folder. The Pane is tern-kata's: `?` shows its keys, and [tern-kata's guides](https://github.com/Dangerboi/tern-kata/blob/main/docs/guide/README.md) cover its Pages.
 
 **The kata-herdr layout.** Herdr's main layout with a column on the right: the Board for the focused terminal's Project, over a one-line Worker block. Focus a terminal in another repo and the Board shows that repo's Project. See [The layout](docs/guide/layout.md).
 
