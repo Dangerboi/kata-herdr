@@ -6,7 +6,7 @@ import { h_flex, v_flex, Input, InputState } from 'gpui-base';
 import { closeOverlay, exec, focused, machines, panes, run as runCommand, spaces, theme } from 'herdr';
 import { resolveFolder } from './lib/folder.js';
 import { issueRef, projectArgs, run, showArgs } from './lib/kata.js';
-import { anchorPane, issueSplit } from './lib/link-routing.js';
+import { anchorPane, kataSplit } from './lib/link-routing.js';
 import { openInvalid, openRef, openRefusal } from './lib/open-ref.js';
 import { unservable } from './lib/serve.js';
 
@@ -53,7 +53,7 @@ export class OpenIssueDialog {
         // The pane it opens beside may have closed while kata looked the Issue up, or the person closed the dialog.
         if (this.closed) return;
         if (!panes().some(p => p.pane === this.anchor.pane)) { this.status.error = 'The pane it opens beside closed. Focus a terminal, then open the Issue again.'; return; }
-        runCommand('pane.split', issueSplit(this.anchor, this.context, issue));
+        runCommand('pane.split', kataSplit(this.anchor, this.context, {issue}));
         closeOverlay(this.props.overlay);
       } catch (error) {
         this.status.error = openRefusal(error?.message || String(error), ref);

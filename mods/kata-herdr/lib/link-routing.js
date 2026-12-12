@@ -32,10 +32,13 @@ export function anchorPane(source, panes) {
     : source.terminal && panes.find(p => p.tab === source.tab)) || null;
 }
 
-/** pane.split's arguments for a Kata pane on issue (project#id) beside anchor, in location's folder and space. */
-export function issueSplit(anchor, {folder, machine, space}, issue) {
-  return {pane: anchor.pane, direction: 'right', mod: 'kata-herdr',
-    props: {...(folder ? {folder} : {}), machine: machine ?? null, space, issue}};
+/**
+ * pane.split's arguments for a Kata pane beside anchor (the focused pane when null), in location's folder and space, with
+ * more props (issue: project#id, view). The location goes into the pane's props, so the pane keeps it when Herdr restores it.
+ */
+export function kataSplit(anchor, {folder, machine, space}, more) {
+  return {...(anchor ? {pane: anchor.pane} : {}), direction: 'right', mod: 'kata-herdr',
+    props: {...(folder ? {folder} : {}), machine: machine ?? null, space: space ?? null, ...more}};
 }
 
 export function routeLink(click, api) {
@@ -49,6 +52,6 @@ export function routeLink(click, api) {
   const anchor = anchorPane(source, api.panes());
   if (!anchor) { api.notify({title: 'Split a pane in this tab, then click again.', level: 'error'}); return 'handled'; }
   // Herdr 0.1.18 does not expose a reliable address for an existing copy.
-  api.run('pane.split', issueSplit(anchor, {folder: source.cwd, machine: source.machine, space: source.space}, ref));
+  api.run('pane.split', kataSplit(anchor, {folder: source.cwd, machine: source.machine, space: source.space}, {issue: ref}));
   return 'handled';
 }

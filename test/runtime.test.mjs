@@ -587,6 +587,23 @@ test('an Issue row draws its title, Agent badge and plain value cells with those
   assert.ok(!has(toned('  —'), 'text_color', 'FG'), 'no owner stays muted');
 });
 
+test('Open Kata from the palette splits one pane beside the focus, with the focused folder in its props', async () => {
+  const {openKata} = await import('../mods/kata-herdr/main.js');
+  const runs = [];
+  let focus = {space: 's', tab: 't', pane: 'p1', terminal: 't1', cwd: '/repo/a'};
+  globalThis.herdr = {shared: {}, focused: () => focus, spaces: () => [{id: 's', machine: null, folder: '/'}],
+    panes: () => [{pane: 'p1', tab: 't', terminal: 't1', cwd: '/repo/a'}, {pane: 'k1', tab: 't', terminal: null, mod: 'kata-herdr'}],
+    run: (cmd, args) => runs.push([cmd, args])};
+  openKata(null);
+  openKata(null); // a second Kata pane on screen gets the same command
+  assert.deepEqual(runs, [['pane.split', {pane: 'p1', direction: 'right', mod: 'kata-herdr', props: {folder: '/repo/a', machine: null, space: 's'}}]]);
+  // A later Open Kata Inbox, from a focused Kata pane: the folder of a terminal in its tab.
+  globalThis.herdr.shared['kata-herdr.open'] -= 5000;
+  focus = {space: 's', tab: 't', pane: 'k1', terminal: null, cwd: null};
+  openKata('inbox');
+  assert.deepEqual(runs[1], ['pane.split', {pane: 'k1', direction: 'right', mod: 'kata-herdr', props: {folder: '/repo/a', machine: null, space: 's', view: 'inbox'}}]);
+});
+
 // The ids of the elements a render draws; `when` runs its builder only when its condition holds, as GPUI's does.
 function drawnIds(draw) {
   const ids = [];

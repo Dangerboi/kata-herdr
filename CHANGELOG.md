@@ -15,6 +15,12 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 - The Update kata-herdr tab leaves a tern-kata built with `go install` alone: Update installs only kata-herdr, there is no **Update tern-kata** button, and the tab names the `go install` command to run. Before, Update failed on `tern-kata update` first. Needs tern-kata 0.24 or newer to tell such a build apart.
 
+### Fixed
+
+#### Panes
+
+- A pane opened with **Open Kata** or **Open Kata Inbox** keeps its folder: after a Herdr restart, a mod reload or in another Herdr client, it opens on that folder again instead of on whatever has the focus then. Both palette entries now need a Kata pane or the kata-herdr layout on screen, which opens the new pane; elsewhere they do nothing.
+
 ### Documentation
 
 - How it runs, Development and the README say that a serve from tern-kata 0.24 or later stops by itself once its binary is replaced.
