@@ -255,9 +255,9 @@ export default class KataHerdr extends View {
   }
 
   /**
-   * A pane whose props name its place (a link, the dialog) resolves it again before each connection, once this client lists
-   * its space or its machine: they can arrive after the pane was restored. While neither is listed (the machine went away)
-   * the pane keeps the place it had. One that took its folder from the focus keeps it.
+   * A pane whose props name its place (a link, Open Kata, the dialog) resolves it again before each connection, once this
+   * client lists its space or its machine: they can arrive after the pane was restored. While neither is listed (the machine
+   * went away) the pane keeps the place it had. One that took its folder from the focus keeps it.
    */
   relocate() {
     const p = this.props;

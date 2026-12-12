@@ -1,5 +1,5 @@
-// Where a Kata Pane or the Worker block works: the folder and machine its props name (a link, the Open Kata issue… dialog, the
-// Worker popup), else the focused terminal's, else a terminal's in the focused tab, else the space's.
+// Where a Kata Pane or the Worker block works: the folder and machine its props name (a link, Open Kata, the Open Kata issue…
+// dialog, the Worker popup), else the focused terminal's, else a terminal's in the focused tab, else the space's.
 const prefix = address => typeof address === 'string' && address.includes('/') ? address.split('/')[0] : null;
 const tail = id => typeof id === 'string' ? id.slice(id.lastIndexOf('/') + 1) : '';
 
