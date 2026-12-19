@@ -2,7 +2,7 @@
 type: Guide
 title: Kata links
 description: Configure and open Kata issue links in Herdr.
-generated: { by: codex/gpt-6.1-terra, at: "2026-12-19T18:51:07Z" }
+generated: { by: omp/gpt-6.2-astra, at: 2026-12-02T07:18:38Z }
 ---
 
 # Kata links

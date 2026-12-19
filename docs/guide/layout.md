@@ -2,7 +2,7 @@
 type: Guide
 title: The layout
 description: Use and customize the kata-herdr layout and its blocks.
-generated: { by: codex/gpt-6.1-terra, at: "2026-12-19T18:51:07Z" }
+generated: { by: omp/gpt-6.2-astra, at: 2026-12-09T13:37:18Z }
 ---
 
 # The layout

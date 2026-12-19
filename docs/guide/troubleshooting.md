@@ -2,7 +2,7 @@
 type: Guide
 title: Troubleshooting
 description: Resolve common kata-herdr installation and connection problems.
-generated: { by: codex/gpt-6.1-terra, at: "2026-12-19T18:51:07Z" }
+generated: { by: omp/gpt-6.3-astra, at: 2026-12-12T17:46:43Z }
 ---
 
 # Troubleshooting

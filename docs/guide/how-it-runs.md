@@ -2,7 +2,7 @@
 type: Guide
 title: How it runs
 description: Understand how kata-herdr starts and connects to tern-kata.
-generated: { by: codex/gpt-6.1-terra, at: "2026-12-19T18:51:07Z" }
+generated: { by: omp/gpt-6.3-astra, at: 2026-12-12T15:24:03Z }
 ---
 
 # How it runs
