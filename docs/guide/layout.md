@@ -1,3 +1,10 @@
+---
+type: Guide
+title: The layout
+description: Use and customize the kata-herdr layout and its blocks.
+generated: { by: codex/gpt-6.1-terra, at: "2026-12-19T18:51:07Z" }
+---
+
 # The layout
 
 Back to the [guide index](README.md).
