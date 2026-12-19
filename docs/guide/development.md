@@ -1,3 +1,10 @@
+---
+type: Guide
+title: Development
+description: Build, test, and release the kata-herdr mod.
+generated: { by: codex/gpt-6.1-terra, at: "2026-12-19T18:51:07Z" }
+---
+
 # Development
 
 Back to the [guide index](README.md).
