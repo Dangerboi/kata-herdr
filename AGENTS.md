@@ -10,7 +10,7 @@ Issues live in kata, project `kata-herdr` (`.kata.toml`), driven through the `ka
 
 ## Branches
 
-`main` is protected: work lands through a pull request whose head is `verified` (docs/guide/development.md) on a branch up to date with `main`; no approval is needed, and only an admin can merge past a red check. Branch from `main`, push the branch, open the PR with `gh pr create`, and merge it once the check passes.
+`main` is protected: work lands through a pull request whose head is `verified` (docs/guide/development.md) on a branch up to date with `main`; no approval is needed, and only an admin can merge past a red check. Branch from `main`, push the branch, open the PR with `gh pr create`, and merge it once it is `verified`.
 
 ## Changelog and commits
 
