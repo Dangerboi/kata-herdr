@@ -3,6 +3,7 @@ import {afterEach, beforeEach, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync, spawnSync} from 'node:child_process';
 import {chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -18,7 +19,7 @@ const git = (cwd, args, extra) => execFileSync('git', ['-C', cwd, ...args], {env
 const leg = (args, extra) => {
   const output = join(dir, 'output');
   writeFileSync(output, '');
-  const done = spawnSync('sh', ['.github/ci/leg.sh', ...args], {cwd: client, env: {...env, GITHUB_OUTPUT: output, ...extra}, encoding: 'utf8'});
+  const done = spawnSync('sh', ['.github/ci/leg.sh', ...args], {cwd: client, env: {...env, GITHUB_OUTPUT: output, ...extra}, encoding: 'utf8', timeout: 20_000});
   return {...done, stdout: done.stdout + readFileSync(output, 'utf8')};
 };
 const legsFile = text => writeFileSync(join(client, '.github/ci/legs.json'), text);
@@ -66,6 +67,41 @@ test('a pass is an empty commit dated when recorded, so one for an old commit su
   assert.match(leg(['hit', 'test']).stdout, /hit=true/);
 });
 
+test('a pass is not found after a source change, nor after a change under .github', {skip}, () => {
+  assert.equal(leg(['mark', 'test']).status, 0);
+  assert.match(leg(['hit', 'test']).stdout, /hit=true/);
+  for (const file of ['source.js', '.github/workflow.yml']) {
+    writeFileSync(join(client, file), 'changed');
+    git(client, ['add', '.']);
+    git(client, ['commit', '--quiet', '-m', file]);
+    assert.match(leg(['hit', 'test']).stdout, /hit=false/, file);
+    git(client, ['reset', '--quiet', '--hard', 'HEAD~1']);
+  }
+});
+
+test('prune deletes a pass recorded 31 days ago and keeps one recorded 29 days ago', {skip}, () => {
+  for (const days of [29, 31]) git(origin, ['update-ref', `refs/ci/ok/x/y/${days}`, dated(new Date(Date.now() - days * 86_400_000).toISOString(), 'pass')]);
+  assert.equal(leg(['prune']).status, 0);
+  assert.deepEqual(passes(), ['refs/ci/ok/x/y/29']);
+});
+
+test('a connection that stalls answers no pass, and a mark over it warns', {skip}, async () => {
+  // Accepts connections (the kernel does, while spawnSync blocks this thread) and never answers.
+  const server = createServer();
+  await new Promise(listening => server.listen(0, '127.0.0.1', listening));
+  try {
+    const url = `http://127.0.0.1:${server.address().port}`;
+    git(client, ['remote', 'set-url', 'origin', `${url}/origin.git`]);
+    const stalled = {GIT_HTTP_LOW_SPEED_TIME: '1', GITHUB_SERVER_URL: url};
+    assert.match(leg(['hit', 'test'], stalled).stdout, /hit=false/);
+    const marked = leg(['mark', 'test'], stalled);
+    assert.equal(marked.status, 0, marked.stderr);
+    assert.match(marked.stdout, /::warning::Could not record/);
+  } finally {
+    server.close();
+  }
+});
+
 test('a mark that keeps failing warns and leaves the leg green', {skip}, () => {
   const marked = leg(['mark', 'test'], {GITHUB_REPOSITORY: 'nowhere'});
   assert.equal(marked.status, 0, marked.stderr);
@@ -99,6 +135,9 @@ test('every name of a one-line legs.json is required', {skip}, () => {
   const required = leg(['require']);
   assert.equal(required.status, 1);
   assert.match(required.stderr, /has no CI pass for: a\n/);
+  assert.match(required.stderr, /its recording failed/);
+  assert.equal(leg(['mark', 'a']).status, 0);
+  assert.equal(leg(['require']).status, 0);
 });
 
 test('require refuses a legs.json it cannot read or that names no leg', {skip}, () => {
