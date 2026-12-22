@@ -8,7 +8,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-const skip = process.platform === 'win32';
+// leg.sh bounds its calls with GNU timeout, which runners have and Windows and a stock macOS lack.
+const timeout = spawnSync('sh', ['-c', 'command -v timeout'], {encoding: 'utf8'}).stdout?.trim();
+const skip = process.platform === 'win32' || !timeout;
 const script = fileURLToPath(new URL('../.github/ci/leg.sh', import.meta.url));
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const OLD = '2020-01-01T00:00:00Z';
@@ -28,6 +30,13 @@ const dated = (date, message) => git(origin, ['commit-tree', '-m', message, EMPT
 const program = (name, body) => {
   writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
   chmodSync(join(bin, name), 0o755);
+};
+
+// Cuts every bound to a second, and returns what the script asked for.
+const shortTimeouts = () => {
+  const log = join(dir, 'bounds');
+  program('timeout', `echo "$1" >>"${log}"\nshift\nexec "${timeout}" 1 "$@"`);
+  return () => readFileSync(log, 'utf8').split('\n').filter(Boolean);
 };
 
 beforeEach(() => {
@@ -92,13 +101,35 @@ test('a connection that stalls answers no pass, and a mark over it warns', {skip
   try {
     const url = `http://127.0.0.1:${server.address().port}`;
     git(client, ['remote', 'set-url', 'origin', `${url}/origin.git`]);
-    const stalled = {GIT_HTTP_LOW_SPEED_TIME: '1', GITHUB_SERVER_URL: url};
+    const stalled = {GITHUB_SERVER_URL: url};
+    shortTimeouts();
     assert.match(leg(['hit', 'test'], stalled).stdout, /hit=false/);
     const marked = leg(['mark', 'test'], stalled);
     assert.equal(marked.status, 0, marked.stderr);
     assert.match(marked.stdout, /::warning::Could not record/);
   } finally {
     server.close();
+  }
+});
+
+test('a call that never returns is cut off, so hit answers no pass, mark warns and prune fails', {skip}, () => {
+  git(origin, ['update-ref', 'refs/ci/ok/x/y/old', dated(OLD, 'old pass')]);
+  const real = execFileSync('sh', ['-c', 'command -v git'], {encoding: 'utf8'}).trim();
+  const bounds = shortTimeouts();
+  const hang = calls => program('git', `case " $* " in ${calls}) exec /bin/sleep 100 ;; esac\nexec "${real}" "$@"`);
+  hang('*" ls-remote "*|*" push "*|*" fetch "*');
+  assert.match(leg(['hit', 'test']).stdout, /hit=false/);
+  assert.equal(leg(['require']).status, 1);
+  const marked = leg(['mark', 'test']);
+  assert.equal(marked.status, 0, marked.stderr);
+  assert.match(marked.stdout, /::warning::Could not record/);
+  assert.deepEqual(bounds(), ['60', '60', '60', '60', '60']);
+  // What prune calls up to each hang, and how it ends: each call is cut off, not left to the test's own limit.
+  for (const [call, status, asked] of [['*" fetch "*', 124, ['60', '300']], ['*" push "*', 1, ['60', '300', '300', '60']]]) {
+    hang(call);
+    rmSync(join(dir, 'bounds'));
+    assert.equal(leg(['prune']).status, status, call);
+    assert.deepEqual(bounds(), asked, call);
   }
 });
 

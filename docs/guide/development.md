@@ -4,7 +4,7 @@ Back to the [guide index](README.md).
 
 ## Checks
 
-`scripts/check.sh` runs the node tests (`npm test`), checks the layout's JSON, and loads the mod with `herdr-app check` as each of its parts: a Pane, the Board block, a link's Pane, the Worker block and its popup, the Open Kata issue… dialog and the Update kata-herdr tab. It reads no kata data and starts no serve. It needs `node` and `herdr-app` on the `PATH`, and the node tests of the CI scripts need `git` and `jq`. Hosted CI runs the node tests on pull requests and on pushes to `main`, unless the same tree already passed under the same `.github`: the pass is recorded as a `refs/ci/ok/` ref and deleted 30 days later.
+`scripts/check.sh` runs the node tests (`npm test`), checks the layout's JSON, and loads the mod with `herdr-app check` as each of its parts: a Pane, the Board block, a link's Pane, the Worker block and its popup, the Open Kata issue… dialog and the Update kata-herdr tab. It reads no kata data and starts no serve. It needs `node` and `herdr-app` on the `PATH`, and the node tests of the CI scripts need `git`, `jq` and GNU `timeout` (without it they are skipped). Hosted CI runs the node tests on pull requests and on pushes to `main`, unless the same tree already passed under the same `.github`: the pass is recorded as a `refs/ci/ok/` ref and deleted 30 days later.
 
 The node tests run the mod's logic and its runtime against stand-ins for Herdr's modules (`test/stubs`), and run `install.sh` against a release that `scripts/release.sh` builds into a temporary folder.
 

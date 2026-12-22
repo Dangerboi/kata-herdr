@@ -15,7 +15,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      # "Re-run jobs" runs for real: no recorded pass answers a second attempt, and a green one still records its pass.
       - id: hit
+        if: github.run_attempt == 1
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: sh .github/ci/leg.sh hit test
