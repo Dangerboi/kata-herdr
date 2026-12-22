@@ -8,7 +8,7 @@ on:
 # A job whose leg already passed for this tree under this CI definition (.github/ci/leg.sh) ends green before it installs anything.
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
     steps:
