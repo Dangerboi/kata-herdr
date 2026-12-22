@@ -32,10 +32,11 @@ const program = (name, body) => {
   chmodSync(join(bin, name), 0o755);
 };
 
-// Cuts every bound to a second, and returns what the script asked for.
-const shortTimeouts = () => {
+// Cuts the bound of the calls that hang (a shell case pattern) to a second and leaves the others 20, so a slow machine cuts
+// off no call that would answer. Returns what the script asked for.
+const shortTimeouts = hanging => {
   const log = join(dir, 'bounds');
-  program('timeout', `echo "$1" >>"${log}"\nshift\nexec "${timeout}" 1 "$@"`);
+  program('timeout', `echo "$1" >>"${log}"\nshift\ncase " $* " in ${hanging}) bound=1 ;; *) bound=20 ;; esac\nexec "${timeout}" "$bound" "$@"`);
   return () => readFileSync(log, 'utf8').split('\n').filter(Boolean);
 };
 
@@ -102,7 +103,7 @@ test('a connection that stalls answers no pass, and a mark over it warns', {skip
     const url = `http://127.0.0.1:${server.address().port}`;
     git(client, ['remote', 'set-url', 'origin', `${url}/origin.git`]);
     const stalled = {GITHUB_SERVER_URL: url};
-    shortTimeouts();
+    shortTimeouts('*');
     assert.match(leg(['hit', 'test'], stalled).stdout, /hit=false/);
     const marked = leg(['mark', 'test'], stalled);
     assert.equal(marked.status, 0, marked.stderr);
@@ -115,8 +116,11 @@ test('a connection that stalls answers no pass, and a mark over it warns', {skip
 test('a call that never returns is cut off, so hit answers no pass, mark warns and prune fails', {skip}, () => {
   git(origin, ['update-ref', 'refs/ci/ok/x/y/old', dated(OLD, 'old pass')]);
   const real = execFileSync('sh', ['-c', 'command -v git'], {encoding: 'utf8'}).trim();
-  const bounds = shortTimeouts();
-  const hang = calls => program('git', `case " $* " in ${calls}) exec /bin/sleep 100 ;; esac\nexec "${real}" "$@"`);
+  let bounds;
+  const hang = calls => {
+    bounds = shortTimeouts(calls);
+    program('git', `case " $* " in ${calls}) exec /bin/sleep 100 ;; esac\nexec "${real}" "$@"`);
+  };
   hang('*" ls-remote "*|*" push "*|*" fetch "*');
   assert.match(leg(['hit', 'test']).stdout, /hit=false/);
   assert.equal(leg(['require']).status, 1);
