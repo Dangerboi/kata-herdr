@@ -1,3 +1,10 @@
+---
+type: Guide
+title: Development
+description: Build, test, and release the kata-herdr mod.
+generated: { by: omp/gpt-6.3-astra, at: 2026-12-12T15:24:03Z }
+---
+
 # Development
 
 Back to the [guide index](README.md).

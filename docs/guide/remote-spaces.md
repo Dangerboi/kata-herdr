@@ -1,3 +1,10 @@
+---
+type: Guide
+title: Spaces on another machine
+description: Connect Kata panes to spaces on another machine.
+generated: { by: omp/gpt-6.2-astra, at: 2026-12-11T09:35:37Z }
+---
+
 # Spaces on another machine
 
 Back to the [guide index](README.md).

@@ -1,3 +1,10 @@
+---
+type: Guide
+title: Troubleshooting
+description: Resolve common kata-herdr installation and connection problems.
+generated: { by: omp/gpt-6.3-astra, at: 2026-12-12T17:46:43Z }
+---
+
 # Troubleshooting
 
 Back to the [guide index](README.md).
