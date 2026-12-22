@@ -4,7 +4,7 @@ Back to the [guide index](README.md).
 
 ## Checks
 
-`scripts/check.sh` runs the node tests (`npm test`), checks the layout's JSON, and loads the mod with `herdr-app check` as each of its parts: a Pane, the Board block, a link's Pane, the Worker block and its popup, the Open Kata issue… dialog and the Update kata-herdr tab. It reads no kata data and starts no serve. It needs `node` and `herdr-app` on the `PATH`. Hosted CI runs the node tests on pushes to `main` and on pull requests.
+`scripts/check.sh` runs the node tests (`npm test`), checks the layout's JSON, and loads the mod with `herdr-app check` as each of its parts: a Pane, the Board block, a link's Pane, the Worker block and its popup, the Open Kata issue… dialog and the Update kata-herdr tab. It reads no kata data and starts no serve. It needs `node` and `herdr-app` on the `PATH`, and the node tests of the CI scripts need `git`, `jq` and GNU `timeout` (without it they are skipped). Hosted CI runs the node tests on pull requests and on pushes to `main`, unless the same tree already passed under the same `.github` (a re-run always tests): the pass is recorded as a `refs/ci/ok/` ref and deleted 30 days later.
 
 The node tests run the mod's logic and its runtime against stand-ins for Herdr's modules (`test/stubs`), and run `install.sh` against a release that `scripts/release.sh` builds into a temporary folder.
 
@@ -30,7 +30,7 @@ To try a tern-kata build, give a pane the `bin` prop: `herdr-app do tab.new '{"m
 
 1. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - <date>`, add an empty `## [Unreleased]` above it, and update the links at the end.
 2. Commit as `Release vX.Y.Z` on a branch, open a PR and merge it once its `test` check passes (`main` takes no direct push). Then tag the merged commit on `main` as `vX.Y.Z` and push the tag.
-3. The release workflow runs the tests, builds the assets with `scripts/release.sh vX.Y.Z` and publishes them with the tag's changelog section as the notes: `kata-herdr.tar.gz` (for `install.sh`), `kata-herdr.zip` (for `install.ps1`), `checksums.txt` and `version.txt`. Kata panes see the release within the hour.
+3. The release workflow runs no tests: the tag's tree must already have a recorded CI pass. When it has none (deleted 30 days after it was recorded, the run on `main` after a fork's pull request has not ended yet, or recording it failed, which that CI run warns about), the release fails; record it with `gh workflow run test.yml --ref vX.Y.Z` and re-run the release once that is green. The workflow then builds the assets with `scripts/release.sh vX.Y.Z` and publishes them with the tag's changelog section as the notes: `kata-herdr.tar.gz` (for `install.sh`), `kata-herdr.zip` (for `install.ps1`), `checksums.txt` and `version.txt`. Kata panes see the release within the hour.
 
 `scripts/release.sh vX.Y.Z dist` builds the same assets locally from `HEAD`; it fails when the changelog has no section for the version. To try the install scripts against them, point `KATA_HERDR_BASE_URL` at the folder (`file:///…/dist` for `install.sh`) or at a web server serving it, and `HERDR_APP_HOME` at a throwaway Herdr home.
 

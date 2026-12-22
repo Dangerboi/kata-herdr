@@ -12,10 +12,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # The tests are not repeated: the tag's tree must already have passed every leg of .github/ci/legs.json in CI.
+      - name: Require the CI passes of this tree
+        env:
+          CI_WORKFLOW: test.yml
+          GITHUB_TOKEN: ${{ github.token }}
+        run: sh .github/ci/leg.sh require
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: npm test
       - name: Build the archives (fails if CHANGELOG.md has no section for the tag)
         run: scripts/release.sh "$GITHUB_REF_NAME" dist
       - name: Release notes (the tag's CHANGELOG.md section)
