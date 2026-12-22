@@ -1,0 +1,3 @@
+[
+{"name": "test", "argv": ["sh", "-c", "npm test && node -e 'JSON.parse(require(\"fs\").readFileSync(\"layouts/kata-herdr.json\", \"utf8\"))'"]}
+]
