@@ -4,6 +4,25 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+
+#### Panes
+
+- A click on the pull request in an Issue's detail opens it in the browser. Needs tern-kata 0.27.1 or newer, which shows it.
+- Table cells show their tooltips, such as the one on the arrow that shows or hides an Issue's closed children.
+
+### Fixed
+
+#### Panes
+
+- `↑`, `↓`, `PgUp` and `PgDn` scroll an Issue's, a job's and a run's detail, and `PgUp` and `PgDn` the list of views; before, they did nothing.
+- On the Board and the pages that list cards, such as Jobs, Runs and Attention, the list follows the selected card when the keys move it out of view.
+- An Issue, a job and a run open at the top of their detail, not where the last one was scrolled to.
+
+### Documentation
+
+- The README and the guides ask for kata v0.25.0 or newer, which tern-kata 0.27.1 and later need, and Troubleshooting says what to do with an older one.
+
 ## [0.5.0] - 2026-12-12
 
 ### Changed

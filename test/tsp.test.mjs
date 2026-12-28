@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {TspHost, encodeKey, utf8, fromUtf8} from '../mods/kata-herdr/tsp.js';
-import {dropEvent} from '../mods/kata-herdr/logic.js';
+import {dropEvent, scrollTarget} from '../mods/kata-herdr/logic.js';
 
 const msg = (verb, body, params = '') => `\x1b_tsp;${verb};${params}${JSON.stringify(body)}\x1b\\`;
 const bytes = text => utf8(text);
@@ -65,6 +65,28 @@ test('an op the tree cannot apply is recorded and the rest of the frame still ap
   h.feed(bytes(msg('f', {sf: 'sf', s: 1, ops: [['set', 'gone', {x: 1}], ['add', null, 'sf', null, node('main', 'text')]]})));
   assert.equal(h.errors.length, 1);
   assert.ok(h.region('main'));
+});
+
+test('scroll and reveal ops wait for the view, which takes each once', () => {
+  const h = host();
+  h.feed(bytes(msg('o', {id: 'sf'})));
+  h.feed(bytes(msg('f', {sf: 'sf', s: 1, ops: [['scroll', 'a', 'line-down'], ['reveal', 'b', 'nearest']]})));
+  assert.deepEqual(h.takeScrolls(), [{id: 'a', by: 'line-down'}, {id: 'b', by: 'reveal'}]);
+  assert.deepEqual(h.takeScrolls(), []);
+});
+
+test('a scroll goes a step or a page within the content and stops at its ends', () => {
+  // 1000 px of content, 300 of them on screen.
+  const to = (by, at) => scrollTarget(by, at, 1000, 300);
+  assert.equal(to('line-down', 100), 140);
+  assert.equal(to('line-up', 100), 60);
+  assert.equal(to('page-down', 100), 360, 'a page keeps one step of what was on screen');
+  assert.equal(to('page-up', 400), 140);
+  assert.equal(to('start', 400), 0);
+  assert.equal(to('end', 0), 700);
+  assert.equal(to('line-up', 10), 0);
+  assert.equal(to('line-down', 690), 700);
+  assert.equal(scrollTarget('page-down', 0, 200, 300), 0, 'content that fits does not scroll');
 });
 
 test('a surface close removes it, so the Pane reads as quit', () => {

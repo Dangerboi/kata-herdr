@@ -140,7 +140,7 @@ export class Renderer {
   /**
    * One span. o.box is a minimum width in characters; o.wrap lets the text wrap; o.plain drops its colors (a selected row's);
    * o.fit lets an unwrapped span shrink ({shrink, min} in pixels, ellipsis to end it with …); o.fg draws a plain (em) span in
-   * the default text color inside a muted container.
+   * the default text color inside a muted container; o.id, the element's id, lets a click open the span's href.
    */
   span(s, t, o = {}) {
     if (typeof s === "string") s = { t: s };
@@ -162,14 +162,21 @@ export class Renderer {
       if (st === "link" && !o.plain) el = el.text_color(t.accent).underline();
       if (st === "strike") el = el.line_through();
     }
+    if (o.id && !this.inert && /^https?:\/\//i.test(s.href ?? "")) {
+      el = el.id(o.id).cursor_pointer().on_click((_e, cx) => {
+        cx.open_url(s.href);
+        cx.stop_propagation();
+      });
+    }
     return el;
   }
 
-  /** Rich text: a string or a span list. o.boxes, o.fits and o.fgs give each span its box, fit and fg by index; see span. */
+  /** Rich text: a string or a span list. o.boxes, o.fits and o.fgs give each span its box, fit and fg by index, and o.id the
+   *  start of its id; see span. */
   spans(rich, t, o = {}) {
     if (rich == null || rich === "") return [];
     if (!Array.isArray(rich)) return [this.span({ t: str(rich) }, t, o)];
-    return rich.map((s, i) => this.span(s, t, { ...o, box: o.boxes?.[i] ?? null, fit: o.fits?.[i] ?? null, fg: !!o.fgs?.[i] }));
+    return rich.map((s, i) => this.span(s, t, { ...o, id: o.id && `${o.id}.${i}`, box: o.boxes?.[i] ?? null, fit: o.fits?.[i] ?? null, fg: !!o.fgs?.[i] }));
   }
 
   children(n, t, skip = null) {
@@ -283,7 +290,7 @@ export class Renderer {
         const c = tone(t, p.tone);
         if (c) el = el.text_color(c);
         const wrap = p.wrap !== "none";
-        el = el.children(p.spans ? this.spans(p.spans, t, { wrap }) : [this.span({ t: str(p.text) }, t, { wrap })]);
+        el = el.children(p.spans ? this.spans(p.spans, t, { wrap, id: n.id && `${n.id}.span` }) : [this.span({ t: str(p.text) }, t, { wrap })]);
         return this.pointer(el, n, t);
       }
       case "md":
@@ -475,7 +482,10 @@ export class Renderer {
     if (cards) el = el.gap(6);
     const shown = n.c.filter((c) => !c.p.hidden);
     if (shown.length === 0 && p.empty) return el.child(h_flex().p(6).text_color(t.muted).children(this.spans(p.empty, t)));
-    return el.children(shown.map((c) => (c.k === "item" ? this.item(c, t, c.id === p.selected, n) : this.node(c, t))));
+    el = el.children(shown.map((c) => (c.k === "item" ? this.item(c, t, c.id === p.selected, n) : this.node(c, t))));
+    // The place a scroll op goes to, last so its index is the number of shown children (main.js scrollBy).
+    const mark = this.v.scrollMarks.get(n.id);
+    return mark ? el.child(div().absolute().left(0).w(1).top(mark.top).h(mark.height)) : el;
   }
 
   /**
@@ -561,7 +571,7 @@ export class Renderer {
       if (typeof v === "string" || Array.isArray(v)) return { text: v };
       return v;
     };
-    const cell = (c, v, head) => {
+    const cell = (c, v, head, id) => {
       const cv = head ? { text: v } : cellText(v);
       let el = h_flex().gap(4).items_center().px(4).overflow_hidden().whitespace_nowrap();
       el = c.grow ? el.flex_1().min_w(0) : el.flex_none().min_w(c.mono ? 60 : 90);
@@ -569,6 +579,7 @@ export class Renderer {
       if (c.mono && !head) el = el.font_family(settings().font_family).text_size(12.5);
       if (cv.dot) el = el.child(div().size(7).rounded(4).bg(tone(t, cv.dot) ?? t.muted));
       if (cv.icon) el = el.child(this.icon(cv.icon, t, 13, tone(t, cv.tone)));
+      if (id && !this.inert && typeof cv.title === "string" && cv.title) el = el.id(id).tooltip(cv.title);
       return el.children(this.spans(cv.text, t));
     };
     if (rows.length === 0 && p.empty) return h_flex().p(6).text_color(t.muted).children(this.spans(p.empty, t));
@@ -576,7 +587,7 @@ export class Renderer {
       .child(h_flex().h(22).items_center().text_size(12).text_color(t.muted).children(cols.map((c) => cell(c, c.head ?? "", true))))
       .children(rows.map((r, i) => {
         let row = h_flex().id(`${n.id}.r.${r.id ?? i}`).h(24).items_center().rounded(4)
-          .children(cols.map((c) => cell(c, r.cells?.[c.id])));
+          .children(cols.map((c) => cell(c, r.cells?.[c.id], false, `${n.id}.r.${r.id ?? i}.${c.id}`)));
         if (r.id === p.selected) row = row.bg(t.selected);
         else row = row.hover((s) => s.bg(this.v.shade(0.12)));
         if (r.disabled) return row.opacity(0.5);
