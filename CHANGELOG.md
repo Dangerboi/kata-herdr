@@ -4,6 +4,8 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-28
+
 ### Added
 
 #### Panes
@@ -140,7 +142,8 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 - **Breaking:** the Kata: refresh and Kata: start agent on selected Issue palette entries. The Pane follows kata's changes itself, and W in the Pane starts an agent.
 
-[Unreleased]: https://github.com/Dangerboi/kata-herdr/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Dangerboi/kata-herdr/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Dangerboi/kata-herdr/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Dangerboi/kata-herdr/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Dangerboi/kata-herdr/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Dangerboi/kata-herdr/releases/tag/v0.3.0
