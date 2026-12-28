@@ -587,6 +587,80 @@ test('an Issue row draws its title, Agent badge and plain value cells with those
   assert.ok(!has(toned('  —'), 'text_color', 'FG'), 'no owner stays muted');
 });
 
+// Draws with elements that record their calls as [name, ...args]; `when` runs its builder when its condition holds.
+function drawnCalls(draw) {
+  const els = [];
+  const el = () => {
+    const calls = [];
+    els.push(calls);
+    const self = new Proxy(function () {}, {get: (_t, k) => k === 'then' ? undefined
+      : k === 'when' ? (cond, fn) => cond ? fn(self) : self
+      : (...args) => { calls.push([k, ...args]); return self; }, apply: () => self});
+    return self;
+  };
+  globalThis.__element = el;
+  try { draw(); } finally { delete globalThis.__element; }
+  return els;
+}
+
+test('a click on a linked span opens its address; one under a modal overlay, or with another scheme, takes none', async () => {
+  const {Renderer} = await import('../mods/kata-herdr/render.js');
+  const r = new Renderer({theme: {}});
+  const text = href => ({id: 'pr', k: 'text', c: [], p: {spans: [{t: 'PR '}, {t: 'github.com/a/b/pull/1', s: 'accent link', href}]}});
+  const clicks = href => drawnCalls(() => r.node(text(href), {accent: 'ACCENT'})).flatMap(calls => calls.filter(([k]) => k === 'on_click'));
+  const url = 'https://github.com/a/b/pull/1';
+  const [[, click], ...rest] = clicks(url);
+  assert.equal(rest.length, 0, 'only the linked span');
+  const opened = [];
+  click({}, {open_url: u => opened.push(u), stop_propagation() {}});
+  assert.deepEqual(opened, [url]);
+  assert.equal(clicks('file:///etc/passwd').length, 0);
+  r.inert = true;
+  assert.equal(clicks(url).length, 0);
+});
+
+test('a table cell shows its title as a tooltip', async () => {
+  const {Renderer} = await import('../mods/kata-herdr/render.js');
+  const r = new Renderer({shade: () => '#111111'});
+  const table = {id: 'kids', k: 'table', c: [], p: {cols: [{id: 'ticket'}, {id: 'title'}],
+    rows: [{id: 'fold', cells: {ticket: {text: '▸', title: 'Show the closed children'}, title: '3 closed'}}]}};
+  const tips = drawnCalls(() => r.node(table, {})).flatMap(calls => calls.filter(([k]) => k === 'tooltip'));
+  assert.deepEqual(tips, [['tooltip', 'Show the closed children']]);
+});
+
+test('scroll ops move the list around their node, count from a scroll not laid out yet, and end with the list', () => {
+  const pane = new KataHerdr();
+  globalThis.herdr = {checking: true};
+  const timers = [];
+  const cx = {notify() {}, focus_handle: () => ({focus() {}, is_focused: () => false}), timer: {after: (_ms, fn) => timers.push(fn)}};
+  pane.init({folder: '/repo'}, cx);
+  const content = {id: 'content', k: 'col', p: {}, c: []};
+  const list = {id: 'viewport', k: 'list', p: {}, c: [content]};
+  content.parent = list;
+  let nodes = [list, content];
+  let ops = [];
+  pane.host = {nodes: () => nodes, findNode: id => nodes.find(n => n.id === id) ?? null, region: () => null, surfaceID: () => null,
+    focus: null, takeScrolls: () => ops.splice(0)};
+  let y = 0, released = false;
+  const asked = [];
+  pane.scrolls.set('viewport', {offset: () => ({x: 0, y}), viewport_size: () => ({height: 300}), content_size: () => ({height: 1000}),
+    scroll_to_item: i => asked.push(i), release: () => { released = true; }});
+  const scroll = (...by) => { ops = by.map(b => ({id: 'content', by: b})); pane.afterFrame(cx); };
+  scroll('line-down', 'line-down');
+  assert.deepEqual(pane.scrollMarks.get('viewport'), {from: 0, top: 80, height: 300}, 'both steps');
+  assert.deepEqual(asked, [1, 1], 'the child after the list\'s own');
+  y = 80; // laid out
+  scroll('line-up');
+  assert.equal(pane.scrollMarks.get('viewport').top, 40);
+  timers[0](cx);
+  assert.ok(pane.scrollMarks.has('viewport'), 'an earlier scroll\'s timer leaves the later mark');
+  timers.at(-1)(cx);
+  assert.equal(pane.scrollMarks.has('viewport'), false);
+  nodes = [];
+  scroll();
+  assert.ok(released && !pane.scrolls.has('viewport'), 'the next Issue\'s list starts at its top');
+});
+
 test('Open Kata from the palette splits one pane beside the focus, with the focused folder in its props', async () => {
   const {openCommand, openKata} = await import('../mods/kata-herdr/main.js');
   const {readFileSync} = await import('node:fs');

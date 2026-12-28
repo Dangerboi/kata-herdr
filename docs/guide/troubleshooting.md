@@ -6,6 +6,8 @@ Back to the [guide index](README.md).
 
 **A pane names an older tern-kata serve and its protocol.** A serve from a tern-kata older than this kata-herdr needs still runs. Run `tern-kata update` on that machine, then the `hc kill` command the pane names; the next pane starts the new serve.
 
+**A pane or `tern-kata update` says kata is too old.** tern-kata v0.27.1 and later need a kata daemon v0.25.0 or newer. On the machine the pane runs on, run `kata update`, then `kata daemon restart`, and try again.
+
 **A pane says `tern-kata serve did not start`.** The reason after it says why; most often tern-kata isn't on the `PATH` of that machine's terminals. Install it there (see [tern-kata's Install](https://github.com/Dangerboi/tern-kata#install)) and press a key in the pane.
 
 **The Board says it needs a Project.** The focused terminal's folder isn't bound to a kata Project. Run `kata init` in the repo, or focus a terminal in one that is.

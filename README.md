@@ -27,7 +27,7 @@ kata ([source](https://github.com/kenn-io/kata)) is an issue tracker built for c
 ## Requirements
 
 - [Herdr](https://herdr.dev) 0.1.18 or newer.
-- [kata](https://katatracker.com/) v0.21.0 or newer on the `PATH` (what tern-kata v0.20.0 needs), with its daemon, and `kata init` run in your repos.
+- [kata](https://katatracker.com/) v0.25.0 or newer on the `PATH`, with its daemon, and `kata init` run in your repos. tern-kata v0.27.1 and later refuse an older daemon.
 - [tern-kata](https://github.com/Dangerboi/tern-kata) v0.20.0 or newer on the `PATH`, on this computer and on every machine whose spaces you open Kata in. kata-herdr starts `tern-kata serve` itself.
 - For spaces on another machine: `ssh <target>` from this computer logs in without a prompt (a key, or an agent that holds one).
 
@@ -41,7 +41,7 @@ Install kata-herdr by following the "Install with an agent" section of https://r
 
 Agents: follow these steps only when the user has asked you to install kata-herdr.
 
-1. Check that `kata` and `tern-kata` are on `PATH` and that `tern-kata --version` is v0.20.0 or newer. If kata is missing, stop and tell the user to install it from https://katatracker.com/. If tern-kata is missing or older, tell the user it is needed and offer to install it with the one-liner in tern-kata's README (https://github.com/Dangerboi/tern-kata#install); go on only once it is there.
+1. Check that `kata` and `tern-kata` are on `PATH`, that `kata --version` is v0.25.0 or newer and that `tern-kata --version` is v0.20.0 or newer. If kata is missing, stop and tell the user to install it from https://katatracker.com/. If it is older, tell the user to run `kata update` and `kata daemon restart`, and go on once they have. If tern-kata is missing or older, tell the user it is needed and offer to install it with the one-liner in tern-kata's README (https://github.com/Dangerboi/tern-kata#install); go on only once it is there.
 2. Run the install one-liner from [Install](#install) for this machine's OS.
 3. Ask the user whether to switch to the kata-herdr layout now. If they agree, run `herdr-app do layout.switch '{"name":"kata-herdr"}'`, and tell them `herdr-app do layout.switch '{"name":"main"}'` goes back.
 4. Ask the user whether to add the kata link rule from [Kata links](docs/guide/links.md#the-rule) to your global rules file, the one you load in every repo. Copy the rule block exactly, and skip it if the file already has it.
