@@ -53,7 +53,7 @@ const ECHO_MS = 3000;
 // How long a scroll mark (scrollBy) is drawn: long enough for the layout that scrolls to it, also on a busy machine.
 const SCROLL_MARK_MS = 1000;
 // A scroll op this soon after the last one counts from that one's target when the offset hasn't moved yet: later, the area
-// was laid out and scrolled back.
+// was most likely laid out and scrolled back.
 const SCROLL_SETTLE_MS = 150;
 // The detail column's list (internal/view/detail.go DetailScrollID): one id for every Issue, job and run shown there.
 const DETAIL_LIST = "main.columns.detail.viewport";
@@ -537,7 +537,7 @@ export default class KataHerdr extends View {
     const under = this.scrollMarks.get(list.id);
     const at = under && under.from === from && Date.now() - under.asked < SCROLL_SETTLE_MS ? under.top : from;
     const top = scrollTarget(by, at, handle.content_size().height, height);
-    if (top === at) return;
+    if (top === at && (!under || under.top === top)) return; // a mark elsewhere may still be waiting for its layout
     const mark = { from, top, height, asked: Date.now() };
     this.scrollMarks.set(list.id, mark);
     handle.scroll_to_item(shown.length);

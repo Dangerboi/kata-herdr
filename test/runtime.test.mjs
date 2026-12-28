@@ -687,6 +687,11 @@ test('scroll ops move the list around their node and count from a scroll not lai
   skipped += 500; // laid out, then the wheel took it back to where that step began
   scroll('line-up');
   assert.equal(pane.scrollMarks.get('viewport').top, 40, 'a finished scroll is not counted again');
+  y = 0;
+  scroll('page-down');
+  skipped += 500; // a slow layout: the page is still to come
+  scroll('page-up');
+  assert.equal(pane.scrollMarks.get('viewport').top, 0, 'the opposite key takes its place');
   timers[0](cx);
   assert.ok(pane.scrollMarks.has('viewport'), 'an earlier scroll\'s timer leaves the later mark');
   timers.at(-1)(cx);
@@ -724,11 +729,15 @@ test('the detail starts at its top for another Issue or job, and lists keep thei
   frame([detail({t: '#ab12'}), runs]);
   assert.equal(pane.scrolls.get(id), first, 'the same Issue again');
   assert.equal(pane.scrolls.get('runs'), list);
-  frame([detail({t: 'shop#ab12'}), runs]);
-  assert.equal(pane.scrolls.get(id), first, 'the same Issue among other Projects\' Issues');
-  frame([inspector('nightly backup', 'Job', 'J1', 'V1'), runs]);
-  assert.ok(first.released && pane.scrolls.get(id) !== first, 'a job in the same list');
   const put = () => { const h = handle(); pane.scrolls.set(id, h); return h; };
+  frame([detail({t: 'shop#ab12'}), runs]);
+  assert.ok(first.released && pane.scrolls.get(id) !== first, 'another Issue');
+  const issue = put();
+  frame([detail({t: 'web#ab12'}), runs]);
+  assert.ok(issue.released, 'another Project\'s Issue with the same short id');
+  const other = put();
+  frame([inspector('nightly backup', 'Job', 'J1', 'V1'), runs]);
+  assert.ok(other.released, 'a job in the same list');
   const job = put();
   frame([inspector('weekly backup', 'Job', 'J1', 'V2'), runs]);
   assert.equal(pane.scrolls.get(id), job, 'the same job, edited');

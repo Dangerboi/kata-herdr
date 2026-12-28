@@ -28,15 +28,14 @@ function* texts(node) {
 }
 
 /**
- * What tern-kata's detail list shows, "" for nothing yet. An Issue's detail opens with its ref (#ab12, or project#ab12 beside
- * other Projects' Issues). A job's and a run's open with the job's name, whose hovercard lists ids as a label and a value
- * each, its own first.
+ * What tern-kata's detail list shows, "" for nothing yet. An Issue's detail opens with its ref. A job's and a run's open with
+ * the job's name, whose hovercard lists ids as a label and a value each, its own first.
  */
 export function detailSubject(list) {
   const [title] = texts(list);
   if (!title) return "";
   const [, id] = title.p.hovercard ? texts(title.p.hovercard) : [];
-  return id ? firstSpan(id) : firstSpan(title).replace(/^.*#/, "#");
+  return firstSpan(id ?? title);
 }
 
 /** The list a scroll op's node scrolls in: the node itself or the nearest one around it, or null. */
