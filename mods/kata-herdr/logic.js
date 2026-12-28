@@ -14,6 +14,19 @@ export function scrollTarget(by, at, content, viewport) {
   return Math.max(0, Math.min(end, to));
 }
 
+/** The text a node's content opens with, "" for none: for a detail, the ref or name of what it shows. */
+export function openingText(node) {
+  if (node.k === "text") {
+    const first = node.p.spans?.[0];
+    return String((typeof first === "string" ? first : first?.t) ?? node.p.text ?? "");
+  }
+  for (const c of node.c) {
+    const text = openingText(c);
+    if (text) return text;
+  }
+  return "";
+}
+
 /** The list a scroll op's node scrolls in: the node itself or the nearest one around it, or null. */
 export function scrollerOf(node) {
   while (node && node.k !== "list") node = node.parent;

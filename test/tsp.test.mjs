@@ -67,11 +67,11 @@ test('an op the tree cannot apply is recorded and the rest of the frame still ap
   assert.ok(h.region('main'));
 });
 
-test('scroll ops wait for the view, which takes each once', () => {
+test('scroll and reveal ops wait for the view, which takes each once', () => {
   const h = host();
   h.feed(bytes(msg('o', {id: 'sf'})));
-  h.feed(bytes(msg('f', {sf: 'sf', s: 1, ops: [['scroll', 'a', 'line-down'], ['scroll', 'a', 'page-up']]})));
-  assert.deepEqual(h.takeScrolls(), [{id: 'a', by: 'line-down'}, {id: 'a', by: 'page-up'}]);
+  h.feed(bytes(msg('f', {sf: 'sf', s: 1, ops: [['scroll', 'a', 'line-down'], ['reveal', 'b', 'nearest']]})));
+  assert.deepEqual(h.takeScrolls(), [{id: 'a', by: 'line-down'}, {id: 'b', by: 'reveal'}]);
   assert.deepEqual(h.takeScrolls(), []);
 });
 

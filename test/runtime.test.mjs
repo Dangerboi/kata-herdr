@@ -611,9 +611,9 @@ test('a click on a linked span opens its address; one under a modal overlay, or 
   const url = 'https://github.com/a/b/pull/1';
   const [[, click], ...rest] = clicks(url);
   assert.equal(rest.length, 0, 'only the linked span');
-  const opened = [];
-  click({}, {open_url: u => opened.push(u), stop_propagation() {}});
-  assert.deepEqual(opened, [url]);
+  const did = [];
+  click({}, {open_url: u => did.push(u), stop_propagation: () => did.push('stopped')});
+  assert.deepEqual(did, [url, 'stopped'], 'the node around it takes no click');
   assert.equal(clicks('file:///etc/passwd').length, 0);
   r.inert = true;
   assert.equal(clicks(url).length, 0);
@@ -626,26 +626,57 @@ test('a table cell shows its title as a tooltip', async () => {
     rows: [{id: 'fold', cells: {ticket: {text: '▸', title: 'Show the closed children'}, title: '3 closed'}}]}};
   const tips = drawnCalls(() => r.node(table, {})).flatMap(calls => calls.filter(([k]) => k === 'tooltip'));
   assert.deepEqual(tips, [['tooltip', 'Show the closed children']]);
+  r.inert = true;
+  assert.ok(!drawnCalls(() => r.node(table, {})).flat().some(([k]) => k === 'tooltip'), 'none under a modal overlay');
 });
 
-test('scroll ops move the list around their node, count from a scroll not laid out yet, and end with the list', () => {
+test('a list draws its scroll mark as the child after its shown ones, out of the flow', async () => {
+  const {Renderer} = await import('../mods/kata-herdr/render.js');
+  const r = new Renderer({scrolls: new Map(), scrollMarks: new Map([['l', {top: 120, height: 300}]])});
+  const list = {id: 'l', k: 'list', p: {}, c: ['a', 'b', 'c'].map(id => ({id, k: 'text', c: [], p: {text: id, hidden: id === 'b'}}))};
+  const els = drawnCalls(() => r.node(list, {}));
+  const own = els.find(calls => calls.some(([k, a]) => k === 'id' && a === 'l'));
+  const added = own.filter(([k]) => k === 'children' || k === 'child');
+  assert.deepEqual(added.map(([k, a]) => k === 'children' ? a.length : 'mark'), [2, 'mark']);
+  const mark = els.find(calls => calls.some(([k, a]) => k === 'top' && a === 120));
+  assert.ok(mark.some(([k]) => k === 'absolute') && mark.some(([k, a]) => k === 'h' && a === 300));
+});
+
+// A Pane whose frames a test hands over as trees of [id, kind, props, children]; handle() is a list's stand-in ScrollHandle.
+function scrollPane() {
   const pane = new KataHerdr();
   globalThis.herdr = {checking: true};
   const timers = [];
   const cx = {notify() {}, focus_handle: () => ({focus() {}, is_focused: () => false}), timer: {after: (_ms, fn) => timers.push(fn)}};
   pane.init({folder: '/repo'}, cx);
-  const content = {id: 'content', k: 'col', p: {}, c: []};
-  const list = {id: 'viewport', k: 'list', p: {}, c: [content]};
-  content.parent = list;
-  let nodes = [list, content];
-  let ops = [];
-  pane.host = {nodes: () => nodes, findNode: id => nodes.find(n => n.id === id) ?? null, region: () => null, surfaceID: () => null,
-    focus: null, takeScrolls: () => ops.splice(0)};
-  let y = 0, released = false;
-  const asked = [];
-  pane.scrolls.set('viewport', {offset: () => ({x: 0, y}), viewport_size: () => ({height: 300}), content_size: () => ({height: 1000}),
-    scroll_to_item: i => asked.push(i), release: () => { released = true; }});
-  const scroll = (...by) => { ops = by.map(b => ({id: 'content', by: b})); pane.afterFrame(cx); };
+  const frame = (tree, ...ops) => {
+    const nodes = [];
+    const build = ([id, k, p = {}, c = []], parent) => {
+      const n = {id, k, p, c: [], parent};
+      nodes.push(n);
+      n.c = c.map(kid => build(kid, n));
+      return n;
+    };
+    for (const root of tree) build(root, null);
+    pane.host = {nodes: () => nodes, findNode: id => nodes.find(n => n.id === id) ?? null, region: () => null, surfaceID: () => null,
+      focus: null, takeScrolls: () => ops.splice(0)};
+    pane.afterFrame(cx);
+  };
+  const handle = (at = () => 0) => {
+    const h = {asked: [], released: false, offset: () => ({x: 0, y: at()}), viewport_size: () => ({height: 300}), content_size: () => ({height: 1000}),
+      scroll_to_item: i => h.asked.push(i), release: () => { h.released = true; }};
+    return h;
+  };
+  return {pane, cx, timers, frame, handle};
+}
+
+test('scroll ops move the list around their node and count from a scroll not laid out yet', () => {
+  const {pane, cx, timers, frame, handle} = scrollPane();
+  let y = 0;
+  const h = handle(() => y);
+  const {asked} = h;
+  pane.scrolls.set('viewport', h);
+  const scroll = (...by) => frame([['viewport', 'list', {}, [['content', 'col']]]], ...by.map(b => ({id: 'content', by: b})));
   scroll('line-down', 'line-down');
   assert.deepEqual(pane.scrollMarks.get('viewport'), {from: 0, top: 80, height: 300}, 'both steps');
   assert.deepEqual(asked, [1, 1], 'the child after the list\'s own');
@@ -656,9 +687,40 @@ test('scroll ops move the list around their node, count from a scroll not laid o
   assert.ok(pane.scrollMarks.has('viewport'), 'an earlier scroll\'s timer leaves the later mark');
   timers.at(-1)(cx);
   assert.equal(pane.scrollMarks.has('viewport'), false);
-  nodes = [];
-  scroll();
-  assert.ok(released && !pane.scrolls.has('viewport'), 'the next Issue\'s list starts at its top');
+});
+
+test('an op that names the list scrolls it, and a reveal shows a card of the list it is in', () => {
+  const {pane, frame, handle} = scrollPane();
+  const h = handle();
+  pane.scrolls.set('cards', h);
+  const cards = [['cards', 'list', {}, [['a', 'card', {hidden: true}], ['b', 'card'], ['c', 'card', {}, [['deep', 'text']]]]]];
+  frame(cards, {id: 'c', by: 'reveal'});
+  assert.deepEqual(h.asked, [1], 'hidden children don\'t count');
+  frame(cards, {id: 'deep', by: 'reveal'}, {id: 'gone', by: 'reveal'}, {id: 'gone', by: 'line-down'});
+  assert.deepEqual(h.asked, [1]);
+  frame(cards, {id: 'cards', by: 'page-down'});
+  assert.deepEqual(h.asked, [1, 2]);
+});
+
+test('the detail starts at its top for another Issue or job, and lists keep their place while they are away', () => {
+  const {pane, frame, handle} = scrollPane();
+  const id = 'main.columns.detail.viewport';
+  const detail = (...spans) => [id, 'list', {}, [['content', 'col', {}, [['heading', 'row', {}, [['title', 'text', {spans}]]]]]]];
+  const runs = ['runs', 'list', {}, [['r1', 'card']]];
+  frame([detail({t: '#ab12'}, {t: ' One'}), runs]);
+  const [first, list] = [handle(), handle()];
+  pane.scrolls.set(id, first).set('runs', list);
+  frame([detail({t: '#ab12'}, {t: ' One, renamed'}, {t: ' …'}), runs]);
+  assert.equal(pane.scrolls.get(id), first, 'the same Issue');
+  frame([]); // a narrow pane that shows another column, or an Issue that loads
+  frame([detail({t: '#ab12'}), runs]);
+  assert.equal(pane.scrolls.get(id), first, 'the same Issue again');
+  assert.equal(pane.scrolls.get('runs'), list);
+  frame([detail({t: 'nightly backup'}), runs]);
+  assert.ok(first.released && pane.scrolls.get(id) !== first, 'a job in the same list');
+  assert.equal(list.released, false);
+  pane.resetSession();
+  assert.ok(list.released && pane.scrolls.size === 0, 'a new connection releases them');
 });
 
 test('Open Kata from the palette splits one pane beside the focus, with the focused folder in its props', async () => {

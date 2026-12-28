@@ -75,7 +75,7 @@ export class TspHost {
     this.sheets = {};
     this.focus = null;
     this.errors = []; // the last ops the tree could not apply, newest last
-    this.scrolls = []; // scroll ops the view has not taken yet: {id, by}
+    this.scrolls = []; // scroll and reveal ops the view has not taken yet: {id, by}, by "reveal" for a reveal
     this.everOpened = false; // whether the program opened a surface on this connection
     this.title = null;
   }
@@ -259,6 +259,8 @@ export class TspHost {
         this.scrolls.push({ id: a, by: b });
         return;
       case "reveal":
+        this.scrolls.push({ id: a, by: "reveal" });
+        return;
       case "settle":
       case "suspend":
       case "resume":
@@ -286,7 +288,7 @@ export class TspHost {
     return null;
   }
 
-  /** The scroll ops since the last call. */
+  /** The scroll and reveal ops since the last call. */
   takeScrolls() {
     return this.scrolls.splice(0);
   }
