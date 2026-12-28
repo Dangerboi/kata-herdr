@@ -16,8 +16,8 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 #### Panes
 
 - `↑`, `↓`, `PgUp` and `PgDn` scroll an Issue's, a job's and a run's detail, and `PgUp` and `PgDn` the list of views; before, they did nothing.
-- On the Board and the Jobs, Runs and Attention pages, the list follows the selected card when the keys move it out of view.
-- An Issue opens at the top of its detail, not where the last one was scrolled to.
+- On the Board and the pages that list cards, such as Jobs, Runs and Attention, the list follows the selected card when the keys move it out of view.
+- An Issue, a job and a run open at the top of their detail, not where the last one was scrolled to.
 
 ### Documentation
 

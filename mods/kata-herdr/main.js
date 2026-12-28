@@ -9,7 +9,7 @@ import { exec, focused, hc, home, machines, nextCommand, notify, panes, props as
 import { WebSocket } from "websocket";
 import { TspHost, encodeKey } from "./tsp.js";
 import { Renderer, str, tone, pressSpot, CONTEXT_MENU_WIDTH } from "./render.js";
-import { dropEvent, openingText, scrollTarget, scrollerOf } from "./logic.js";
+import { detailSubject, dropEvent, scrollTarget, scrollerOf } from "./logic.js";
 import { resolveFolder, spaceOf } from "./lib/folder.js";
 import { anchorPane, kataSplit } from "./lib/link-routing.js";
 import { SERVE_NAME, endpointPath, serveQuery } from "./lib/serve.js";
@@ -52,6 +52,9 @@ const FRESH_PRESS_MS = 1000;
 const ECHO_MS = 3000;
 // How long a scroll mark (scrollBy) is drawn: long enough for the layout that scrolls to it, also on a busy machine.
 const SCROLL_MARK_MS = 1000;
+// A scroll op this soon after the last one counts from that one's target when the offset hasn't moved yet: later, the area
+// was laid out and scrolled back.
+const SCROLL_SETTLE_MS = 150;
 // The detail column's list (internal/view/detail.go DetailScrollID): one id for every Issue, job and run shown there.
 const DETAIL_LIST = "main.columns.detail.viewport";
 // Chords a native field keeps for its own editing (copy, paste, select all, undo, redo); every other Ctrl chord, Ctrl+X
@@ -178,9 +181,9 @@ export default class KataHerdr extends View {
     this.fields.clear(); // node id -> { state, multi, paneText, pending, lastEditAt } for natively edited fields
     this.fieldKeyboard = null; // the native field that has the keyboard
     this.releaseScrolls();
-    this.detailShown = null; // what the detail showed last (openingText)
+    this.detailShown = null; // what the detail showed last (detailSubject)
     this.selected = new Map(); // list id -> the selected item last scrolled to
-    this.scrollMarks = new Map(); // list id -> {from, top, height}: the scroll under way (scrollBy)
+    this.scrollMarks = new Map(); // list id -> {from, top, height, asked}: the scroll under way (scrollBy)
     this.collapsed = new Map();
     this.months = new Map();
     this.toastGone = new Set();
@@ -532,10 +535,10 @@ export default class KataHerdr extends View {
     const from = handle.offset().y;
     const height = handle.viewport_size().height;
     const under = this.scrollMarks.get(list.id);
-    const at = under && under.from === from ? under.top : from;
+    const at = under && under.from === from && Date.now() - under.asked < SCROLL_SETTLE_MS ? under.top : from;
     const top = scrollTarget(by, at, handle.content_size().height, height);
     if (top === at) return;
-    const mark = { from, top, height };
+    const mark = { from, top, height, asked: Date.now() };
     this.scrollMarks.set(list.id, mark);
     handle.scroll_to_item(shown.length);
     // A mark left behind would keep the area as long as it was after its content got shorter.
@@ -554,7 +557,7 @@ export default class KataHerdr extends View {
     for (const n of this.host.nodes()) {
       if (n.k === "list") {
         // The detail starts at its top when it shows something else; a new handle does that also while the pane is hidden.
-        const shows = n.id === DETAIL_LIST ? openingText(n) : null;
+        const shows = n.id === DETAIL_LIST ? detailSubject(n) : null;
         if (shows && shows !== this.detailShown) {
           this.detailShown = shows;
           this.scrolls.get(n.id)?.release();

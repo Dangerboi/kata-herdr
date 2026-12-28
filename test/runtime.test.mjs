@@ -678,11 +678,15 @@ test('scroll ops move the list around their node and count from a scroll not lai
   pane.scrolls.set('viewport', h);
   const scroll = (...by) => frame([['viewport', 'list', {}, [['content', 'col']]]], ...by.map(b => ({id: 'content', by: b})));
   scroll('line-down', 'line-down');
-  assert.deepEqual(pane.scrollMarks.get('viewport'), {from: 0, top: 80, height: 300}, 'both steps');
+  const {asked: _at, ...mark} = pane.scrollMarks.get('viewport');
+  assert.deepEqual(mark, {from: 0, top: 80, height: 300}, 'both steps');
   assert.deepEqual(asked, [1, 1], 'the child after the list\'s own');
   y = 80; // laid out
   scroll('line-up');
   assert.equal(pane.scrollMarks.get('viewport').top, 40);
+  skipped += 500; // laid out, then the wheel took it back to where that step began
+  scroll('line-up');
+  assert.equal(pane.scrollMarks.get('viewport').top, 40, 'a finished scroll is not counted again');
   timers[0](cx);
   assert.ok(pane.scrollMarks.has('viewport'), 'an earlier scroll\'s timer leaves the later mark');
   timers.at(-1)(cx);
@@ -705,7 +709,11 @@ test('an op that names the list scrolls it, and a reveal shows a card of the lis
 test('the detail starts at its top for another Issue or job, and lists keep their place while they are away', () => {
   const {pane, frame, handle} = scrollPane();
   const id = 'main.columns.detail.viewport';
-  const detail = (...spans) => [id, 'list', {}, [['content', 'col', {}, [['heading', 'row', {}, [['title', 'text', {spans}]]]]]]];
+  const titled = p => [id, 'list', {}, [['content', 'col', {}, [['heading', 'row', {}, [['title', 'text', p]]]]]]];
+  const detail = (...spans) => titled({spans});
+  // A job's or run's title, as tern-kata's inspectorTitle draws it.
+  const inspector = (name, label, uid, version) => titled({spans: [{t: name}], hovercard: {k: 'col', c: [[label, uid], ['Version', version]].map(([l, v]) =>
+    ({k: 'row', c: [{k: 'text', p: {spans: [{t: l}]}}, {k: 'text', p: {spans: [{t: v}]}}]}))}});
   const runs = ['runs', 'list', {}, [['r1', 'card']]];
   frame([detail({t: '#ab12'}, {t: ' One'}), runs]);
   const [first, list] = [handle(), handle()];
@@ -716,8 +724,19 @@ test('the detail starts at its top for another Issue or job, and lists keep thei
   frame([detail({t: '#ab12'}), runs]);
   assert.equal(pane.scrolls.get(id), first, 'the same Issue again');
   assert.equal(pane.scrolls.get('runs'), list);
-  frame([detail({t: 'nightly backup'}), runs]);
+  frame([detail({t: 'shop#ab12'}), runs]);
+  assert.equal(pane.scrolls.get(id), first, 'the same Issue among other Projects\' Issues');
+  frame([inspector('nightly backup', 'Job', 'J1', 'V1'), runs]);
   assert.ok(first.released && pane.scrolls.get(id) !== first, 'a job in the same list');
+  const put = () => { const h = handle(); pane.scrolls.set(id, h); return h; };
+  const job = put();
+  frame([inspector('weekly backup', 'Job', 'J1', 'V2'), runs]);
+  assert.equal(pane.scrolls.get(id), job, 'the same job, edited');
+  frame([inspector('weekly backup', 'Run', 'R1', 'V2'), runs]);
+  assert.ok(job.released, 'a run of that job');
+  const run = put();
+  frame([inspector('weekly backup', 'Run', 'R2', 'V2'), runs], {id: 'content', by: 'start'});
+  assert.ok(run.released, 'another run of it, with a start op in the same frame');
   assert.equal(list.released, false);
   pane.resetSession();
   assert.ok(list.released && pane.scrolls.size === 0, 'a new connection releases them');

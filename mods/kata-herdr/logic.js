@@ -14,17 +14,29 @@ export function scrollTarget(by, at, content, viewport) {
   return Math.max(0, Math.min(end, to));
 }
 
-/** The text a node's content opens with, "" for none: for a detail, the ref or name of what it shows. */
-export function openingText(node) {
-  if (node.k === "text") {
-    const first = node.p.spans?.[0];
-    return String((typeof first === "string" ? first : first?.t) ?? node.p.text ?? "");
-  }
-  for (const c of node.c) {
-    const text = openingText(c);
-    if (text) return text;
-  }
-  return "";
+/** A text node's first span, or its text; "" for another node. */
+function firstSpan(node) {
+  if (node.k !== "text") return "";
+  const first = node.p?.spans?.[0];
+  return String((typeof first === "string" ? first : first?.t) ?? node.p?.text ?? "");
+}
+
+/** The text nodes under node with something in them, in order. */
+function* texts(node) {
+  if (firstSpan(node)) yield node;
+  for (const c of node.c ?? []) yield* texts(c);
+}
+
+/**
+ * What tern-kata's detail list shows, "" for nothing yet. An Issue's detail opens with its ref (#ab12, or project#ab12 beside
+ * other Projects' Issues). A job's and a run's open with the job's name, whose hovercard lists ids as a label and a value
+ * each, its own first.
+ */
+export function detailSubject(list) {
+  const [title] = texts(list);
+  if (!title) return "";
+  const [, id] = title.p.hovercard ? texts(title.p.hovercard) : [];
+  return id ? firstSpan(id) : firstSpan(title).replace(/^.*#/, "#");
 }
 
 /** The list a scroll op's node scrolls in: the node itself or the nearest one around it, or null. */
