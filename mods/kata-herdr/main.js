@@ -9,7 +9,7 @@ import { exec, focused, hc, home, machines, nextCommand, notify, panes, props as
 import { WebSocket } from "websocket";
 import { TspHost, encodeKey } from "./tsp.js";
 import { Renderer, str, tone, pressSpot, CONTEXT_MENU_WIDTH } from "./render.js";
-import { dropEvent } from "./logic.js";
+import { detailSubject, dropEvent, scrollTarget, scrollerOf } from "./logic.js";
 import { resolveFolder, spaceOf } from "./lib/folder.js";
 import { anchorPane, kataSplit } from "./lib/link-routing.js";
 import { SERVE_NAME, endpointPath, serveQuery } from "./lib/serve.js";
@@ -50,6 +50,13 @@ const FRESH_PRESS_MS = 1000;
 // Edits the Pane has not echoed once nothing was typed in the field for this long are taken as echoed: the Pane coalesced
 // them into a frame of later text.
 const ECHO_MS = 3000;
+// How long a scroll mark (scrollBy) is drawn: long enough for the layout that scrolls to it, also on a busy machine.
+const SCROLL_MARK_MS = 1000;
+// A scroll op this soon after the last one counts from that one's target when the offset hasn't moved yet: later, the area
+// was most likely laid out and scrolled back.
+const SCROLL_SETTLE_MS = 150;
+// The detail column's list (internal/view/detail.go DetailScrollID): one id for every Issue, job and run shown there.
+const DETAIL_LIST = "main.columns.detail.viewport";
 // Chords a native field keeps for its own editing (copy, paste, select all, undo, redo); every other Ctrl chord, Ctrl+X
 // included (the Pane binds it in the step editor), goes to the Pane, as from Tern.
 const FIELD_CHORDS = new Set(["c", "v", "a", "z", "y"]);
@@ -122,6 +129,7 @@ export default class KataHerdr extends View {
     this.heartbeat = null; // the timer task of the open socket's heartbeat
     this.renderer = new Renderer(this);
     this.fields = new Map();
+    this.scrolls = new Map();
     this.resetSession();
     if (checking()) return;
     cx.spawn(async (cx) => {
@@ -157,7 +165,13 @@ export default class KataHerdr extends View {
     if (this.part) return this.part.close?.();
     for (const f of this.fields.values()) f.state.release();
     this.fields.clear();
+    this.releaseScrolls();
     await this.closeSocket();
+  }
+
+  releaseScrolls() {
+    for (const handle of this.scrolls.values()) handle.release();
+    this.scrolls.clear(); // list id -> its ScrollHandle
   }
 
   /** Forgets what belonged to the last Pane: a new connection is a new Pane, whose node ids and toast keys start over. */
@@ -166,8 +180,10 @@ export default class KataHerdr extends View {
     for (const f of this.fields.values()) f.state.release();
     this.fields.clear(); // node id -> { state, multi, paneText, pending, lastEditAt } for natively edited fields
     this.fieldKeyboard = null; // the native field that has the keyboard
-    this.scrolls = new Map();
+    this.releaseScrolls();
+    this.detailShown = null; // what the detail showed last (detailSubject)
     this.selected = new Map(); // list id -> the selected item last scrolled to
+    this.scrollMarks = new Map(); // list id -> {from, top, height, asked}: the scroll under way (scrollBy)
     this.collapsed = new Map();
     this.months = new Map();
     this.toastGone = new Set();
@@ -499,6 +515,40 @@ export default class KataHerdr extends View {
     }
   }
 
+  /**
+   * Runs a scroll op. Herdr scrolls an area only to one of its direct children, by the least that shows it, so the list draws
+   * an invisible child as high as its visible part at the place to scroll to (render.js list), and this asks for that one.
+   * Until that is laid out the handle still gives the old offset, so an op that comes meanwhile counts from the mark.
+   * A reveal shows a list's own child (the card just selected); Herdr gives no position for a node deeper in one.
+   */
+  scrollBy(cx, { id, by }) {
+    const node = this.host.findNode(id);
+    const list = scrollerOf(by === "reveal" ? node?.parent : node);
+    const handle = list && this.scrolls.get(list.id);
+    if (!handle) return;
+    const shown = list.c.filter((c) => !c.p.hidden);
+    if (by === "reveal") {
+      const at = shown.indexOf(node);
+      if (at >= 0) handle.scroll_to_item(at);
+      return;
+    }
+    const from = handle.offset().y;
+    const height = handle.viewport_size().height;
+    const under = this.scrollMarks.get(list.id);
+    const at = under && under.from === from && Date.now() - under.asked < SCROLL_SETTLE_MS ? under.top : from;
+    const top = scrollTarget(by, at, handle.content_size().height, height);
+    if (top === at && (!under || under.top === top)) return; // a mark elsewhere may still be waiting for its layout
+    const mark = { from, top, height, asked: Date.now() };
+    this.scrollMarks.set(list.id, mark);
+    handle.scroll_to_item(shown.length);
+    // A mark left behind would keep the area as long as it was after its content got shorter.
+    cx.timer.after(SCROLL_MARK_MS, (cx) => {
+      if (this.scrollMarks.get(list.id) !== mark) return;
+      this.scrollMarks.delete(list.id);
+      cx.notify();
+    });
+  }
+
   /** State that host calls create, made outside render: scroll handles, native fields, toast timers. */
   afterFrame(cx) {
     this.resized(); // a width change while the surface was opening goes out now
@@ -506,6 +556,14 @@ export default class KataHerdr extends View {
     const overlays = new Set();
     for (const n of this.host.nodes()) {
       if (n.k === "list") {
+        // The detail starts at its top when it shows something else; a new handle does that also while the pane is hidden.
+        const shows = n.id === DETAIL_LIST ? detailSubject(n) : null;
+        if (shows && shows !== this.detailShown) {
+          this.detailShown = shows;
+          this.scrolls.get(n.id)?.release();
+          this.scrolls.delete(n.id);
+          this.scrollMarks.delete(n.id);
+        }
         let handle = this.scrolls.get(n.id);
         if (!handle) {
           handle = ScrollHandle.new();
@@ -539,6 +597,7 @@ export default class KataHerdr extends View {
         }
       }
     }
+    for (const op of this.host.takeScrolls()) this.scrollBy(cx, op);
     // An overlay that closed opens again where its next press is: every card's menu has the same id.
     for (const id of this.overlayAt.keys()) if (!overlays.has(id)) this.overlayAt.delete(id);
     let lostKeyboard = false;

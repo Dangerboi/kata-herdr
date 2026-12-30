@@ -21,7 +21,7 @@ A pane belongs to its space: opened in one Herdr app and shown in another app on
 
 ## What the machine needs
 
-- tern-kata v0.20.0 or newer on its `PATH`, and kata with its daemon.
+- tern-kata v0.20.0 or newer on its `PATH`, and kata v0.25.0 or newer with its daemon.
 - `ssh <target>` from this computer logs in without a prompt: a key, or an agent that holds one. The tunnel runs with `-o BatchMode=yes`, so a password or a new host key stops it. Run `ssh <target> true` once in a terminal to accept the host key and check that it logs in.
 
 ## Limits

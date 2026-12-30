@@ -4,6 +4,27 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-28
+
+### Added
+
+#### Panes
+
+- A click on the pull request in an Issue's detail opens it in the browser. Needs tern-kata 0.27.1 or newer, which shows it.
+- Table cells show their tooltips, such as the one on the arrow that shows or hides an Issue's closed children.
+
+### Fixed
+
+#### Panes
+
+- `↑`, `↓`, `PgUp` and `PgDn` scroll an Issue's, a job's and a run's detail, and `PgUp` and `PgDn` the list of views; before, they did nothing.
+- On the Board and the pages that list cards, such as Jobs, Runs and Attention, the list follows the selected card when the keys move it out of view.
+- An Issue, a job and a run open at the top of their detail, not where the last one was scrolled to.
+
+### Documentation
+
+- The README and the guides ask for kata v0.25.0 or newer, which tern-kata 0.27.1 and later need, and Troubleshooting says what to do with an older one.
+
 ## [0.5.0] - 2026-12-12
 
 ### Changed
@@ -121,7 +142,8 @@ All notable changes to kata-herdr are listed here. The format follows [Keep a Ch
 
 - **Breaking:** the Kata: refresh and Kata: start agent on selected Issue palette entries. The Pane follows kata's changes itself, and W in the Pane starts an agent.
 
-[Unreleased]: https://github.com/Dangerboi/kata-herdr/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/Dangerboi/kata-herdr/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Dangerboi/kata-herdr/releases/tag/v0.6.0
 [0.5.0]: https://github.com/Dangerboi/kata-herdr/releases/tag/v0.5.0
 [0.4.0]: https://github.com/Dangerboi/kata-herdr/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Dangerboi/kata-herdr/releases/tag/v0.3.0
