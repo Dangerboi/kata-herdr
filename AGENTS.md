@@ -21,3 +21,5 @@ Issues live in kata, project `kata-herdr` (`.kata.toml`), driven through the `ka
 ## Docs
 
 The README is the overview with Install and Updating; `docs/guide/` holds the rest, indexed in `docs/guide/README.md`. `RECIPE.md` is the Herdr gallery's build brief and follows the order Herdr's `AGENTS.md` gives for it: keep its Built from and Done when in step with the files.
+
+The guide pages (`docs/guide/*.md` except its `README.md`) carry [Kit's documentation metadata](https://github.com/kenn-io/kit/blob/main/docs/adopting-docs.md): `type`, `title`, `description`, `generated`. A new page starts with all four. An edit that changes what a page says sets its `generated` in the same commit: `at` to the current UTC time, `by` to the tool and model making the edit (`omp/claude-opus-5-6`), or `human:<github login>` for a hand edit. Rewrapping and other formatting leaves it as it is.
