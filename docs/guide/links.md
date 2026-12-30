@@ -1,3 +1,10 @@
+---
+type: Guide
+title: Kata links
+description: Configure and open Kata issue links in Herdr.
+generated: { by: omp/claude-opus-5-5, at: 2026-12-02T07:18:38Z }
+---
+
 # Kata links
 
 Back to the [guide index](README.md).

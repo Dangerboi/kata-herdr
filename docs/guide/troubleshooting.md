@@ -1,3 +1,10 @@
+---
+type: Guide
+title: Troubleshooting
+description: Resolve common kata-herdr installation and connection problems.
+generated: { by: omp/claude-opus-5-6, at: 2026-12-28T18:29:14Z }
+---
+
 # Troubleshooting
 
 Back to the [guide index](README.md).

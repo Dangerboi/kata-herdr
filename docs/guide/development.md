@@ -1,3 +1,10 @@
+---
+type: Guide
+title: Development
+description: Build, test, and release the kata-herdr mod.
+generated: { by: omp/claude-opus-5-6, at: 2026-12-22T19:21:37Z }
+---
+
 # Development
 
 Back to the [guide index](README.md).
